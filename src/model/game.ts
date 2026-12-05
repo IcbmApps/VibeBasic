@@ -76,35 +76,97 @@ function color(s: string | undefined, def: string): string {
   return COLOR_RE.test(t) ? t : def;
 }
 
+/** The shape words of a look, with the other words a model tends to write for them. */
+const SHAPES: Record<string, 'rect' | 'circle' | 'ellipse' | 'text'> = {
+  rect: 'rect', box: 'rect', square: 'rect', rectangle: 'rect',
+  circle: 'circle', ball: 'circle', dot: 'circle',
+  ellipse: 'ellipse', oval: 'ellipse',
+  text: 'text', label: 'text',
+};
+const isSize = (s: string | undefined): boolean => SIZE_RE.test((s ?? '').trim());
+const isColor = (s: string | undefined): boolean => {
+  const t = (s ?? '').trim();
+  return COLOR_RE.test(t) || /^-?\d+$/.test(t) || /^&H[0-9a-f]+&?$/i.test(t);
+};
+
+const NUMBER_RE = /^\d+(\.\d+)?$/;
+
+/** The size and colour fields of a shape look in their usual order: "rect:40:20:red" -> ["40x20", "red"], "circle:red:16" -> ["16", "red"].
+ *  Two numbers stay size and colour: "circle:8:" & RGB(255, 0, 0) is "circle:8:255". */
+function shapeFields(rest: string[]): [string | undefined, string | undefined] {
+  if (rest.length >= 3 && NUMBER_RE.test(rest[0].trim()) && NUMBER_RE.test(rest[1].trim())) return [`${rest[0].trim()}x${rest[1].trim()}`, rest[2]];
+  if (rest.length >= 2 && !isSize(rest[0]) && isColor(rest[0]) && isSize(rest[1])) return [rest[1], rest[0]];
+  return [rest[0], rest[1]];
+}
+
 /** Parses a look string; a picture file name gives kind IMAGE with `file` set (its size comes from the picture). */
 export function parseLook(spec: string): Look {
   const s = spec.trim();
   const parts = s.split(':');
-  const head = parts[0].toLowerCase();
-  const size = (i: number, dw: number, dh = dw): [number, number] => {
-    const m = SIZE_RE.exec((parts[i] ?? '').trim());
+  const shape = parts.length > 1 ? SHAPES[parts[0].trim().toLowerCase()] : undefined;
+  const [sizeText, colorText] = shape && shape !== 'text' ? shapeFields(parts.slice(1)) : [undefined, undefined];
+  const size = (dw: number, dh = dw): [number, number] => {
+    const m = SIZE_RE.exec((sizeText ?? '').trim());
     if (!m) return [dw, dh];
     const w = Number(m[1]);
     return [w, m[2] !== undefined ? Number(m[2]) : w];
   };
-  if (parts.length > 1 && (head === 'rect' || head === 'box' || head === 'square')) {
-    const [w, h] = size(1, 32);
-    return { kind: KIND.rect, w, h, color: color(parts[2], 'white'), text: '', size: 0, file: null };
+  if (shape === 'rect') {
+    const [w, h] = size(32);
+    return { kind: KIND.rect, w, h, color: color(colorText, 'white'), text: '', size: 0, file: null };
   }
-  if (parts.length > 1 && head === 'circle') {
-    const [r] = size(1, 16);
-    return { kind: KIND.ellipse, w: r * 2, h: r * 2, color: color(parts[2], 'white'), text: '', size: 0, file: null };
+  if (shape === 'circle') {
+    const [r] = size(16);
+    return { kind: KIND.ellipse, w: r * 2, h: r * 2, color: color(colorText, 'white'), text: '', size: 0, file: null };
   }
-  if (parts.length > 1 && head === 'ellipse') {
-    const [w, h] = size(1, 32, 16);
-    return { kind: KIND.ellipse, w, h, color: color(parts[2], 'white'), text: '', size: 0, file: null };
+  if (shape === 'ellipse') {
+    const [w, h] = size(32, 16);
+    return { kind: KIND.ellipse, w, h, color: color(colorText, 'white'), text: '', size: 0, file: null };
   }
-  if (parts.length > 1 && head === 'text') {
+  if (shape === 'text') {
     const n = Number(parts[2]);
     return { kind: KIND.text, w: 0, h: 0, color: color(parts[3], 'white'), text: parts[1], size: n > 0 ? n : 24, file: null };
   }
   if (PICTURE_RE.test(s) && !/\s/.test(s.slice(-6))) return { kind: KIND.image, w: 0, h: 0, color: '', text: '', size: 0, file: s };
   return { kind: KIND.text, w: 0, h: 0, color: 'white', text: s, size: 32, file: null };
+}
+
+const LOOK_FORMS = '"rect:40x20:red", "circle:16:yellow" (radius), "ellipse:40x20:blue", "text:Hi:24:white", an emoji or a picture file';
+
+/** What is wrong with a look a program writes as a literal (null: nothing). A look that would quietly show as text, such as
+ *  "triangle:20:red" or "circle:big:red", is a mistake; a short text or an emoji is not. */
+export function lookProblem(spec: string): string | null {
+  const s = spec.trim();
+  if (s === '' || PICTURE_RE.test(s)) return null;
+  const parts = s.split(':');
+  if (parts.length < 2 || /\s/.test(parts[0].trim())) return null;   // "🚀", "Hi", "Game: over"
+  const head = parts[0].trim().toLowerCase();
+  const shape = SHAPES[head];
+  if (!shape) {
+    if (!/^[a-z]+$/.test(head)) return null;
+    return `"${s}" is not a look: there is no shape "${parts[0].trim()}", so the sprite would show this text. Use ${LOOK_FORMS}.`;
+  }
+  if (shape === 'text') {
+    const n = parts[2]?.trim();
+    if (n && !(Number(n) > 0)) return `"${s}": the third part of a text look is its size in px, such as "text:Hi:24:white".`;
+    if (parts[3] !== undefined && !isColor(parts[3])) return `"${s}": "${parts[3].trim()}" is not a colour (a CSS name such as "red", "#rrggbb" or a VB colour number).`;
+    return null;
+  }
+  const [sizeText, colorText] = shapeFields(parts.slice(1));
+  const example = shape === 'circle' ? '"circle:16:yellow" (radius 16)' : `"${head}:40x20:red"`;
+  if (!isSize(sizeText)) return `"${s}": "${(sizeText ?? '').trim()}" is not a size; write it as ${example}.`;
+  if (colorText !== undefined && colorText.trim() !== '' && !isColor(colorText)) return `"${s}": "${colorText.trim()}" is not a colour (a CSS name such as "red", "#rrggbb" or a VB colour number).`;
+  return null;
+}
+
+/** The game's logical screen (its coordinates) from ScreenWidth / ScreenHeight and the control's inside in px:
+ *  both set: that size; one set: the other follows the control's shape; none: the control's size. */
+export function gameScreen(screenWidth: number, screenHeight: number, w: number, h: number): [number, number] {
+  const sw = Number(screenWidth) || 0, sh = Number(screenHeight) || 0;
+  if (sw > 0 && sh > 0) return [sw, sh];
+  if (sw > 0) return [sw, Math.round(sw * h / Math.max(1, w))];
+  if (sh > 0) return [Math.round(sh * w / Math.max(1, h)), sh];
+  return [Math.max(1, w), Math.max(1, h)];
 }
 
 /** The size text takes (a measure that works without a canvas: the window draws it centred on the same box). */

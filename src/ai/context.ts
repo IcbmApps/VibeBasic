@@ -5,7 +5,9 @@ import { fileManagerName, isMac, osName, winPaths } from '../platform';
 import { parseModuleLenient } from '../lang/parser';
 import { CONTROL_TYPES, FONT_ALIASES, type PropDef } from '../model/controls';
 import { absoluteRect, shownInDesign } from '../ide/designerLogic';
+import { gameScreen } from '../model/game';
 import { formClientTwips, isLine } from '../model/geometry';
+import { twipsToPx } from '../model/twips';
 import { hasMenuBar, isMenu, shortcutText } from '../model/menus';
 import { formObjectName, isMdiChild } from '../model/mdi';
 import { listProcedures } from '../model/procedures';
@@ -59,24 +61,93 @@ function eventText(names: string[]): string[] {
   return out;
 }
 
-/** How to program a GameView: sent with the project context when a form has one (not in the system prompt: its budget). */
-export const GAME_NOTES = (
-  ' A GameView is VibeBasic\'s 2D game control (the best choice for any game or animation): everything is in pixels (x right, y down, angles in degrees clockwise from 3 o\'clock),'
-    + ' never twips (Game1.Width is twips, the game is not); ScreenWidth / ScreenHeight (pixels such as 800 x 600; 0 = the control\'s size in pixels) fix the coordinate system and the control scales it. Never use Cls, Line, PSet, Timer controls or a game loop for it:'
-    + ' the control keeps the sprites, moves them and draws them, and raises Game1_Tick(ByVal DeltaTime As Single) about 60 times a second.'
-    + ' Set s = Game1.AddSprite("name", look, x, y) returns a Sprite (Dim s As Sprite); look is "rect:40x20:red", "box:32:#ff8800", "circle:16:yellow", "ellipse:40x20:blue", "text:Hi:24:white",'
-    + ' an emoji such as "🚀", or a picture file "ship.png" (sprite sheets: s.SetFrames 32, 32 then s.Animate "0-3", 8 in every Tick is fine). Many sprites may share a name; s.Tag groups them too.'
-    + ' Sprite: X, Y (the centre), Left, Top, Right, Bottom, Width, Height, VX, VY (px per second, the control moves it), AX, AY (acceleration, e.g. gravity AY = 900), Speed, Direction, Angle, Spin,'
-    + ' Scale, Alpha (0-1), Visible, FlipX, FlipY, Layer (higher in front), Color, Text, Size, Fixed (True: screen position, ignores the camera, for a score), Name, Tag, Value;'
-    + ' any other property you assign is kept on the sprite (s.Health = 3). Methods: s.Remove, s.MoveTo x, y, [speed] (raises Arrived(S)), s.Stop, s.PointTo x, y (or a sprite),'
-    + ' s.DistanceTo(x, y), s.AngleTo(x, y), s.Overlaps(other), s.Touching("nameOrTag") (the sprite it touches or Nothing).'
-    + ' Game1: Sprite("name") (the first, or Nothing), Sprites("nameOrTag") (an array: For Each s In Game1.Sprites("enemy")), Count("nameOrTag"), Remove "nameOrTag", Clear,'
-    + ' Touching(s, "nameOrTag"), SpriteAt(x, y), Nearest("nameOrTag", x, y), KeyDown(vbKeyLeft) (held now), KeyPressed(vbKeySpace) (pressed since the last Tick), KeyReleased,'
-    + ' MouseX, MouseY, MouseButton, events MouseDown/MouseUp/MouseMove(Button, Shift, X, Y) and Click; DrawText x, y, text, [color], [size], DrawLine, DrawRect x, y, w, h, [color], [filled],'
-    + ' DrawCircle (screen positions; drawn for one frame, so call them in Tick every time); Follow s (the camera keeps s in the middle), CameraX, CameraY, Zoom, WorldWidth, WorldHeight (camera limits);'
-    + ' Start, Stop, Running, FPS, Time, Distance(x1, y1, x2, y2). Collision(ByVal A As Object, ByVal B As Object) is raised once when two sprites start to overlap (A is the older one; check both:'
-    + ' If A.Tag = "rock" Or B.Tag = "rock"). Colours: "red", "#rrggbb" or RGB(...). Store game state in module-level variables; set the starting sprites in Form_Load.'
-).trim();
+/** A whole small GameView program, the shape a model should copy (a test runs it). Not one of the live tasks' games. */
+export const GAME_EXAMPLE = `Option Explicit
+Dim player As Sprite
+Dim score As Long, coinWait As Single, gameOver As Boolean
+
+Private Sub Form_Load()
+    Game1.ScreenWidth = 800
+    Game1.ScreenHeight = 600
+    Set player = Game1.AddSprite("player", "circle:20:yellow", 400, 300)
+    player.Tag = "player"
+    coinWait = 1
+End Sub
+
+Private Sub Game1_Tick(ByVal DeltaTime As Single)
+    Dim c As Sprite
+    If gameOver Then Exit Sub
+    player.VX = 0
+    player.VY = 0
+    If Game1.KeyDown(vbKeyLeft) Then player.VX = -250
+    If Game1.KeyDown(vbKeyRight) Then player.VX = 250
+    If Game1.KeyDown(vbKeyUp) Then player.VY = -250
+    If Game1.KeyDown(vbKeyDown) Then player.VY = 250
+    If player.Left < 0 Then player.Left = 0
+    If player.Right > 800 Then player.Right = 800
+    If player.Top < 0 Then player.Top = 0
+    If player.Bottom > 600 Then player.Bottom = 600
+    coinWait = coinWait - DeltaTime
+    If coinWait <= 0 Then
+        Set c = Game1.AddSprite("coin", "circle:10:gold", 20 + Rnd * 760, 20 + Rnd * 560)
+        c.Tag = "coin"
+        coinWait = 1
+    End If
+    For Each c In Game1.Sprites("coin")
+        c.Alpha = c.Alpha - DeltaTime / 5
+        If c.Alpha <= 0 Then c.Remove
+    Next
+    Game1.DrawText 10, 10, "Score: " & score, "white", 20
+    If Game1.Time > 30 Then
+        gameOver = True
+        Game1.Stop
+        Game1.DrawText 300, 280, "Time is up! Score: " & score, "red", 32
+    End If
+End Sub
+
+Private Sub Game1_Collision(ByVal A As Object, ByVal B As Object)
+    Dim coin As Object
+    If A.Tag = "coin" And B.Tag = "player" Then Set coin = A
+    If B.Tag = "coin" And A.Tag = "player" Then Set coin = B
+    If Not coin Is Nothing Then
+        coin.Remove
+        score = score + 1
+    End If
+End Sub`;
+
+/** How to program a GameView: sent with the project context when a form has one (not in the system prompt: its budget). Short lines
+ *  and one whole example: small local models follow those better than one long paragraph. */
+export const GAME_NOTES = [
+  'A GameView is VibeBasic\'s 2D game control, the best choice for any game or animation.',
+  '- Everything is in pixels: x to the right, y down, angles in degrees clockwise from 3 o\'clock. Never twips: Game1.Width and Height are twips, the game is not.'
+    + ' The form description gives the game screen in px. ScreenWidth / ScreenHeight (such as 800 x 600; 0 = that size) choose your own coordinates and the control scales them.',
+  '- The control keeps the sprites, moves them by VX, VY, AX, AY and draws them. Never use Cls, Line, PSet, a Timer or a loop for the game,'
+    + ' and never add VX or VY to X or Y yourself (gravity is just AY = 900).',
+  '- It raises Game1_Tick(ByVal DeltaTime As Single) about 60 times a second from the start (Game1.Start is needed only after Game1.Stop).',
+  '- Form_Load creates every sprite that the other procedures use (Set player = Game1.AddSprite(...)) and gives every module-level variable its starting value.',
+  '- Game1.Sprites("tag") is the list of those sprites: use it, not arrays or Collections of your own.',
+  'Sprites:',
+  '- Set s = Game1.AddSprite("name", look, x, y) returns a Sprite (Dim s As Sprite). The look is "rect:40x20:red", "box:32:#ff8800", "circle:16:yellow" (radius 16),'
+    + ' "ellipse:40x20:blue", "text:Hi:24:white", an emoji such as "🚀", or a picture file "ship.png" (a sprite sheet: s.SetFrames 32, 32, then s.Animate "0-3", 8).'
+    + ' Many sprites may share a name; s.Tag groups them.',
+  '- Properties: X, Y (the centre), Left, Top, Right, Bottom, Width, Height, VX, VY (px per second), AX, AY (px per second per second), Speed, Direction, Angle,'
+    + ' Spin (degrees per second), Scale, Alpha (0-1), Visible, FlipX, FlipY, Layer (higher in front), Color, Text, Size, Fixed (True: a screen position that ignores the camera, for a score),'
+    + ' Name, Tag, Value. Any other property you assign is kept on the sprite (s.Health = 3); assign it before you read it.',
+  '- Methods: s.Remove, s.MoveTo x, y, [speed] (then Game1_Arrived(ByVal S As Object)), s.Stop, s.PointTo x, y (or a sprite), s.DistanceTo(x, y), s.AngleTo(x, y),'
+    + ' s.Overlaps(other), s.Touching("nameOrTag") (the sprite it touches, or Nothing).',
+  'Game1:',
+  '- Sprite("name") (the first, or Nothing), Sprites("nameOrTag") (For Each s In Game1.Sprites("rock")), Count("nameOrTag"), Remove "nameOrTag", Clear,'
+    + ' Touching(s, "nameOrTag"), SpriteAt(x, y), Nearest("nameOrTag", x, y).',
+  '- Keys: KeyDown(vbKeyLeft) (held now), KeyPressed(vbKeySpace) (pressed since the last Tick), KeyReleased. Mouse in game px: MouseX, MouseY, MouseButton,'
+    + ' Game1_Click, Game1_MouseDown / MouseUp / MouseMove(Button As Integer, Shift As Integer, X As Single, Y As Single).',
+  '- Drawing on the screen lasts one frame, so call it in Tick every time: DrawText x, y, text, [color], [size], DrawLine x1, y1, x2, y2, [color], [width],'
+    + ' DrawRect x, y, w, h, [color], [filled], DrawCircle x, y, radius, [color], [filled]. What is drawn after Game1.Stop stays.',
+  '- Camera: Follow s, CameraX, CameraY, Zoom, WorldWidth, WorldHeight (camera limits). Also Start, Stop, Running, FPS, Time (seconds), Distance(x1, y1, x2, y2).',
+  '- Game1_Collision(ByVal A As Object, ByVal B As Object) is raised once when two sprites start to overlap. A is the older one, so check both, as the example does.',
+  '- Colours: "red", "#rrggbb" or RGB(...).',
+  'Example (collect coins for 30 seconds; keep its shape):',
+  GAME_EXAMPLE,
+].join('\n');
 
 /** Control types left out of the system prompt (its budget): their members come with their notes, sent only with a project
  *  or request that uses them (SoundFX: the sound notes). */
@@ -237,13 +308,21 @@ export function describeForm(form: FormDef, opts: { map?: boolean } = {}): strin
     const head = [c.type, nameOf(c)];
     if (parent) head.push('in', nameOf(parent));
     if (parent?.type === 'SSTab') head.push('tab', String(c.tab ?? 0));
-    lines.push([...head, ...geo, ...propParts(c.type, c.props, new Set(['left', 'top', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'tabindex']))].join(' '));
+    const line = [...head, ...geo, ...propParts(c.type, c.props, new Set(['left', 'top', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'tabindex']))];
+    if (c.type === 'GameView') line.push(gameScreenText(c));
+    lines.push(line.join(' '));
   }
   if (opts.map) {
     const cl = formClientTwips(form.props, hasMenuBar(form.controls));
     lines.push(`Layout map of the client area (${cl.width} x ${cl.height} twips; one character is about ${Math.round(cl.width / MAP_COLS)} x ${Math.round(cl.height / MAP_ROWS)} twips):`, layoutMap(form));
   }
   return lines.join('\n');
+}
+
+/** A GameView's coordinates, for the form description: its Width and Height are twips, which models copy into ScreenWidth. */
+function gameScreenText(c: ControlDef): string {
+  const [w, h] = gameScreen(Number(c.props.ScreenWidth), Number(c.props.ScreenHeight), twipsToPx(Number(c.props.Width) || 0), twipsToPx(Number(c.props.Height) || 0));
+  return `(game screen ${Math.round(w)} x ${Math.round(h)} px: sprite positions and ScreenWidth / ScreenHeight are in these pixels, not twips)`;
 }
 
 /** "Form1: Command1 (CommandButton), Text1 (TextBox)"; control arrays are listed once. */

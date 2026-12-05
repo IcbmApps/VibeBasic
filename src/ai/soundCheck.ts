@@ -7,7 +7,7 @@ import { soundsOf } from '../run/objects/soundControl';
 import type { FormDef } from '../model/types';
 
 /** Code without comments and with each string kept (VB has no escapes but ""). */
-const codeLines = (code: string): string[] =>
+export const codeLines = (code: string): string[] =>
   code.split(/\r\n|\n|\r/).map(line => {
     let inStr = false;
     for (let i = 0; i < line.length; i++) {

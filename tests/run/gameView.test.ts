@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { VBRuntimeError } from '../../src/lang/errors';
 import { Empty, VBRef, type VBValue } from '../../src/lang/values';
 import { newControl, newForm, newProject } from '../../src/model/controls';
-import { KIND, decodeFrame, encodeFrame, frameSceneKey, parseLook, textBox, type GameFrame } from '../../src/model/game';
+import { KIND, decodeFrame, encodeFrame, frameSceneKey, lookProblem, parseLook, textBox, type GameFrame } from '../../src/model/game';
 import type { Project, PropValue } from '../../src/model/types';
 import { PictureObject } from '../../src/run/objects/appObjects';
 import { GameControl, SpriteObject, collisionSweep, frameList, type GameHost } from '../../src/run/objects/gameControl';
 import { InlineFormHost } from '../../src/run/inlineFormHost';
 import { RunSession } from '../../src/run/session';
+import { GAME_EXAMPLE } from '../../src/ai/context';
 
 // --- the engine on its own: a fake host, the clock and the ticks driven by hand ----------------------------------------
 
@@ -52,6 +53,24 @@ describe('GameView looks', () => {
     expect(parseLook('circle:8:255')).toMatchObject({ color: '#ff0000' });   // "circle:8:" & RGB(255, 0, 0)
     expect(parseLook('box:8:&HFF0000&')).toMatchObject({ color: '#0000ff' });
     expect(textBox('AB', 10)).toEqual([12, 12]);
+  });
+
+  test('the other words and orders a model writes for a shape', () => {
+    expect(parseLook('rectangle:40x20:red')).toMatchObject({ kind: KIND.rect, w: 40, h: 20, color: 'red' });
+    expect(parseLook('rect:40:20:red')).toMatchObject({ kind: KIND.rect, w: 40, h: 20, color: 'red' });
+    expect(parseLook('oval:40x20:blue')).toMatchObject({ kind: KIND.ellipse, w: 40, h: 20, color: 'blue' });
+    expect(parseLook('ball:8:green')).toMatchObject({ kind: KIND.ellipse, w: 16, h: 16, color: 'green' });
+    expect(parseLook('circle:red:16')).toMatchObject({ kind: KIND.ellipse, w: 32, color: 'red' });
+    expect(parseLook('circle:8:255')).toMatchObject({ w: 16, color: '#ff0000' });   // still size, then an RGB() colour
+    expect(parseLook('label:Hi:20:yellow')).toMatchObject({ kind: KIND.text, text: 'Hi', size: 20, color: 'yellow' });
+    expect(parseLook('Game over: press Space')).toMatchObject({ kind: KIND.text, text: 'Game over: press Space' });
+  });
+
+  test('look problems', () => {
+    expect(lookProblem('triangle:20:red')).toMatch(/no shape "triangle"/);
+    expect(lookProblem('circle:big:red')).toMatch(/"big" is not a size/);
+    expect(lookProblem('text:Hi:big')).toMatch(/size in px/);
+    for (const ok of ['rect:40x20:red', 'box:32', 'circle:8:255', 'circle:red:16', 'text:Hi', '🚀', 'Hi', 'Game over: press Space', 'ship.png', 'box:8:&HFF0000&']) expect(lookProblem(ok)).toBeNull();
   });
 
   test('frame lists', () => {
@@ -474,6 +493,19 @@ async function run(code: string, ms: number, props: Record<string, PropValue> = 
 }
 
 describe('GameView in a program', () => {
+  test('the example in the AI notes runs: a player, a coin each second, no run-time error', async () => {
+    const errors: string[] = [];
+    const box = vi.spyOn(InlineFormHost.prototype, 'runtimeErrorBox').mockImplementation(async e => { errors.push(`${e.number} ${e.description}`); return 'end'; });
+    try {
+      const code = GAME_EXAMPLE.replace('End Sub', '    Debug.Print "player"; player.X; player.Y\nEnd Sub');
+      const r = await run(code, 1300);
+      expect(errors).toEqual([]);
+      expect(r.out[0]).toBe('player 400  300 ');
+      await session!.immediate('Debug.Print "coins"; Form1.Game1.Count("coin")');
+      expect(r.out.at(-1)).toMatch(/^coins [1-9]/);
+    } finally { box.mockRestore(); }
+  });
+
   test('VB code: AddSprite returns a Sprite, Tick moves it, Collision names both, Sprites() works with For Each', async () => {
     const r = await run([
       'Dim Ticks As Long, P As Sprite',

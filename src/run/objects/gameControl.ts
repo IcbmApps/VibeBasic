@@ -10,7 +10,7 @@ import type { VBObject } from '../../lang/host';
 import { VBRuntimeError } from '../../lang/errors';
 import { Empty, Nothing, VBArray, VBRef, coerce, isObject, toBool, toNumber, toStr, type VBValue } from '../../lang/values';
 import { vbColorToCss } from '../../model/colors';
-import { FLAG, KIND, encodeFrame, frameSceneKey, parseLook, textBox, type DrawOp, type FrameSprite } from '../../model/game';
+import { FLAG, KIND, encodeFrame, frameSceneKey, gameScreen, parseLook, textBox, type DrawOp, type FrameSprite } from '../../model/game';
 import type { PictureRef, PropValue } from '../../model/types';
 import { userAction, type RichControl, type RichHost } from './richControl';
 
@@ -74,9 +74,9 @@ class Sprite {
   }
 }
 
-const SPRITE_PROPS = new Set(['name', 'tag', 'value', 'x', 'y', 'vx', 'vy', 'ax', 'ay', 'speed', 'direction', 'angle', 'spin', 'scale', 'alpha', 'visible',
+export const SPRITE_PROPS = new Set(['name', 'tag', 'value', 'x', 'y', 'vx', 'vy', 'ax', 'ay', 'speed', 'direction', 'angle', 'spin', 'scale', 'alpha', 'visible',
   'flipx', 'flipy', 'fixed', 'layer', 'width', 'height', 'left', 'top', 'right', 'bottom', 'color', 'text', 'size', 'frame', 'framecount', 'removed', 'moving']);
-const SPRITE_METHODS = new Set(['remove', 'moveto', 'stop', 'pointto', 'animate', 'distanceto', 'angleto', 'overlaps', 'touching', 'setframes', 'bringtofront', 'sendtoback']);
+export const SPRITE_METHODS = new Set(['remove', 'moveto', 'stop', 'pointto', 'animate', 'distanceto', 'angleto', 'overlaps', 'touching', 'setframes', 'bringtofront', 'sendtoback']);
 
 /** The Sprite object a program holds (`Set p = Game1.AddSprite(...)`). Its default member is Name, so `If A = "rock"` works. */
 export class SpriteObject implements VBObject {
@@ -320,11 +320,7 @@ export class GameControl implements RichControl {
   /** The logical screen (the program's coordinates). */
   screen(): [number, number] {
     const { w, h } = this.h.sizePx();
-    const sw = Number(this.p.ScreenWidth) || 0, sh = Number(this.p.ScreenHeight) || 0;
-    if (sw > 0 && sh > 0) return [sw, sh];
-    if (sw > 0) return [sw, Math.round(sw * h / Math.max(1, w))];
-    if (sh > 0) return [Math.round(sh * w / Math.max(1, h)), sh];
-    return [Math.max(1, w), Math.max(1, h)];
+    return gameScreen(Number(this.p.ScreenWidth), Number(this.p.ScreenHeight), w, h);
   }
 
   // --- the loop ---------------------------------------------------------------------------------------------------------
