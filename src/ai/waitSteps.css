@@ -1,0 +1,11 @@
+.ai-steps { list-style: none; margin: 0 0 6px; padding: 0; }
+.ai-step { display: flex; align-items: baseline; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-step-mark { flex: 0 0 16px; text-align: center; }
+.ai-step-pending { color: #808080; }
+.ai-step-active { font-weight: bold; }
+.ai-step-active .ai-step-mark { color: #000080; }
+.ai-step-done .ai-step-mark { color: #008000; }
+.ai-step-skipped { color: #808080; }
+.ai-step-failed .ai-step-mark { color: #800000; }
+.ai-step-detail { font-weight: normal; color: #404040; }
+.ai-step-skipped .ai-step-detail, .ai-step-pending .ai-step-detail { color: #808080; }

@@ -42,7 +42,8 @@ import { showRequestDialog, requestInstructions, type AskRequest } from './reque
 import { stripThinking } from './clean';
 import { effortProfile, isReviewOk, REVIEW_LAYOUT_CHECKED, REVIEW_LAYOUT_LINE, REVIEW_REQUEST, withEffort, type EffortLevel } from './effortLevels';
 import { buildPlanRequest, parsePlan, withPlan, type WizardPlan } from './wizardPlan';
-import { pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
+import { hostKind, hostLabel, pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
+import { planSteps, StepList } from './waitSteps';
 import { answerProgress, workKind, type AnswerProgress } from './progress';
 import { sessionLog } from '../ide/sessionLog';
 
@@ -134,67 +135,152 @@ export function wrapUpMessages(messages: ChatMessage[], unfinished: string): Cha
   const kept = text.length > WRAP_UP_KEEP ? `${text.slice(0, WRAP_UP_KEEP)}\n[... the rest of the unfinished answer is left out ...]` : text;
   return [...messages, { role: 'assistant', content: kept }, { role: 'user', content: WRAP_UP_ANSWER }];
 }
-async function waitForReply(doc: Document, model: string, start: Start, log: StreamLog, label = `Waiting for ${model}...`, hold?: Hold | null, info?: WaitInfo): Promise<Waited> {
-  const block = h('div', { style: 'position:absolute;top:1px;bottom:1px;left:0;width:40px;background:#000080' });
-  const bar = h('div', { class: 'ai-progress', style: 'position:relative;height:16px;margin-top:8px;overflow:hidden;box-shadow:inset -1px -1px #fff,inset 1px 1px #808080' }, block);
-  const box = h('div', {
-    class: 'ai-stream', 'aria-readonly': 'true',
-    style: 'box-sizing:border-box;flex:1 1 auto;height:92px;min-height:92px;margin-top:8px;padding:2px 4px;overflow-y:auto;background:#fff;color:#000;'
-      + 'font:12px/14px "Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;'
-      + 'box-shadow:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #000',
-  });
-  const anim = createAiAnimation(doc);
-  anim.el.style.margin = '0';
-  const t0 = Date.now();
-  // live numbers beside the animation (waitStats.ts): phase, time, speed, tokens, budget, server and ping
-  const stats = new StreamStats(t0);
-  const panel = statsPanel();
-  let ping: number | null | undefined;
-  void info?.ping?.().then(ms => { ping = ms; }, () => {});
-  // the progress line is worked out again only when more text came in
-  let progress: AnswerProgress | null = null, progressAt = -1;
-  const refresh = () => {
-    if (log.size !== progressAt) { progressAt = log.size; progress = answerProgress(log.answer()); anim.setWork(workKind(progress)); }
-    panel.update(stats.lines(Date.now(), info, ping, progress));
-  };
-  refresh();
-  const labelEl = h('div', { class: 'ai-wait-label' }, label);
-  // the animation is as tall as the numbers beside it
-  const top = h('div', { style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px' }, panel.el, anim.el);
-  // the box takes the room the dialog gets when it is made bigger (it keeps its place and size for the next request)
-  const content = h('div', { style: 'min-width:520px;display:flex;flex-direction:column' }, top, labelEl, bar, box);
-  log.attach(box);
-  let pos = 0, dir = 1, ticks = 0;
-  const timer = setInterval(() => {
-    if (++ticks % 6 === 0) refresh();
-    const max = Math.max(0, bar.clientWidth - 40);
-    pos += dir * 6;
-    if (pos >= max) { pos = max; dir = -1; } else if (pos <= 0) { pos = 0; dir = 1; }
-    block.style.left = `${pos}px`;
-  }, 40);
-  const ctrl = new AbortController();
-  const wrapUp = new AbortController();
-  let usage: AiUsage | undefined;
-  let request: Promise<string>;
-  try {
-    request = start({ signal: ctrl.signal, onDelta: (kind, text) => { anim.setPhase(kind === 'content' ? 'writing' : 'thinking'); log.add(kind, text); stats.add(kind, Date.now()); },
-      onUsage: u => { usage = u; stats.usage = u; } },
-      { setLabel: t => { labelEl.textContent = t; }, wrapUp: wrapUp.signal });
-  }
-  catch (e) { request = Promise.reject(e); }
-  const answered = request.then<Waited, Waited>(text => ({ kind: 'reply', text, metrics: formatMetrics(usage, Date.now() - t0) }), e => ({ kind: 'error', message: e instanceof Error ? e.message : String(e) }));
-  // Wrap up: the request in flight stops and a short, complete answer is asked for, in this same dialog (once per dialog).
-  // Cancel stays the focused button, so Enter cancels as before and never wraps up by accident.
-  const wrapButton = { label: 'Wrap up', value: 'wrapup', action: (b: HTMLButtonElement) => { b.disabled = true; (b.nextElementSibling as HTMLElement | null)?.focus(); anim.setHurry(true); wrapUp.abort(); } };
-  const cancelled = showDialog98(doc, { title: TITLE, content, buttons: [wrapButton, { label: 'Cancel', value: 'cancel', cancel: true, default: true }], resizable: true, placeKey: 'ai-wait' })
-    .then<Waited>(() => ({ kind: 'cancel' }));
-  hold?.close();   // this dialog is up now: the one that covered the time before it goes
-  try {
-    const res = await Promise.race([answered, cancelled]);
-    if (res.kind !== 'cancel') content.closest('.dlg98-overlay')?.dispatchEvent(new Event('dlg98-abort'));
-    else ctrl.abort();
+/** The parts of an open waiting dialog. */
+interface WaitUi {
+  content: HTMLElement; labelEl: HTMLElement; anim: ReturnType<typeof createAiAnimation>; panel: ReturnType<typeof statsPanel>;
+  box: HTMLElement; timer: ReturnType<typeof setInterval>;
+  /** Resolves when the dialog is gone: Cancel (or the close box), or `close`. */
+  gone: Promise<void>;
+}
+
+/**
+ * The waiting dialog of one conversation: a 1998-style animation (thinking or writing) with live numbers beside it, the step
+ * list (waitSteps.ts), a label for what happens now, a back-and-forth progress bar and a box that shows the reply as it
+ * streams in. It stays open from one round to the next (the probe, check-and-fix, the run of the change, the review), so the
+ * steps tick off in one place; `close` takes it away before the preview or any other dialog.
+ * Cancel closes it and aborts the request in flight (`wait` answers 'cancel'); a reply arriving afterwards is discarded.
+ * A reply carries the measurement line (token counts from the server, and the time taken).
+ */
+export class WaitWindow {
+  readonly steps = new StepList();
+  private ui: WaitUi | null = null;
+  private log: StreamLog | null = null;
+  private stats = new StreamStats(Date.now());
+  private progress: AnswerProgress | null = null;
+  private progressAt = -1;
+  private ping: number | null | undefined;
+  private pinged = false;
+  /** Wrap up of the request in flight (none between requests and while VibeBasic works). */
+  private wrapUp: AbortController | null = null;
+
+  constructor(private readonly doc: Document, private readonly info?: WaitInfo) {}
+
+  get isOpen(): boolean { return this.ui !== null; }
+
+  /** One request to the server, shown in the dialog (opened now if it is not up yet). */
+  async wait(model: string, start: Start, log: StreamLog, label = `Waiting for ${model}...`, hold?: Hold | null): Promise<Waited> {
+    const ui = this.open(log, label, hold);
+    const t0 = Date.now();
+    // live numbers beside the animation (waitStats.ts): phase, time, speed, tokens, budget, server and ping
+    this.stats = new StreamStats(t0);
+    this.progressAt = -1;
+    ui.anim.setHurry(false);
+    this.refresh();
+    const ctrl = new AbortController();
+    const wrapUp = this.wrapUp = new AbortController();
+    this.wrapButton(false);
+    let usage: AiUsage | undefined;
+    let request: Promise<string>;
+    try {
+      request = start({ signal: ctrl.signal, onDelta: (kind, text) => { ui.anim.setPhase(kind === 'content' ? 'writing' : 'thinking'); log.add(kind, text); this.stats.add(kind, Date.now()); },
+        onUsage: u => { usage = u; this.stats.usage = u; } },
+        { setLabel: t => { ui.labelEl.textContent = t; }, wrapUp: wrapUp.signal });
+    }
+    catch (e) { request = Promise.reject(e); }
+    const answered = request.then<Waited, Waited>(text => ({ kind: 'reply', text, metrics: formatMetrics(usage, Date.now() - t0) }), e => ({ kind: 'error', message: e instanceof Error ? e.message : String(e) }));
+    const res = await Promise.race([answered, ui.gone.then<Waited>(() => ({ kind: 'cancel' }))]);
+    this.wrapUp = null;
+    if (this.ui === ui) this.wrapButton(true);
+    if (res.kind === 'cancel') ctrl.abort();
     return res;
-  } finally { clearInterval(timer); anim.dispose(); log.detach(); }
+  }
+
+  /**
+   * VibeBasic's own work between requests (running the program with the AI's change), in the same dialog: `say` sets the
+   * label; Cancel aborts `signal` and answers 'cancel'.
+   */
+  async task<T>(label: string, work: (signal: AbortSignal, say: (text: string) => void) => Promise<T>, log: StreamLog): Promise<T | 'cancel'> {
+    const ui = this.open(log, label);
+    ui.panel.update([['Now:', 'VibeBasic is working'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
+    this.wrapButton(true);
+    const stop = new AbortController();
+    const done = work(stop.signal, t => { ui.labelEl.textContent = t; }).then(v => ({ v }));
+    const res = await Promise.race([done, ui.gone.then(() => null)]);
+    if (res === null) { stop.abort(); return 'cancel'; }
+    return res.v;
+  }
+
+  /** Takes the dialog away (it opens again at the next `wait`). */
+  close(): void {
+    if (!this.ui) return;
+    this.ui.content.closest('.dlg98-overlay')?.dispatchEvent(new Event('dlg98-abort'));
+  }
+
+  private open(log: StreamLog, label: string, hold?: Hold | null): WaitUi {
+    if (this.ui) {
+      this.ui.labelEl.textContent = label;
+      if (this.log !== log) { this.log?.detach(); this.log = log; log.attach(this.ui.box); }
+      return this.ui;
+    }
+    const doc = this.doc;
+    const block = h('div', { style: 'position:absolute;top:1px;bottom:1px;left:0;width:40px;background:#000080' });
+    const bar = h('div', { class: 'ai-progress', style: 'position:relative;height:16px;margin-top:8px;overflow:hidden;box-shadow:inset -1px -1px #fff,inset 1px 1px #808080' }, block);
+    const box = h('div', {
+      class: 'ai-stream', 'aria-readonly': 'true',
+      style: 'box-sizing:border-box;flex:1 1 auto;height:92px;min-height:92px;margin-top:8px;padding:2px 4px;overflow-y:auto;background:#fff;color:#000;'
+        + 'font:12px/14px "Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;'
+        + 'box-shadow:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #000',
+    });
+    const anim = createAiAnimation(doc);
+    anim.el.style.margin = '0';
+    const panel = statsPanel();
+    if (!this.pinged) { this.pinged = true; void this.info?.ping?.().then(ms => { this.ping = ms; }, () => {}); }
+    const labelEl = h('div', { class: 'ai-wait-label' }, label);
+    // the animation is as tall as the numbers beside it
+    const top = h('div', { style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px' }, panel.el, anim.el);
+    // the box takes the room the dialog gets when it is made bigger (it keeps its place and size for the next request)
+    const content = h('div', { style: 'min-width:520px;display:flex;flex-direction:column' }, top, this.steps.el, labelEl, bar, box);
+    this.log = log;
+    log.attach(box);
+    let pos = 0, dir = 1, ticks = 0;
+    const timer = setInterval(() => {
+      if (++ticks % 6 === 0 && this.wrapUp) this.refresh();
+      const max = Math.max(0, bar.clientWidth - 40);
+      pos += dir * 6;
+      if (pos >= max) { pos = max; dir = -1; } else if (pos <= 0) { pos = 0; dir = 1; }
+      block.style.left = `${pos}px`;
+    }, 40);
+    // Wrap up: the request in flight stops and a short, complete answer is asked for, in this same dialog (once per request).
+    // Cancel stays the focused button, so Enter cancels as before and never wraps up by accident.
+    const wrapButton = { label: 'Wrap up', value: 'wrapup', action: (b: HTMLButtonElement) => {
+      if (!this.wrapUp) return;
+      b.disabled = true; (b.nextElementSibling as HTMLElement | null)?.focus(); anim.setHurry(true); this.wrapUp.abort();
+    } };
+    const gone = showDialog98(doc, { title: TITLE, content, buttons: [wrapButton, { label: 'Cancel', value: 'cancel', cancel: true, default: true }], resizable: true, placeKey: 'ai-wait' })
+      .then(() => {
+        clearInterval(timer); anim.dispose(); log.detach();
+        if (this.ui?.content === content) { this.ui = null; this.log = null; }
+      });
+    const ui: WaitUi = { content, labelEl, anim, panel, box, timer, gone };
+    this.ui = ui;
+    this.refresh();
+    hold?.close();   // this dialog is up now: the one that covered the time before it goes
+    return ui;
+  }
+
+  /** Wrap up is for a request in flight: off between requests and while VibeBasic works. */
+  private wrapButton(disabled: boolean): void {
+    const b = [...(this.ui?.content.closest('.dlg98')?.querySelectorAll<HTMLButtonElement>('.dlg98-buttons button') ?? [])].find(x => x.textContent === 'Wrap up');
+    if (b) b.disabled = disabled;
+  }
+
+  private refresh(): void {
+    const ui = this.ui, log = this.log;
+    if (!ui || !log) return;
+    // the progress line is worked out again only when more text came in
+    if (log.size !== this.progressAt) { this.progressAt = log.size; this.progress = answerProgress(log.answer()); ui.anim.setWork(workKind(this.progress)); }
+    ui.panel.update(this.stats.lines(Date.now(), this.info, this.ping, this.progress));
+  }
 }
 
 /**
@@ -331,7 +417,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     const itemName = (project.forms.find(f => f.id === itemId) ?? project.modules.find(m => m.id === itemId))?.name ?? itemId;
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
-    const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined,
+    const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan,
       ...(run ? { runText: runContextText(run) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
     if (applied && !codeMode && o.afterApply && ide.project === project) await o.afterApply(itemId, settings, plan);
@@ -340,7 +426,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
 }
 
 async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: { settings: AiSettings; hold: Hold; project: IdeState['project']; itemId: string;
-  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest;
+  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean;
   /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string }): Promise<boolean> {
   const { settings, hold, project, itemId, codeMode, codeWin, prompt, request } = o;
 
@@ -419,7 +505,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     }
     return null;
   } : undefined;
-  const session: AiSession = { ide, backend, settings, doc, hold, request, prepare };
+  const session: AiSession = { ide, backend, settings, doc, hold, request, prepare, planned: o.planned };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
   const remember = (changed: string[], cause?: string) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed, new Date(), cause); };
   const applied = codeMode
@@ -518,6 +604,8 @@ async function askAboutErrorNow(ide: IdeState, backend: Backend, fix: ErrorToFix
 
 /** `hold`: the dialog that covers the time until the first waiting dialog is up (it closes it). */
 export interface AiSession { ide: IdeState; backend: Backend; settings: AiSettings; doc: Document; hold?: Hold | null; request?: AskRequest;
+  /** The AI Wizard planned the program first (the waiting dialog's steps show it done). */
+  planned?: boolean;
   /**
    * VibeBasic's own step before the first request, run once inside the first waiting dialog (Ask AI's game probe). `ui.note`
    * writes into the dialog's text box; what it returns is added to the request.
@@ -819,6 +907,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   const waitInfo: WaitInfo = { baseUrl: settings.baseUrl, maxTokens: settings.maxTokens,
     ping: () => pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)) };
   const log = new StreamLog();
+  /** One waiting dialog for all the rounds of an answer, with its steps; it closes before the preview and other dialogs. */
+  const win = new WaitWindow(doc, waitInfo);
   const server = `${settings.baseUrl.trim()}|${settings.model.trim()}`;
   const secret = settings.apiKey;
   /** The log entry of the request that gave the latest reply (marked "not understood" when it was). */
@@ -1088,28 +1178,39 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     return best.text;
   };
 
+  /** A round in the one waiting dialog, which closes when the round ends (the preview or another dialog comes next). */
   const round = async (messages: ChatMessage[], later: boolean, mode: AiLogMode, question: Question = false): Promise<Round<A>> => {
+    try { return await roundIn(messages, later, mode, question); } finally { win.close(); }
+  };
+  const roundIn = async (messages: ChatMessage[], later: boolean, mode: AiLogMode, question: Question = false): Promise<Round<A>> => {
     const many = !later && !question && !co.auto && profile.candidates > 1;
     let bestOf: string | null = null;
     const label = many ? `Writing ${profile.candidates} answers at once with ${settings.model}...` : later ? undefined : co.waitLabel;
     let start: Start = many ? sendBest(messages, mode, profile.candidates, note => { bestOf = note; }) : send(messages, later, mode);
     const prep = prepare;
+    const steps = win.steps;
+    steps.set(planSteps({ prepare: !!prep, planned: !later && s.planned, write: many ? { best: profile.candidates } : later ? 'again' : co.mode === 'plan' ? 'plan' : 'answer',
+      probes: co.probe ? probesLeft : 0, check: !(co.answers && question === true), verify: !!co.verify && !co.auto, reviewRounds: co.auto ? 0 : profile.reviewRounds }));
     if (prep) {
       // in the same waiting dialog: VibeBasic's own step first, then the request with what it found
       prepare = undefined;
       const go = start;
+      steps.start('prepare');
       start = async (o, ui) => {
         const extra = await prep({ setLabel: ui.setLabel, note: text => { log.note(text); logged('VibeBasic ran the program first', text); }, signal: o.signal });
         if (o.signal?.aborted) throw new Error('cancelled');
         if (extra) appendText(messages, extra);
+        steps.start('write');
         ui.setLabel(label ?? `Waiting for ${settings.model}...`);
         return go(o, ui);
       };
-    }
-    const res = await waitForReply(doc, settings.model, start, log, label, s.hold, waitInfo);
+    } else steps.start('write');
+    const res = await win.wait(settings.model, start, log, label, s.hold);
     if (res.kind !== 'reply') return res;
     if (ide.project !== project) return { kind: 'cancel' };   // a different project was opened meanwhile
+    steps.done('write');
     let reply = res.text, metrics = res.metrics;
+    let probesRun = 0;
     // PROBE rounds (Debug mode): the model asked to see the program run before it fixes. The probe runs in the next waiting
     // dialog, and its report goes back as the next request.
     for (let probe = co.probe ? findProbe(stripThinking(reply)) : null; probe && co.probe && probesLeft > 0; probe = findProbe(stripThinking(reply))) {
@@ -1120,6 +1221,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       const go = send(asked, true, 'probe');
       const found = probe;
       const label = `Running the AI's probe (${n} of ${rounds})...`;
+      steps.start('probe', `${n} of ${rounds}`);
+      probesRun = n;
       logged(`The AI asked to look first (probe ${n} of ${rounds})`, [...found.lines.map(l => l.text), ...found.bad.map(b => `(not understood) ${b}`)].join('\n'));
       const start: Start = async (o, ui) => {
         const report = await run(found, o.signal, what => ui.setLabel(`Running the AI's probe: ${what}...`));
@@ -1131,11 +1234,13 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         return go(o, ui);
       };
       log.separator();
-      const again = await waitForReply(doc, settings.model, start, log, label, null, waitInfo);
+      const again = await win.wait(settings.model, start, log, label);
       if (again.kind !== 'reply') return again;
       if (ide.project !== project) return { kind: 'cancel' };
       messages = asked; reply = again.text; metrics = again.metrics;
     }
+    if (probesRun) steps.done('probe', `${probesRun} ${probesRun === 1 ? 'probe' : 'probes'} run`);
+    else steps.skip('probe', 'not needed');
     // A question is answered in words: no checks, no retry. A reply that is only thinking (no answer text) is shown as the
     // answer here, and only here: code mode never takes code from the thinking.
     if (co.answers && question && (question !== 'unless-code' || !analyse(reply).result)) {
@@ -1150,6 +1255,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     // Check-and-fix rounds (one, or up to the Effort's repairRounds): for the problems the checks found, or (form mode) for an
     // answer that was not usable JSON. The best answer so far is kept; the rounds stop when one does not get better.
     const rounds = Math.max(1, profile.repairRounds);
+    steps.start('check');
+    let fixRounds = 0;
     for (let r = 1; r <= rounds; r++) {
       const problems = got.result?.problems.length ? got.result.problems : !got.result ? got.refused?.problems : undefined;
       // with an answer to fix, only its changes come back (form mode); without one, the whole answer
@@ -1166,7 +1273,9 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       const followUp: ChatMessage[] = picture ? withPicture(asked, picture, '\nThis is how your proposal looks; fix the listed layout problems.') : asked;
       log.separator();
       const label = rounds > 1 ? `Checking and fixing (round ${r} of ${rounds})...` : 'Checking and fixing...';
-      const again = await waitForReply(doc, settings.model, send(followUp, true, 'retry'), log, label, null, waitInfo);
+      steps.start('check', `${problems?.length ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}` : 'not understood'}, fixing${rounds > 1 ? ` (round ${r} of ${rounds})` : ''}`);
+      fixRounds = r;
+      const again = await win.wait(settings.model, send(followUp, true, 'retry'), log, label);
       // A cancelled check round keeps the best answer (its problems are listed in the preview), as an error does.
       if (ide.project !== project || (again.kind === 'cancel' && !got.result)) return { kind: 'cancel' };
       if (again.kind !== 'reply') break;
@@ -1180,40 +1289,47 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       else if (!got.result) { reply = again.text; got = second; convo = answered; }
       else break;   // no better than the best so far: more rounds would not help
     }
+    const left = got.result?.problems.length ?? 0;
+    if (!got.result) steps.fail('check', 'not understood');
+    else if (left) steps.done('check', `${left} ${left === 1 ? 'problem' : 'problems'} left`);
+    else steps.done('check', fixRounds ? 'fixed' : 'no problems');
     // Debug mode: the answer is run (in a copy) with the same input as the run before it; when it does exactly the same as before,
     // the model hears it at once, within the Effort's repair rounds. An answer that comes back with problems is not taken.
     if (co.verify && got.result && !got.result.problems.length && !co.auto) {
       const rounds = Math.max(1, profile.repairRounds);
       let cur: A = got.result;
+      let verified = 'no report';
       for (let r = 0; r <= rounds; r++) {
-        const hold = holdDialog(doc, "Running the program with the AI's change...");
-        const stop = new AbortController();
-        void hold.result.then(x => { if (x === 'cancel') stop.abort(); });
+        steps.start('verify', r ? `asked again (round ${r} of ${rounds})` : '');
         logCause(cur, reply);
-        const v = await co.verify(cur, stop.signal).catch(() => null);
-        hold.close();
+        const verifying = cur;
+        const v = await win.task("Running the program with the AI's change...", signal => co.verify!(verifying, signal).catch(() => null), log);
         if (ide.project !== project) return { kind: 'cancel' };
-        if (!v || stop.signal.aborted) break;
+        if (!v || v === 'cancel') { verified = v ? 'cancelled' : 'no report'; break; }
         logged('VibeBasic ran the program with this answer', v.complaint ?? v.note ?? '');
-        if (!v.complaint) { if (v.note) cur.notes.push(v.note); break; }
+        if (!v.complaint) { if (v.note) cur.notes.push(v.note); verified = 'it does something else now'; break; }
+        verified = 'it still does the same';
         if (r === rounds) { cur.notes.push(STILL_SAME_NOTE); break; }
         const complaint = `${v.complaint}\n${co.changesOnly ? co.changesOnly.ask : 'Answer again in exactly the same format.'}`;
         const asked = compactRounds(convo, { role: 'user', content: complaint }, wholeOf(cur, convo), budget);
         log.separator();
         const label = `The change did not change what happens: asking the AI again (round ${r + 1} of ${rounds})...`;
-        const again = await waitForReply(doc, settings.model, send(asked, true, 'retry'), log, label, null, waitInfo);
+        steps.start('verify', `still the same, asking again (round ${r + 1} of ${rounds})`);
+        const again = await win.wait(settings.model, send(asked, true, 'retry'), log, label);
         if (ide.project !== project) return { kind: 'cancel' };
         if (again.kind !== 'reply') { cur.notes.push(STILL_SAME_NOTE); break; }
         const second = co.changesOnly ? co.changesOnly.analyse(again.text, cur) : analyse(again.text);
         if (!second.result || second.result.problems.length) { cur.notes.push(STILL_SAME_NOTE); break; }
         got = second; cur = second.result; reply = again.text; metrics = again.metrics; convo = [...asked, { role: 'assistant', content: again.text }];
       }
-    }
+      if (verified === 'it still does the same') steps.fail('verify', verified); else steps.done('verify', verified);
+    } else steps.skip('verify', got.result?.problems.length ? 'the answer has problems' : '');
     // Review rounds (Effort Thorough and Maximum): an answer without problems is checked by the model against the request.
     // "OK" ends them; a corrected answer is taken when the checks find no more problems in it than in the one it replaces.
     if (got.result && !got.result.problems.length && !co.auto) {
       let reviewed = false, corrected = 0;
       for (let r = 1; r <= profile.reviewRounds; r++) {
+        steps.start('review', profile.reviewRounds > 1 ? `round ${r} of ${profile.reviewRounds}` : '');
         const review = co.layoutChecked ? REVIEW_REQUEST.replace(REVIEW_LAYOUT_LINE, REVIEW_LAYOUT_CHECKED) : REVIEW_REQUEST;
         const request = co.changesOnly ? [...review.split('\n').slice(0, -1), `Otherwise answer with the corrections. ${co.changesOnly.ask}`].join('\n') : review;
         const text = compactRounds(convo, { role: 'user', content: request }, wholeOf(got.result, convo), budget);
@@ -1223,7 +1339,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
           : '\nThis is how your proposal looks; check the layout too: nothing overlaps or is cut off, and it looks as asked.') : text;
         log.separator();
         const label = profile.reviewRounds > 1 ? `Reviewing the answer (round ${r} of ${profile.reviewRounds})...` : 'Reviewing the answer...';
-        const look = await waitForReply(doc, settings.model, send(asked, true, 'review', true), log, label, null, waitInfo);
+        const look = await win.wait(settings.model, send(asked, true, 'review', true), log, label);
         if (ide.project !== project) return { kind: 'cancel' };
         if (look.kind !== 'reply') break;   // cancelled or failed: the answer as it was
         reviewed = true;
@@ -1236,8 +1352,10 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         got = second; reply = look.text; metrics = look.metrics; corrected++;
         convo = [...asked, { role: 'assistant', content: look.text }];
       }
+      if (steps.state('review') === 'active') steps.done('review', !reviewed ? 'stopped' : corrected ? `corrected ${corrected === 1 ? 'once' : `${corrected} times`}` : 'no changes needed');
       if (reviewed && got.result) got.result.notes.push(corrected ? `The AI reviewed its answer and corrected it${corrected > 1 ? ` ${corrected} times` : ''}.` : 'The AI reviewed its answer against the request: no changes needed.');
     }
+    steps.skip('review', got.result?.problems.length ? 'the answer has problems' : '');
     if (bestOf && got.result) got.result.notes.push(bestOf);
     logCause(got.result, reply);
     return { kind: 'done', result: got.result, reply, metrics, messages: convo, answer: !got.result && !!co.answers && isProse(reply) && !got.refused,
