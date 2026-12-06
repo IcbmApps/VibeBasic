@@ -7,17 +7,14 @@
 import type { Backend } from '../backend/backend';
 import type { CodeWindow } from '../ide/codeWindow';
 import type { IdeState } from '../ide/ideState';
-import { MemoryFs } from '../lang/fileio/memoryFs';
-import { winPaths } from '../platform';
 import { compositeCmd, setCodeCmd } from '../model/commands';
 import type { ControlDef, Project } from '../model/types';
-import type { FileDialogRequest } from '../run/commonDialog';
-import { InlineFormHost } from '../run/inlineFormHost';
-import { RunSession } from '../run/session';
 import { messageBox98 } from '../ui98/dialogs';
 import { type ErrorToFix, type Hold, exclusive, holdDialog, runCodeConversation, settingsOrSetup } from './askDialog';
 import { liveContextTokens } from './detect';
-import { buildCodeRequest, buildFixRequest, lineOperands } from './context';
+import { buildCodeRequest, buildFixRequest } from './context';
+import { openTry, settle, type TryRun } from './tryRun';
+export { sandboxBackend, sandboxPath } from './tryRun';
 import { h } from '../ui98/dom';
 import { THINKING_LABELS } from './optionsTab';
 import { effortProfile } from './effortLevels';
@@ -31,137 +28,12 @@ export type Trial = { kind: 'ok' } | { kind: 'error'; fix: ErrorToFix; where: st
 export const RUN_AND_FIX_ROUNDS = 3;
 /** What goes into every TextBox, one after the other (each followed by a click on every button). */
 export const TRY_VALUES: readonly string[] = ['12', '', 'abc'];
-/** The program's folder in a try, in the memory file system. */
-const APP_DIR = '/app';
-/** App.Path in a try: on Windows a Windows path, so that `App.Path & "\file"` resolves as it does in a real run. */
-const appPath = () => (winPaths() ? 'C:\\app' : APP_DIR);
-/**
- * A path as the memory file system keeps it: a Windows path (C:\app\x.sav, as the runtime resolves it on Windows) as the
- * POSIX path /app/x.sav. Live 2026-12-05: on Windows every App.Path & "\save.dat" in a try failed with error 76.
- */
-export const sandboxPath = (p: string): string => p.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/') || '/';
 /** Buttons a try never clicks (they close the program or throw work away). */
 const CLOSING = /exit|close|quit|cancel|avslutt|lukk|avbryt|slett alt/i;
 
 const caption = (c: ControlDef) => String(c.props.Caption ?? '').replace(/&/g, '');
 const ref = (c: ControlDef) => (c.index === null || c.index === undefined ? c.name : `${c.name}(${c.index})`);
 
-/**
- * The backend a try runs with: files and settings in `fs`, each database a SQLite database in memory, the clipboard its own
- * copy; what only reads (platform, system information) passes through. Anything else is refused and named in `blocked`.
- */
-export function sandboxBackend(base: Backend, fs: MemoryFs): { backend: Backend; blocked(): string | null } {
-  let blocked: string | null = null;
-  let clip = '';
-  const tag = Math.random().toString(36).slice(2, 8);
-  const dbs = new Map<string, string>();
-  const memoryDb = (path: string) => {
-    let uri = dbs.get(path.toLowerCase());
-    if (!uri) { uri = `file:vbtry-${tag}-${dbs.size + 1}?mode=memory&cache=shared`; dbs.set(path.toLowerCase(), uri); }
-    return uri;
-  };
-  const refuse = (what: string) => { blocked ??= what; return Promise.reject(new Error(`5|${what} is not used while the AI Wizard tries the program`)); };
-  const PASS = new Set(['platform', 'sysInfo', 'environment', 'commandLine', 'prevInstance', 'getAppDir', 'getAppName', 'listVolumes',
-    'dbQuery', 'dbExecute', 'dbClose', 'dbReset', 'dbBeginTrans', 'dbCommitTrans', 'dbRollbackTrans']);
-  const own: Record<string, (...a: never[]) => unknown> = {
-    listDir: (p: string) => fs.listDir(sandboxPath(p)),
-    dbOpen: (p: string) => base.dbOpen(memoryDb(p)).catch(() => refuse('A database')),
-    clipboardGetText: () => Promise.resolve(clip),
-    clipboardSetText: (t: string) => { clip = t; return Promise.resolve(); },
-    onSocketEvent: () => () => {}, onCommEvent: () => () => {},
-    netReset: () => Promise.resolve(), commReset: () => Promise.resolve(), logEvent: () => Promise.resolve(),
-    printerList: () => Promise.resolve([]),
-  };
-  const backend = new Proxy(base, {
-    get(t, k: string | symbol) {
-      const v = (t as unknown as Record<string | symbol, unknown>)[k];
-      if (typeof k !== 'string') return v;
-      if (k in own) return own[k];
-      const f = (fs as unknown as Record<string, unknown>)[k];
-      // the file calls' paths (every string argument of fioOpen and fs*) as the memory file system keeps them
-      if (/^(fioOpen|fs)/.test(k) && typeof f === 'function') return (...a: unknown[]) => (f as (...a: unknown[]) => unknown).apply(fs, a.map(x => (typeof x === 'string' ? sandboxPath(x) : x)));
-      if (/^(fio|setting)/.test(k) && typeof f === 'function') return (f as (...a: unknown[]) => unknown).bind(fs);
-      if (typeof v !== 'function') return v;
-      if (PASS.has(k)) return (v as (...a: unknown[]) => unknown).bind(t);
-      const what = /^(inet|sock|net)/.test(k) ? 'The network' : /^comm/.test(k) ? 'A serial port' : /print/i.test(k) ? 'The printer' : `The IDE (${k})`;
-      return () => refuse(what);
-    },
-  }) as Backend;
-  return { backend, blocked: () => blocked };
-}
-
-/** MsgBox gets its first button, InputBox nothing, the common dialogs Cancel; a run-time error breaks (for its values). */
-class TryHost extends InlineFormHost {
-  /** The texts of the message boxes the program showed (the test cases look for them). */
-  readonly messages: string[] = [];
-  override messageBox(o: { prompt: string; buttons: number }): Promise<number> { this.messages.push(o.prompt); return Promise.resolve([1, 1, 3, 6, 6, 4][o.buttons & 7] ?? 1); }
-  override inputBox(): Promise<string> { return Promise.resolve(''); }
-  override fileDialog(_o: FileDialogRequest): Promise<null> { return Promise.resolve(null); }
-  override colorDialog(): Promise<null> { return Promise.resolve(null); }
-  override fontDialog(): Promise<null> { return Promise.resolve(null); }
-  override printerDialog(): Promise<null> { return Promise.resolve(null); }
-  override printPages(): Promise<void> { return Promise.resolve(); }
-  override runtimeErrorBox(): Promise<'debug'> { return Promise.resolve('debug'); }
-}
-
-const settle = async (ms: number): Promise<void> => {
-  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
-  await new Promise(r => setTimeout(r, ms));
-};
-
-/** A hidden run of a copy of the project: its session, the first error, what the sandbox refused, the MsgBox texts. */
-interface TryRun {
-  session: RunSession; box: HTMLElement; form: Project['forms'][number] | undefined; messages: string[];
-  found(): ErrorToFix | null; ended(): boolean; blocked(): string | null; dispose(): void;
-}
-function openTry(project: Project, base: Backend, doc: Document): TryRun {
-  const p = structuredClone(project);
-  const fs = new MemoryFs();
-  fs.mkdirs(APP_DIR);
-  const sandbox = sandboxBackend(base, fs);
-  const box = doc.body.appendChild(doc.createElement('div'));
-  box.setAttribute('aria-hidden', 'true');
-  box.style.cssText = 'position:fixed;left:-30000px;top:0;width:2000px;height:1500px;overflow:hidden;pointer-events:none';
-  let found: ErrorToFix | null = null;
-  let ended = false;
-  const items = [...p.forms, ...p.modules];
-  const host = new TryHost(box, sandbox.backend);
-  const session: RunSession = new RunSession(p, host, {
-    debugPrint: () => {}, onEnded: () => { ended = true; }, appPath: appPath(), silent: true,
-    readFile: async () => { throw new Error('ENOENT'); },
-    onBreak: async info => {
-      const e = info.error;
-      const item = items.find(x => x.name.toLowerCase() === info.at.moduleName?.toLowerCase());
-      if (info.reason === 'error' && e && item && !found) {
-        const fix: ErrorToFix = { itemId: item.id, vars: [],
-          error: { number: e.number, description: e.description, compile: e.compile, line: info.at.line, procName: info.at.procName || null } };
-        if (!e.compile) {
-          fix.vars = session.variables();
-          const text = item.code.split(/\r\n|\n|\r/)[info.at.line - 1] ?? '';
-          const values: string[] = [];
-          for (const x of text.trim() ? lineOperands(text) : []) {
-            let tip: string | null = null;
-            try { tip = session.program.debug.dataTip(x); } catch { /* not readable */ }
-            if (tip) values.push(tip.length > 200 ? `${tip.slice(0, 197)}...` : tip);
-          }
-          fix.lineValues = values;
-        }
-        found = fix;
-      }
-      return 'end';
-    },
-  }, 'ide');
-  return {
-    session, box, messages: host.messages,
-    form: p.forms.find(f => f.name.toLowerCase() === p.startupForm.toLowerCase()) ?? p.forms[0],
-    found: () => found, ended: () => ended, blocked: () => sandbox.blocked(),
-    dispose: () => {
-      try { if (session.state !== 'ended') session.end(); } catch { /* gone */ }
-      try { (session.formHost as { dispose?: () => unknown }).dispose?.(); } catch { /* gone */ }
-      box.remove();
-    },
-  };
-}
 
 /** Clicks a control the way the user would (its button or input in the hidden box), else fires its Click event. */
 async function clickControl(t: TryRun, formName: string, c: ControlDef): Promise<void> {

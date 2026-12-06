@@ -76,7 +76,7 @@ export function earlierAttempts(p: Pick<Project, 'aiNotes'>, itemId: string, req
 /** What the request tells the model about `earlier` (empty: nothing). */
 export function earlierAttemptsText(earlier: readonly AiNote[]): string {
   if (!earlier.length) return '';
-  const lines = earlier.map((n, i) => `${i + 1}. ${JSON.stringify(n.request)}${n.changed.length ? ` (changed ${n.changed.join(', ')})` : ''}`);
+  const lines = earlier.map((n, i) => `${i + 1}. ${JSON.stringify(n.request)}${n.changed.length ? ` (changed ${n.changed.join(', ')})` : ''}${n.stillSame ? '; run again afterwards, the game did exactly the same as before' : ''}`);
   return [
     `Earlier requests about this. Their answers were applied, and the user is asking again, so they did not fix the problem:`,
     ...lines,

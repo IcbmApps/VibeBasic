@@ -1,7 +1,7 @@
 // Variable values of the frame stopped in break mode, as short text (for the AI's error fix request).
 
 import { EmptyT, NothingT, NullT, VBArray, VBRecord, isObject, maybeSingle, single7, toStr, vbTypeName, type VBValue } from '../values';
-import type { Frame } from './scope';
+import type { Frame, Variable } from './scope';
 
 /** Longest string value shown (longer ones are cut and end with `...`). */
 export const MAX_STRING = 80;
@@ -39,11 +39,15 @@ function short(v: VBValue, depth: number): string {
  * MAX_VARIABLES, strings cut to MAX_STRING characters, arrays, records and objects as their type with the first three values.
  */
 export function snapshotVariables(frame: Frame | undefined): { name: string; value: string }[] {
-  if (!frame) return [];
+  return frame ? snapshotOf([...frame.locals, ...frame.vars]) : [];
+}
+
+/** Variables (lower-case name and Variable, the first of a name wins) as short text, as snapshotVariables shows them. */
+export function snapshotOf(vars: Iterable<[string, Variable]>, max = MAX_VARIABLES): { name: string; value: string }[] {
   const out: { name: string; value: string }[] = [];
   const seen = new Set<string>();
-  for (const [key, v] of [...frame.locals, ...frame.vars]) {
-    if (out.length >= MAX_VARIABLES) break;
+  for (const [key, v] of vars) {
+    if (out.length >= max) break;
     if (v.opts.isConst || seen.has(key)) continue;   // a local hides a module variable of the same name
     seen.add(key);
     let value: string;

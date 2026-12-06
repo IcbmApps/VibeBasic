@@ -53,7 +53,7 @@ function isWatch(w: unknown): boolean {
 
 function isAiNote(n: unknown): boolean {
   return isObject(n) && typeof n.time === 'string' && typeof n.itemId === 'string' && typeof n.request === 'string'
-    && Array.isArray(n.changed) && n.changed.every(c => typeof c === 'string');
+    && Array.isArray(n.changed) && n.changed.every(c => typeof c === 'string') && (n.stillSame === undefined || typeof n.stillSame === 'boolean');
 }
 
 function isProjectShape(o: Record<string, unknown>): boolean {

@@ -634,6 +634,8 @@ export class RunSession implements Host, FormSession {
 
   /** Local and module variables of the frame stopped in break mode (empty otherwise). */
   variables(): { name: string; value: string }[] { return this.program.snapshotVariables(); }
+  /** The module-level variables of a form or module, also while the program runs (Program.moduleVariables). */
+  moduleVariables(moduleName: string, max?: number): { name: string; value: string }[] { return this.program.moduleVariables(moduleName, max); }
 
   async onBreak(info: BreakInfo): Promise<'continue' | 'end'> {
     this.queue.flush();

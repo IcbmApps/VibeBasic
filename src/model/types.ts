@@ -72,4 +72,5 @@ export interface Project { name: string; title: string; startupForm: string; for
   subMain?: boolean; commandLine?: string; versionInfo?: VersionInfo; fileTypes?: string[]; watches?: WatchDef[]; aiNotes?: AiNote[] }
 
 /** One applied Ask AI answer: when, about which form or module, what was asked, and which procedures the answer changed. */
-export interface AiNote { time: string; itemId: string; request: string; changed: string[] }
+export interface AiNote { time: string; itemId: string; request: string; changed: string[];
+  /** Running the game again after the answer, the mouse did the same as before (gameProbe.ts). */ stillSame?: boolean }

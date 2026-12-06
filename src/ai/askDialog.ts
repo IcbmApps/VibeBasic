@@ -17,6 +17,7 @@ import { thinkingOnly } from './clean';
 import { type CodeSelection, applyCodeProposal, extractCode, skippedProblem } from './codeMode';
 import { buildCodeRequest, buildFixRequest, buildFormRequest, type FixError } from './context';
 import { earlierAttempts, earlierAttemptsText, rememberAnswer, rewriteText } from './askMemory';
+import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
 import { learnedOutputLimit, retryOutputLimit } from './outputLimit';
@@ -196,15 +197,18 @@ async function waitForReply(doc: Document, model: string, start: Start, log: Str
  * do, making the form picture), so the IDE cannot be used meanwhile. `close` takes it away; `result` says how it went. `extra` goes
  * below the label (the AI Wizard's run and fix shows its progress there).
  */
-export interface Hold { result: Promise<'cancel' | 'closed'>; cancelled(): boolean; close(): void }
+export interface Hold { result: Promise<'cancel' | 'closed'>; cancelled(): boolean; close(): void;
+  /** Changes the label (what it waits for now). */ say?(label: string): void }
 export function holdDialog(doc: Document, label: string, extra: HTMLElement[] = []): Hold {
   let closing = false, wasCancelled = false;
-  const content = h('div', { style: 'min-width:420px' }, h('div', { class: 'ai-wait-label' }, label), ...extra);
+  const labelEl = h('div', { class: 'ai-wait-label' }, label);
+  const content = h('div', { style: 'min-width:420px' }, labelEl, ...extra);
   const result = showDialog98(doc, { title: TITLE, content, buttons: [{ label: 'Cancel', value: 'cancel', cancel: true }] })
     .then((): 'cancel' | 'closed' => { wasCancelled = !closing; return wasCancelled ? 'cancel' : 'closed'; });
   return {
     result, cancelled: () => wasCancelled,
     close: () => { if (closing) return; closing = true; content.closest('.dlg98-overlay')?.dispatchEvent(new Event('dlg98-abort')); },
+    say: text => { labelEl.textContent = text; },
   };
 }
 
@@ -315,13 +319,42 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     if (earlier.length) first[first.length - 1].content += `\n\n${earlierAttemptsText(earlier)}`;
     if (request.rewrite) first[first.length - 1].content += `\n\n${rewriteText(earlier)}`;
   }
+  // a GameView game and a request about the mouse (or asked before): run a copy and play the mouse, so the model sees what happens
+  const gameForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
+  let before: ProbeResult | null = null;
+  if (gameForm && wantsProbe(gameForm, prompt, !!request?.earlier?.length)) {
+    hold.say?.('Running the game to see what the mouse does...');
+    const stop = new AbortController();
+    void hold.result.then(r => { if (r === 'cancel') stop.abort(); });
+    before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: stop.signal }).catch(() => null);
+    if (hold.cancelled() || ide.project !== project) return false;
+    if (before) first[first.length - 1].content += `\n\n${probeText(before)}`;
+    hold.say?.(`Connecting to ${settings.model}...`);
+  }
   const session: AiSession = { ide, backend, settings, doc, hold, request };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
   const remember = (changed: string[]) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed); };
-  if (codeMode) return runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: questionMode(prompt), onApplied: remember });
-  const applied = await runFormConversation(session, { first, itemId });
-  if (applied) remember([]);
+  const applied = codeMode
+    ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: questionMode(prompt), onApplied: remember })
+    : await runFormConversation(session, { first, itemId });
+  if (applied && !codeMode) remember([]);
+  if (applied && before && ide.project === project) await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before);
   return applied;
+}
+
+/**
+ * After an applied fix the game is probed again with the same actions: when they do the same as before, the user hears it now
+ * (rather than after starting the game), and the note Ask AI keeps of the answer says so for the next request.
+ */
+async function probeAgain(ide: IdeState, backend: Backend, doc: Document, project: IdeState['project'], formName: string, prompt: string,
+  before: ProbeResult): Promise<void> {
+  const after = await probeGame(project, backend, doc, prompt, { formName }).catch(() => null);
+  if (!after || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) return;
+  const note = project.aiNotes?.[project.aiNotes.length - 1];
+  if (note) note.stillSame = true;
+  const did = after.actions.map(a => `${a.what}: ${a.changed.length ? a.changed.join('; ') : 'no variable changed'}${a.error ? ` (${a.error})` : ''}`);
+  await warn(doc, `The change was applied, but when VibeBasic ran the game again the mouse did the same as before:\n\n${did.join('\n')}\n\n`
+    + 'The problem is probably still there. Ask AI again: it will be told what was tried.');
 }
 
 /**
