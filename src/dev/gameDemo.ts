@@ -73,7 +73,7 @@ End Sub
 
 const p = newProject();
 p.forms = [newForm('Form1', CODE)];
-p.forms[0].props.Width = 9900; p.forms[0].props.Height = 7800;
+p.forms[0].props.Width = 9900; p.forms[0].props.Height = 7800; p.forms[0].props.Caption = 'Rock Dodge';
 p.startupForm = 'Form1';
 const c = newControl(p.forms[0], 'GameView', { left: 0, top: 0, width: 9660, height: 7200 }, null);
 c.name = 'Game1';

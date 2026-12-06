@@ -32,13 +32,14 @@ Like the project? All support helps. Thank you in advance!
   - Serial ports: MSComm, for an Arduino or a 3D printer over USB.
   - Databases: Data, ADO Data, DataGrid, DataList and DataCombo, on SQLite files.
   - Sheridan 3D controls and Microsoft Agent, with characters of its own.
-  - **GameView**, VibeBasic's own control for 2D games: sprites that move, collide and animate, keyboard and mouse, and a camera. Sprites can be shapes, text or emoji, so no picture files are needed.
+  - **GameView**, VibeBasic's own control for 2D games: sprites that move, collide and animate, keyboard and mouse, and a camera. Sprites can be pixel art made from a short recipe such as `"sprite:alien:color=red,seed=3"` (27 presets: heroes, enemies, ships, coins, trees, tiles, explosions and more, a new variant for every seed), your own pixel grid, shapes, text or emoji, so no picture files are needed. The **sprite designer** (Tools > Sprite Designer, or Edit Sprite... on a look in the code) has variants to pick from and a pixel editor.
   - **SoundFX**, VibeBasic's own sound effects: `Sfx1.Play "coin"` plays a sound made on the spot from a short recipe such as `laser:slide=-24`, so no sound files are needed. 19 presets (coin, jump, laser, explosion, powerup and more), music from notes or five ready-made songs (`Sfx1.PlayNotes "song:arcade", 40, True`), plain words such as `"gameover"` or `"score"` for presets, and a sound designer with sliders, a waveform and Export WAV.
 - **AI assistant:** works with any OpenAI-compatible server: local ones such as Ollama, LM Studio or vLLM, or cloud services such as DeepSeek, OpenRouter or OpenAI:
   - **AI Wizard** builds a whole program from your description.
   - **Ask AI** (Ctrl+I) writes code or lays out controls, and suggests a fix when the program stops on an error.
   - **Run, Test and Fix with AI** tries your program and fixes run-time errors.
   - **Sound effects:** tick it in the Wizard or Ask AI and the AI adds a SoundFX with sounds for your program. In the sound designer, **Describe with AI** turns "a heavy metal door slamming" into sounds to listen to.
+  - **Pixel-art sprites:** tick it in the Wizard or Ask AI and the AI gives the player, the enemies and the items pixel-art looks. In the sprite designer, **Describe with AI** turns "a small purple bat with big eyes" into sprites to pick from.
   - **Effort** sets how hard the AI works: from Quick to Maximum, where it plans, tests and reviews its own answer.
   - With a vision model the AI sees your form. Every change is shown as a preview first and can be undone in one step.
 
@@ -50,13 +51,17 @@ The **AI Wizard** turns a description into a new program; the request it will se
 
 **Ask AI** changes the code or form you are working on, and shows exactly what it will send. **Effort** sets how hard the AI works on it.
 
-<img src="docs/images/gameview.png" width="684" alt="A small game made with GameView: a rocket dodging falling rocks, with stars, a score and a game window in the Windows 98 look">
+<img src="docs/images/gameview.png" width="684" alt="A small game made with GameView: a pixel-art spaceship dodging falling rocks above a strip of grass, with a score, in a game window in the Windows 98 look">
 
-**GameView** runs 2D games in your program. This one is about 40 lines of VB code.
+**GameView** runs 2D games in your program. This one is about 50 lines of VB code, with pixel-art sprites from recipes and no picture files.
 
 <img src="docs/images/sound-designer.png" width="522" alt="The sound designer: a list of named sounds, a preset and wave, the recipe, sliders for pitch, length and more, a waveform, and Describe with AI">
 
 The **sound designer** opens from the Sounds property of a SoundFX. Every sound is a one-line recipe that the AI can write too.
+
+<img src="docs/images/sprite-designer.png" width="594" alt="The sprite designer: a large animated preview of a purple alien, the preset, colours, seed, size, detail and shade, a grid of variants, the look text, Copy look, Export PNG and Describe with AI">
+
+The **sprite designer** makes a sprite's look. Every sprite is a one-line recipe too, such as `"sprite:alien:color=mediumpurple,seed=6"`, drawn as sharp pixel art.
 
 ## Download
 

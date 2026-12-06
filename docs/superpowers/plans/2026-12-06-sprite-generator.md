@@ -126,10 +126,11 @@ Set Picture1.Picture = Game1.LoadSprite("sprite:tree:seed=2")
   Not checked yet: a live model's answers with the sprite notes.
 
 ### Task 5: Docs and examples
-- [ ] README: sprite looks in the GameView section and the AI section; a screenshot of the sprite designer.
+- [x] README: sprite looks in the GameView section and the AI section; a screenshot of the sprite designer.
 - [x] The GameView demo (`src/dev/gameDemo.ts`) uses sprite looks: a ship, rocks, grass tiles, stars and an explosion.
-- [ ] The space shooter wizard example uses sprite looks.
-- [ ] CHANGELOG entry.
+- [x] The space shooter wizard example uses sprite looks.
+- [x] CHANGELOG entry.
+- Done: README (GameView controls line, AI section, sprite designer screenshot, a new GameView screenshot of the pixel-art demo, now captioned Rock Dodge), three CHANGELOG entries, and the space shooter example in pixel art (it ticks Sound effects and Pixel-art sprites).
 
 ---
 

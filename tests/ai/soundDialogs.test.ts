@@ -56,7 +56,7 @@ test('the wizard ticks Sound effects for a game, until the user decides', async 
   await r;
 });
 
-test('the wizard example "Space shooter with sound" ticks Sound effects', async () => {
+test('the wizard example "Space shooter with sound" ticks Sound effects and Pixel-art sprites', async () => {
   vi.resetModules();   // a first wizard of the session: no remembered choices
   const { EXAMPLES, wizardDialog } = await import('../../src/ai/wizardDialog');
   const r = wizardDialog(document);
@@ -64,6 +64,7 @@ test('the wizard example "Space shooter with sound" ticks Sound effects', async 
   select.value = String(EXAMPLES.findIndex(e => e.label === 'Space shooter with sound'));
   select.dispatchEvent(new Event('change'));
   expect(checkbox('Sound effects').checked).toBe(true);
+  expect(checkbox('Pixel-art sprites').checked).toBe(true);
   button('Cancel').click();
   await r;
 });

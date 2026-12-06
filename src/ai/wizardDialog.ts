@@ -41,7 +41,7 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
   { label: 'To-do list', text: 'A to-do list: type a task and add it, tick tasks off as done, remove the done ones, and keep the list in a file between runs.' },
   { label: 'Guess the number', text: 'Guess the number: the program picks a number from 1 to 100, the player guesses and gets "too high" or "too low", and it counts the guesses.' },
   { label: 'Address book', text: 'An address book: name, phone, e-mail and address, with buttons to add, change, delete and move between the people, kept in a SQLite database.' },
-  { label: 'Space shooter with sound', text: 'A space shooter: the ship moves left and right with the arrow keys and shoots with Space, enemies come down from the top and speed up, a hit gives points, three lives, and sound effects for shooting, hits, losing a life and game over.' },
+  { label: 'Space shooter with sound', text: 'A space shooter in pixel art: the ship moves left and right with the arrow keys and shoots with Space, alien enemies of different colours come down from the top and speed up, a hit gives points and an explosion, three lives shown as hearts, and sound effects for shooting, hits, losing a life and game over.' },
   { label: 'Unit converter', text: 'A unit converter for length, weight and temperature: pick the kind, the from and to units, type a value and see the result at once.' },
 ];
 
@@ -136,7 +136,7 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
   const example = h('select', {}, h('option', { value: '' }, '(none)'), ...EXAMPLES.map((e, i) => h('option', { value: String(i) }, e.label)));
   const box = h('textarea', { class: 'ai-prompt aiw-desc', rows: '4', 'data-autofocus': '', placeholder: EXAMPLES[0].text });
   box.value = c.description;
-  example.addEventListener('change', () => { const e = example.value === '' ? undefined : EXAMPLES[Number(example.value)]; if (e) { box.value = e.text; box.dispatchEvent(new Event('input', { bubbles: true })); update(); box.focus(); } });   // input: a game example ticks Sound effects
+  example.addEventListener('change', () => { const e = example.value === '' ? undefined : EXAMPLES[Number(example.value)]; if (e) { box.value = e.text; box.dispatchEvent(new Event('input', { bubbles: true })); update(); box.focus(); } });   // input: a game example ticks Sound effects and Pixel-art sprites
   // Enter inserts a line break (the dialog would otherwise press Create); Ctrl+Enter presses Create
   box.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
