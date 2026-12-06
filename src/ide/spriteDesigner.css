@@ -33,3 +33,13 @@
 .spd98-idea code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Courier New', monospace; }
 .spd98-idea-name { overflow: hidden; text-overflow: ellipsis; }
 .spd98-choice { display: inline-flex; align-items: center; }
+.spd98-ai-note { color: #404040; font-size: 11px; }
+.spd98-live { display: flex; flex-direction: column; gap: 4px; }
+.spd98-live[hidden], .spd98-busy[hidden] { display: none; }
+.spd98-busy { position: relative; height: 10px; overflow: hidden; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+.spd98-busy > div { position: absolute; top: 1px; bottom: 1px; width: 40px; background: #000080; animation: spd98-busy 1.4s ease-in-out infinite alternate; }
+@keyframes spd98-busy { from { left: 1px; } to { left: calc(100% - 41px); } }
+.spd98-stream-row summary { cursor: pointer; }
+.spd98-stream { box-sizing: border-box; height: 96px; margin-top: 2px; padding: 2px 4px; overflow-y: auto; background: #fff; color: #000;
+  font: 11px/13px 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }

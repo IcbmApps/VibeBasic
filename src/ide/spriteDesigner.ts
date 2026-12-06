@@ -6,8 +6,16 @@
 import type { Backend } from '../backend/backend';
 import type { FileSystemApi } from '../lang/fileio/fsApi';
 import { loadAiSettings } from '../ai/settings';
-import { askSmall } from '../ai/smallRequest';
-import { buildSpriteRequest, parseSpriteReply, repairSpriteRequest, SPRITE_VARIANTS, type SpriteIdea } from '../ai/spritePrompt';
+import { EFFORT_LABELS, EFFORT_LEVELS } from '../ai/effortLevels';
+import { answerProgress } from '../ai/progress';
+import { askSmall, smallBudget, type SmallTune } from '../ai/smallRequest';
+import {
+  buildSpriteRequest, parseSpriteReply, repairSpriteRequest, SPRITE_EFFORT, SPRITE_EFFORT_HINTS, SPRITE_VIEW_HINTS, SPRITE_VIEW_LABELS, SPRITE_VIEWS,
+  type SpriteIdea, type SpriteView,
+} from '../ai/spritePrompt';
+import { StreamLog } from '../ai/streamLog';
+import type { EffortLevel } from '../ai/types';
+import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
 import { parseColor, rgbHex } from '../sprite/colors';
 import { generateSprite, sheetRgba, type SpriteSheet } from '../sprite/generate';
 import { encodePng } from '../sprite/png';
@@ -27,6 +35,18 @@ import './spriteDesigner.css';
 export const DEFAULT_LOOK = 'sprite:hero';
 const GROUPS: [Group, string][] = [['character', 'Characters'], ['vehicle', 'Vehicles'], ['item', 'Items'], ['scenery', 'Scenery'], ['effect', 'Effects']];
 const VARIANT_COUNT = 16;
+
+/** The view and Effort of Describe with AI, kept between designers and sessions. */
+const ASK_KEY = 'vibebasic.spriteDesigner.ask';
+interface AskChoice { view: SpriteView; effort: EffortLevel }
+function loadAskChoice(): AskChoice {
+  const def: AskChoice = { view: 'any', effort: 'normal' };
+  try {
+    const v = JSON.parse(localStorage.getItem(ASK_KEY) ?? '{}') as Partial<AskChoice>;
+    return { view: SPRITE_VIEWS.includes(v.view!) ? v.view! : def.view, effort: EFFORT_LEVELS.includes(v.effort!) ? v.effort! : def.effort };
+  } catch { return def; }
+}
+function saveAskChoice(c: AskChoice): void { try { localStorage.setItem(ASK_KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } }
 
 /** Sheets by look, so redrawing the variants and the preview does not generate them again. */
 const sheets = new Map<string, SpriteSheet | null>();
@@ -172,6 +192,24 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   const aiStatus = h('div', { class: 'spd98-ai-status', role: 'status', 'aria-live': 'polite' });
   const ideas = h('div', { class: 'spd98-ideas' });
   let asking: AbortController | null = null;
+  // how the game is seen and how hard the AI works on the design
+  const askChoice = loadAskChoice();
+  const viewSel = h('select', { 'aria-label': 'View' }, ...SPRITE_VIEWS.map(v => h('option', { value: v, title: SPRITE_VIEW_HINTS[v] }, SPRITE_VIEW_LABELS[v]))) as HTMLSelectElement;
+  const effortSel = h('select', { 'aria-label': 'Effort' }, ...EFFORT_LEVELS.map(e => h('option', { value: e, title: SPRITE_EFFORT_HINTS[e] }, EFFORT_LABELS[e]))) as HTMLSelectElement;
+  viewSel.value = askChoice.view; effortSel.value = askChoice.effort;
+  const askNote = h('div', { class: 'spd98-ai-note' });
+  const showAskNote = () => {
+    const e = effortSel.value as EffortLevel;
+    askNote.textContent = `${SPRITE_VIEW_HINTS[viewSel.value as SpriteView]} ${SPRITE_EFFORT_HINTS[e]} ${SPRITE_EFFORT[e].variants} ideas.`;
+  };
+  for (const sel of [viewSel, effortSel]) sel.addEventListener('change', () => { saveAskChoice({ view: viewSel.value as SpriteView, effort: effortSel.value as EffortLevel }); showAskNote(); });
+  showAskNote();
+  // while the AI works: a moving bar, live numbers (waitStats.ts) and what it writes, thinking in grey
+  const busy = h('div', { class: 'spd98-busy', hidden: true }, h('div', {}));
+  const panel = statsPanel();
+  const streamBox = h('div', { class: 'spd98-stream', 'aria-readonly': 'true' });
+  const live = h('div', { class: 'spd98-live', hidden: true }, busy, panel.el,
+    h('details', { class: 'spd98-stream-row' }, h('summary', {}, 'What the AI writes'), streamBox));
 
   const presetPanel = h('div', { class: 'spd98-panel' },
     h('div', { class: 'spd98-row' }, h('label', {}, 'Preset: ', presetSel), h('label', {}, 'Seed: ', seed), nextSeed),
@@ -420,28 +458,68 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     if (!text) { aiStatus.textContent = 'Describe the sprite first.'; describe.focus(); return; }
     const settings = await loadAiSettings(o.backend);
     if (!settings.model.trim()) { aiStatus.textContent = 'Set up the AI server first in Tools > Options > AI.'; return; }
-    asking = new AbortController();
+    const ctrl = new AbortController();
+    asking = ctrl;
     ask.textContent = 'Stop';
-    aiStatus.textContent = `Asking ${settings.model}...`;
+    const effort = effortSel.value as EffortLevel, view = viewSel.value as SpriteView;
+    const profile = SPRITE_EFFORT[effort];
+    aiStatus.textContent = `Asking ${settings.model} (${EFFORT_LABELS[effort]}${view === 'any' ? '' : `, ${SPRITE_VIEW_LABELS[view]}`})...`;
     ideas.replaceChildren();
-    // a small task: little thinking, a small answer (askSmall asks again when the thinking used up the budget)
-    const signal = asking.signal;
-    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; };
+    // the live numbers: a fresh count for each request (the repair round and the retry start again), the text goes on in one box
+    const log = new StreamLog();
+    log.attach(streamBox);
+    let stats = new StreamStats(Date.now());
+    const tune: SmallTune = {
+      ...(profile.thinking ? { thinking: profile.thinking } : {}), maxTokens: profile.maxTokens,
+      onDelta: (kind, t) => { log.add(kind, t); stats.add(kind, Date.now()); },
+      onUsage: u => { stats.usage = u; },
+    };
+    const info = { baseUrl: settings.baseUrl, maxTokens: smallBudget(settings, tune) };
+    let ping: number | null | undefined;
+    void pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => o.backend.aiListModels(settings.baseUrl, settings.apiKey)).then(ms => { ping = ms; }, () => {});
+    // when it is over, Now says how it ended and Answer what came of it (the progress of a finished answer says nothing)
+    let ended: { now: string; answer: string } | null = null;
+    const refresh = () => {
+      const rows = stats.lines(Date.now(), info, ping, ended ? null : answerProgress(log.answer()));
+      panel.update(ended ? rows.flatMap(r => r[0] === 'Now:' ? [r, ['Answer:', ended!.answer] as [string, string]] : [r])
+        .map(r => (r[0] === 'Now:' ? ['Now:', ended!.now] : r)) : rows);
+    };
+    live.hidden = false; busy.hidden = false;
+    refresh();
+    const ticker = setInterval(refresh, 250);
+    const again = (line: string) => { refresh(); log.separator(line); stats = new StreamStats(Date.now()); };
+    const t0 = Date.now();
+    let tokens = 0;
+    const count = () => { tokens += stats.usage?.completionTokens ?? stats.thinking + stats.answer; };
+    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; count(); again('--- Asking again without long thinking ---'); };
     try {
-      const first = buildSpriteRequest(text, SPRITE_VARIANTS);
-      let reply = await askSmall(o.backend, settings, first, signal, retry);
+      const first = buildSpriteRequest(text, profile.variants, { view, effort });
+      let reply = await askSmall(o.backend, settings, first, ctrl.signal, retry, tune);
       let got = parseSpriteReply(reply);
       if (!got.sprites.length && got.problems.length) {
-        aiStatus.textContent = 'Fixing the answer...';
-        reply = await askSmall(o.backend, settings, repairSpriteRequest(first, reply, got.problems), signal, retry);
+        aiStatus.textContent = `Fixing the answer: ${got.problems[0]}`;
+        count(); again('--- Fixing the answer ---');
+        reply = await askSmall(o.backend, settings, repairSpriteRequest(first, reply, got.problems), ctrl.signal, retry, tune);
         got = parseSpriteReply(reply);
       }
+      count();
       showIdeas(got.sprites);
-      aiStatus.textContent = got.sprites.length ? `${got.sprites.length} ${got.sprites.length === 1 ? 'idea' : 'ideas'}: Use one to edit it.` : `No usable sprite: ${got.problems[0] ?? 'empty answer'}`;
+      ended = { now: 'Done', answer: got.sprites.length ? `${got.sprites.length} ${got.sprites.length === 1 ? 'idea' : 'ideas'}` : 'no usable sprite' };
+      const took = `${((Date.now() - t0) / 1000).toFixed(1)} s, ${tokens.toLocaleString('en-US')} tokens`;
+      aiStatus.textContent = got.sprites.length ? `${got.sprites.length} ${got.sprites.length === 1 ? 'idea' : 'ideas'} (${took}): Use one to edit it.`
+        : `No usable sprite (${took}): ${got.problems[0] ?? 'empty answer'}`;
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      aiStatus.textContent = asking.signal.aborted || m === 'cancelled' ? 'Stopped.' : `The AI request failed: ${m}`;
-    } finally { asking = null; ask.textContent = 'Ask AI'; }
+      const stopped = ctrl.signal.aborted || m === 'cancelled';
+      ended = { now: stopped ? 'Stopped' : 'Failed', answer: '-' };
+      aiStatus.textContent = stopped ? 'Stopped.' : `The AI request failed: ${m}`;
+    } finally {
+      clearInterval(ticker);
+      refresh();
+      log.detach();
+      busy.hidden = true;
+      asking = null; ask.textContent = 'Ask AI';
+    }
   })(); });
   describe.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); ask.click(); } });
 
@@ -456,7 +534,9 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       h('label', { class: 'spd98-row' }, 'Look:', lookText), message,
       h('div', { class: 'spd98-row' }, copy, exportPng),
       h('fieldset', { class: 'spd98-ai' }, h('legend', {}, 'Describe with AI'),
-        h('div', { class: 'spd98-row' }, describe, ask), aiStatus, ideas)));
+        h('div', { class: 'spd98-row' }, describe, ask),
+        h('div', { class: 'spd98-row' }, h('label', { title: 'How the game is seen' }, 'View: ', viewSel), h('label', { title: 'How hard the AI works on the design' }, 'Effort: ', effortSel)),
+        askNote, aiStatus, live, ideas)));
 
   try {
     const r = await showDialog98(doc, { title: 'Sprite Designer', content, placeKey: 'spriteDesigner', buttons: [
