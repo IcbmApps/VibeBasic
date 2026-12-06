@@ -9,7 +9,7 @@ export type AiPhase = 'thinking' | 'writing';
 export type AiWork = 'form' | 'code' | 'plan' | 'text';
 
 const TICK_MS = 90;
-const W = 260, MIN_H = 96, MAX_H = 220;
+const W = 260, MIN_H = 96, MAX_H = 600;   // the scene fills its row however tall the numbers beside it make it
 const BORDER = 2;                               // the sunken edge around the scene
 const BAR = 14;                                 // the taskbar
 const SHEETS = 4;
