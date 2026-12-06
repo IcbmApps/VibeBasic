@@ -165,10 +165,11 @@ test('the same request in Change mode, without mouse words, sends no block and r
   const user = sent(b).at(-1)!.content;
   expect(user).not.toContain('This is a bug report');
   expect(user).not.toContain('What happened when VibeBasic ran');
-  await vi.waitFor(() => expect(btn('Cancel')).toBeTruthy(), { timeout: 8000 });
+  // the answer is checked in a copy of the game first (gamePlay.ts): Cancel on the preview
+  await vi.waitFor(() => expect(document.body.textContent).toContain('AI Suggestion'), { timeout: 8000 });
   btn('Cancel')!.click();
   await p;
-});
+}, 15000);
 
 test('"Let the AI look first" follows the Effort until picked, is code mode only, and goes with the request', async () => {
   const p = dialog();

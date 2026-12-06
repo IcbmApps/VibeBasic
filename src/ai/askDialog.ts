@@ -21,6 +21,7 @@ import { debugText } from './debugMode';
 import { findProbe, probeFollowUp, runProbe, splitExprs, type Probe } from './debugProbe';
 import { parseSteps } from './inputSteps';
 import { runOutcome, runReport, runReportText, runShowsSomething, runSummary, type RunReport } from './runReport';
+import { newProblems, playComplaint, playGame, playNote, type PlayResult } from './gamePlay';
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
@@ -529,7 +530,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     return report;
   } : undefined;
   // Debug mode: an answer is run with the same input before it is shown; doing exactly the same as before goes back to the AI
-  const verify: Verify | undefined = debug ? async (proposed, signal) => {
+  const debugVerify: Verify | undefined = debug ? async (proposed, signal) => {
     const was = beforeRun as RunReport | null, game = before as ProbeResult | null;
     if (was?.actions.length) {
       const after = await runReport(proposed, backend, doc, { itemId, request: prompt, steps: was.steps, watch, signal });
@@ -545,6 +546,25 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
         : { note: 'VibeBasic ran the game with this change: the mouse now does something else than before.' };
     }
     return null;
+  } : undefined;
+  // a GameView form (any Effort but Quick): the game is run with the answer and its keys are held before the answer is shown
+  const playForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
+  let playedBefore: PlayResult | null | undefined;
+  const playCheck: Verify | undefined = playForm ? async (proposed, signal) => {
+    const after = await playGame(proposed, backend, doc, prompt, { formName: playForm.name, signal });
+    if (!after || signal.aborted) return null;
+    if (!after.problems.length) return { note: playNote(after), passed: 'the game runs' };
+    // a run-time error the game had before the answer is left out (that run is made once, when needed)
+    if (playedBefore === undefined && after.problems.some(x => x.key.startsWith('error|'))) playedBefore = await playGame(project, backend, doc, prompt, { formName: playForm.name, signal }).catch(() => null);
+    if (signal.aborted) return null;
+    const problems = newProblems(after, playedBefore ?? null, prompt);
+    return problems.length ? { complaint: playComplaint(after, problems), failed: 'the game check failed', failNote: `${PLAY_FAILED_NOTE} ${problems.map(x => x.text).join(' ')}` }
+      : { note: playNote(after), passed: 'no new problems in the game' };
+  } : undefined;
+  const verify: Verify | undefined = playCheck || debugVerify ? async (proposed, signal) => {
+    const played = playCheck ? await playCheck(proposed, signal).catch(() => null) : null;
+    if (played?.complaint || signal.aborted || !debugVerify) return played;
+    return (await debugVerify(proposed, signal)) ?? played;
   } : undefined;
   const session: AiSession = { ide, backend, settings, doc, hold, request, prepare, planned: o.planned };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
@@ -890,14 +910,18 @@ function codeExplanation(reply: string): string | undefined {
   return /^\s*```[^\n]*\n/m.test(text) ? text.replace(/```[^\n]*\n[\s\S]*?(?:```|$)/g, '').trim().slice(0, 2000) || undefined : undefined;
 }
 
-/** What running the program with an answer showed (Debug mode): `complaint` when it did the same as before, else `note`. */
-export interface VerifyResult { complaint?: string; note?: string }
+/** What running the program with an answer showed: `complaint` when it did the same as before (Debug mode) or the game check
+ *  found problems, else `note`. `failed`: the step's text when it still fails (default: it still does the same); `failNote`: the
+ *  preview's note then. `passed`: the step's text when it passes. */
+export interface VerifyResult { complaint?: string; note?: string; failed?: string; failNote?: string; passed?: string }
 /** Runs a project with an answer in it (Debug mode); the conversation builds the project from its answer. */
 export type Verify = (proposed: Project, signal: AbortSignal) => Promise<VerifyResult | null>;
 /** What the model hears when its answer, run with the same input, did exactly the same as before. */
 const stillSameText = (report: string): string => `When VibeBasic ran the program with your change, the same input did exactly the same as before:\n${report}\n`
   + 'So your change does not fix it. Find the real cause first: check the assumption your change was based on against this report.';
 /** Told to the preview when the last repair round still did the same as before. */
+/** Told to the preview when the game check still found problems after the last repair round. */
+const PLAY_FAILED_NOTE = 'When VibeBasic ran the game with this change, it still found problems:';
 const STILL_SAME_NOTE = 'When VibeBasic ran the program with this change, the same input did the same as before: the problem is probably still there.';
 
 export interface ProbeOption { rounds: number; run: (probe: Probe, signal: AbortSignal | undefined, onStep: (what: string) => void) => Promise<string> }
@@ -1347,7 +1371,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     if (co.verify && got.result && !got.result.problems.length && !co.auto) {
       const rounds = Math.max(1, profile.repairRounds);
       let cur: A = got.result;
-      let verified = 'no report';
+      let verified = 'no report', failing = false, failNote = STILL_SAME_NOTE;
       for (let r = 0; r <= rounds; r++) {
         steps.start('verify', r ? `asked again (round ${r} of ${rounds})` : '');
         logCause(cur, reply);
@@ -1356,22 +1380,25 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         if (ide.project !== project) return { kind: 'cancel' };
         if (!v || v === 'cancel') { verified = v ? 'cancelled' : 'no report'; break; }
         logged('VibeBasic ran the program with this answer', v.complaint ?? v.note ?? '');
-        if (!v.complaint) { if (v.note) cur.notes.push(v.note); verified = 'it does something else now'; break; }
-        verified = 'it still does the same';
-        if (r === rounds) { cur.notes.push(STILL_SAME_NOTE); break; }
+        if (!v.complaint) { if (v.note) cur.notes.push(v.note); verified = v.passed ?? 'it does something else now'; failing = false; break; }
+        verified = v.failed ?? 'it still does the same';
+        failNote = v.failNote ?? STILL_SAME_NOTE;
+        failing = true;
+        if (r === rounds) { cur.notes.push(failNote); break; }
         const complaint = `${v.complaint}\n${co.changesOnly ? co.changesOnly.ask : 'Answer again in exactly the same format.'}`;
         const asked = compactRounds(convo, { role: 'user', content: complaint }, wholeOf(cur, convo), budget);
         log.separator();
-        const label = `The change did not change what happens: asking the AI again (round ${r + 1} of ${rounds})...`;
-        steps.start('verify', `still the same, asking again (round ${r + 1} of ${rounds})`);
+        const label = v.failed ? `${v.failed[0].toUpperCase()}${v.failed.slice(1)}: asking the AI again (round ${r + 1} of ${rounds})...`
+          : `The change did not change what happens: asking the AI again (round ${r + 1} of ${rounds})...`;
+        steps.start('verify', `${v.failed ?? 'still the same'}, asking again (round ${r + 1} of ${rounds})`);
         const again = await win.wait(settings.model, send(asked, true, 'retry'), log, label);
         if (ide.project !== project) return { kind: 'cancel' };
-        if (again.kind !== 'reply') { cur.notes.push(STILL_SAME_NOTE); break; }
+        if (again.kind !== 'reply') { cur.notes.push(failNote); break; }
         const second = co.changesOnly ? co.changesOnly.analyse(again.text, cur) : analyse(again.text);
-        if (!second.result || second.result.problems.length) { cur.notes.push(STILL_SAME_NOTE); break; }
+        if (!second.result || second.result.problems.length) { cur.notes.push(failNote); break; }
         got = second; cur = second.result; reply = again.text; metrics = again.metrics; convo = [...asked, { role: 'assistant', content: again.text }];
       }
-      if (verified === 'it still does the same') steps.fail('verify', verified); else steps.done('verify', verified);
+      if (failing) steps.fail('verify', verified); else steps.done('verify', verified);
     } else steps.skip('verify', got.result?.problems.length ? 'the answer has problems' : '');
     // Review rounds (Effort Thorough and Maximum): an answer without problems is checked by the model against the request.
     // "OK" ends them; a corrected answer is taken when the checks find no more problems in it than in the one it replaces.

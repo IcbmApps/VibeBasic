@@ -132,7 +132,7 @@ test('a fix that works: no message; Quick and requests not about the mouse get n
   await ask('rename gMsg to gStatus');
   await vi.waitFor(() => expect(b.aiChat).toHaveBeenCalled(), wait);
   expect(sent(b)).not.toContain('What happened when VibeBasic ran');
-  await vi.waitFor(() => expect(btn('Cancel')).toBeTruthy());
+  await vi.waitFor(() => expect(text()).toContain('AI Suggestion'), wait);
   btn('Cancel')!.click();
   await p;
 
@@ -143,7 +143,7 @@ test('a fix that works: no message; Quick and requests not about the mouse get n
   await ask('clicking a unit does not select it');
   await vi.waitFor(() => expect(b.aiChat).toHaveBeenCalled(), wait);
   expect(sent(b)).not.toContain('What happened when VibeBasic ran');
-  await vi.waitFor(() => expect(btn('Cancel')).toBeTruthy());
+  await vi.waitFor(() => expect(text()).toContain('AI Suggestion'), wait);
   btn('Cancel')!.click();
   await p;
 }, 20000);

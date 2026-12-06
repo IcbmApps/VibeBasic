@@ -4,6 +4,9 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **Ask AI plays the game before it shows the answer.** For a form with a GameView (any Effort but Quick), the answer is run in a hidden copy of the game. If the request is about keys, VibeBasic also holds them: the arrow keys, or W A S D, and only the directions the request names. The AI is asked again, within the Effort's repair rounds, when the game stops with a run-time error, shows no sprites, or a held key moves no sprite that way. It is told what happened, such as "Held Right for 0.6 s: no sprite moved right", and how to read the keys. A game that passes shows what it did in the preview. A run-time error the game already had before the answer is not counted, unless the request is about an error. These were the most common failures of small local models in the live game tests.
+
 ## [0.18.0] - 2026-12-06
 
 **Improve with AI**, long runs that improve a program round after round toward a goal: a plan with test cases, several attempts a round with the best kept, every kept round checked against the tests of the earlier ones, and each round saved with a report. Plus **SoundFX** sound effects and music without sound files, **pixel-art sprites** made from recipes with a Sprite Designer, an Ask AI that remembers what it tried, a **Debug mode** that runs the program, plays your steps and checks the fix, and a Windows installer with the VibeBasic robot.
