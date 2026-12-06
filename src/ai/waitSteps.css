@@ -16,3 +16,7 @@
 .ai-step-skipped .ai-step-detail, .ai-step-pending .ai-step-detail { color: #808080; }
 .ai-step-label { flex: 0 0 auto; }
 .ai-step-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* the end of the work (the game run again did the same): the message above the steps */
+.ai-wait-end { gap: 10px; }
+.ai-wait-end .ai-steps { margin-top: 0; }

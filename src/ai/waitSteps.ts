@@ -4,7 +4,7 @@
 import { h } from '../ui98/dom';
 import './waitSteps.css';
 
-export type StepId = 'prepare' | 'plan' | 'write' | 'probe' | 'check' | 'verify' | 'review';
+export type StepId = 'prepare' | 'plan' | 'write' | 'probe' | 'check' | 'verify' | 'review' | 'recheck';
 export type StepState = 'pending' | 'active' | 'done' | 'skipped' | 'failed';
 export interface Step { id: StepId; label: string; state: StepState; detail: string }
 
@@ -51,6 +51,8 @@ export class StepList {
   private steps: Step[] = [];
 
   set(steps: Step[]): void { this.steps = steps.map(s => ({ ...s })); this.render(); }
+  /** A step after the ones planned (the game run again once the change is applied); one with that id is replaced. */
+  add(id: StepId, label: string): void { this.steps = [...this.steps.filter(s => s.id !== id), { id, label, state: 'pending', detail: '' }]; this.render(); }
   has(id: StepId): boolean { return this.steps.some(s => s.id === id); }
   state(id: StepId): StepState | undefined { return this.steps.find(s => s.id === id)?.state; }
   /** The step now under way (an earlier active one is done by then). */

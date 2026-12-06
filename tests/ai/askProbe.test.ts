@@ -94,6 +94,12 @@ test('Ask AI Again on that message opens Ask AI with the same request, listing t
   await vi.waitFor(() => expect(text()).toContain('AI Suggestion'), wait);
   btn('OK')!.click();
   await vi.waitFor(() => expect(btn('Ask AI Again')).toBeTruthy(), wait);
+  // the check and its result are in the AI's window, after the steps of the answer
+  expect(document.querySelectorAll('.dlg98').length).toBe(1);
+  const steps = [...document.querySelectorAll('.ai-wait .ai-step')].map(e => e.textContent);
+  expect(steps.slice(0, 2)).toEqual(['✓Run the program first', '✓Write the answer']);
+  expect(steps.at(-1)).toBe('✗Run the game again to check the fix – the mouse did the same as before');
+  expect(text()).toContain('the mouse did the same as before:');
   btn('Ask AI Again')!.click();
   await vi.waitFor(() => expect(btn('Ask AI')).toBeTruthy(), wait);
   expect((document.querySelector('.ai-prompt') as HTMLTextAreaElement).value).toBe('clicking a unit does not select it');

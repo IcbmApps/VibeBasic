@@ -10,7 +10,7 @@ import type { CodeWindow } from '../ide/codeWindow';
 import type { IdeState } from '../ide/ideState';
 import type { FormDef, Project } from '../model/types';
 import { listProcedures } from '../model/procedures';
-import { messageBox98, messageContent, showDialog98 } from '../ui98/dialogs';
+import { type DialogButton, messageBox98, messageContent, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { createAiAnimation } from './aiAnimation';
 import { thinkingOnly } from './clean';
@@ -167,7 +167,7 @@ export class WaitWindow {
   /** Wrap up of the request in flight (none between requests and while VibeBasic works). */
   private wrapUp: AbortController | null = null;
 
-  constructor(private readonly doc: Document, private readonly info?: WaitInfo) {}
+  constructor(readonly doc: Document, private readonly info?: WaitInfo) {}
 
   get isOpen(): boolean { return this.ui !== null; }
 
@@ -212,6 +212,16 @@ export class WaitWindow {
     const res = await Promise.race([done, ui.gone.then(() => null)]);
     if (res === null) { stop.abort(); return 'cancel'; }
     return res.v;
+  }
+
+  /**
+   * The end of the work, in the same place and with the same steps: `prompt` with an exclamation icon instead of the animation
+   * and the numbers, and `buttons` instead of Wrap up and Cancel. Answers the button's value ('cancel' for Esc and the close box).
+   */
+  async ask(prompt: string, buttons: DialogButton[]): Promise<string> {
+    if (this.ui) { const gone = this.ui.gone; this.close(); await gone; }
+    const content = h('div', { class: 'ai-wait ai-wait-end' }, messageContent(prompt, 'exclamation'), this.steps.el);
+    return showDialog98(this.doc, { title: TITLE, content, buttons, resizable: true, placeKey: 'ai-wait' });
   }
 
   /** Takes the dialog away (it opens again at the next `wait`). */
@@ -528,7 +538,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: request?.debug && questionMode(prompt) === true ? 'unless-code' : questionMode(prompt), onApplied: remember, probe, verify })
     : await runFormConversation(session, { first, itemId, verify, onApplied: cause => remember([], cause) });
   // outside Debug mode the game is run again after the fix (Debug mode ran the answer before it was shown)
-  if (applied && before && !debug && ide.project === project && await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before)) {
+  if (applied && before && !debug && ide.project === project && await probeAgain(ide, backend, session.window ?? new WaitWindow(doc), project, gameForm!.name, prompt, before)) {
     o.askedAgain?.();
   }
   return applied;
@@ -539,22 +549,22 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
  * (rather than after starting the game), and the note Ask AI keeps of the answer says so for the next request. True when the
  * user pressed Ask AI Again.
  */
-async function probeAgain(ide: IdeState, backend: Backend, doc: Document, project: IdeState['project'], formName: string, prompt: string,
+async function probeAgain(ide: IdeState, backend: Backend, win: WaitWindow, project: IdeState['project'], formName: string, prompt: string,
   before: ProbeResult): Promise<boolean> {
-  const hold = holdDialog(doc, 'Running the game again to check the fix...');
-  const stop = new AbortController();
-  void hold.result.then(r => { if (r === 'cancel') stop.abort(); });
-  const after = await probeGame(project, backend, doc, prompt, { formName, signal: stop.signal,
-    onStep: what => hold.say(`Checking the fix: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
-  hold.close();
-  if (!after || hold.cancelled() || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) return false;
+  // in the AI's own window, as one more step after the ones of the answer
+  win.steps.add('recheck', 'Run the game again to check the fix');
+  win.steps.start('recheck');
+  const log = new StreamLog();
+  const after = await win.task('Running the game again to check the fix...', (signal, say) => probeGame(project, backend, win.doc, prompt, { formName, signal,
+    onStep: what => say(`Checking the fix: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null), log);
+  if (after === 'cancel' || !after || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) { win.close(); return false; }
   const note = project.aiNotes?.[project.aiNotes.length - 1];
   if (note) note.stillSame = true;
+  win.steps.fail('recheck', 'the mouse did the same as before');
   const did = after.actions.map(a => `${a.what}: ${a.changed.length ? a.changed.join('; ') : 'no variable changed'}${a.error ? ` (${a.error})` : ''}`);
   const text = `The change was applied, but when VibeBasic ran the game again the mouse did the same as before:\n\n${did.join('\n')}\n\n`
     + 'The problem is probably still there. Ask AI Again opens Ask AI with the same request: the AI will be told what was tried.';
-  return await showDialog98(doc, { title: TITLE, content: messageContent(text, 'exclamation'),
-    buttons: [{ label: 'Ask AI Again', value: 'again', default: true }, { label: 'OK', value: 'ok', cancel: true }] }) === 'again';
+  return await win.ask(text, [{ label: 'Ask AI Again', value: 'again', default: true }, { label: 'OK', value: 'ok', cancel: true }]) === 'again';
 }
 
 /**
@@ -631,7 +641,9 @@ export interface AiSession { ide: IdeState; backend: Backend; settings: AiSettin
    * VibeBasic's own step before the first request, run once inside the first waiting dialog (Ask AI's game probe). `ui.note`
    * writes into the dialog's text box; what it returns is added to the request.
    */
-  prepare?: (ui: PrepareUi) => Promise<string | null | undefined> }
+  prepare?: (ui: PrepareUi) => Promise<string | null | undefined>;
+  /** Set by the conversation: its waiting dialog, which VibeBasic's check after the change is applied opens again. */
+  window?: WaitWindow }
 export interface PrepareUi { setLabel(text: string): void; note(text: string): void; signal?: AbortSignal }
 
 /** `text` added to the end of the last message (a message with pictures gets it as one more text part). */
@@ -929,7 +941,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     ping: () => pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)) };
   const log = new StreamLog();
   /** One waiting dialog for all the rounds of an answer, with its steps; it closes before the preview and other dialogs. */
-  const win = new WaitWindow(doc, waitInfo);
+  const win = s.window = new WaitWindow(doc, waitInfo);
   const server = `${settings.baseUrl.trim()}|${settings.model.trim()}`;
   const secret = settings.apiKey;
   /** The log entry of the request that gave the latest reply (marked "not understood" when it was). */
