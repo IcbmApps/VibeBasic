@@ -286,6 +286,12 @@ The bug is often seen while the program runs, not in the editor.
   probes and whether the fix holds on the re-probe.
 - Compare with the same tasks in Change mode; Debug mode should fix more of them in fewer applied answers.
 
+**Built (branch `ask-ai-debug-mode`):** the cases live in `tests-live/debugMode.live.ts` (not `tests/fixtures` and
+`tasks.ts`): the earlier five plus `speed` (a GameView whose ClampSpeed runs only in Form_Load, though its comment says every
+Tick), `double` (a total that is not reset before it is added up again) and `unseen` (the cause in Module1, seen only as a
+signature). `LIVE_MODE=change` sends the same request in Change mode, `LIVE_REPEAT` runs each case more than once, a check
+can be a function (speed: 150 to 200 after 2.5 s of thrust). `tests-live/summarizeDebug.mjs` makes the tables. Results below.
+
 ---
 
 ## Order and size
@@ -366,3 +372,41 @@ The same five cases against the local qwen server (`tests-live/results/debug-mod
 it cannot see: "Discount returns a percentage (e.g. 10 for 10%)", where it returns 0.1, and the run report's 199.80 says so.
 deepseek-flash probed first in that case in 3 of 3 runs. Part 7 should test whether the probe instruction or a stronger
 "you cannot see Module1's code" note makes qwen look before it states values.
+
+## Live test, 2026-12-06 (part 7, deepseek-flash and qwen4-35b-a3b-radiance, Debug and Change mode)
+
+Eight cases, Normal twice each, Thorough once, probes 2 in Debug mode. Results in `tests-live/results/part7-*.jsonl`.
+
+| Model | Mode | Effort | Fixed | Requests (avg) | Probe rounds | Fix checks sent back | Seconds (avg) |
+|---|---|---|---|---|---|---|---|
+| deepseek-flash | change | normal | 16 of 16 | 1.0 | 0 | 0 | 6 |
+| deepseek-flash | debug | normal | 16 of 16 | 1.6 | 4 | 4 | 15 |
+| deepseek-flash | debug | thorough | 8 of 8 | 2.5 | 2 | 2 | 18 |
+| qwen4-35b-a3b-radiance | change | normal | 14 of 16 | 1.1 | 0 | 0 | 4 |
+| qwen4-35b-a3b-radiance | debug | normal | 16 of 16 | 1.3 | 0 | 4 | 7 |
+| qwen4-35b-a3b-radiance | debug | thorough | 8 of 8 | 2.8 | 2 | 2 | 68 |
+
+| Case | deepseek change | deepseek debug | deepseek debug thorough | qwen change | qwen debug | qwen debug thorough |
+|---|---|---|---|---|---|---|
+| adder | 2/2 | 2/2 | 1/1 | 2/2 | 2/2 | 1/1 |
+| sorted | 2/2 | 2/2 | 1/1 | 1/2 | 2/2 | 1/1 |
+| convert | 2/2 | 2/2 | 1/1 | 2/2 | 2/2 | 1/1 |
+| camera | 2/2 | 2/2 | 1/1 | 2/2 | 2/2 | 1/1 |
+| discount | 2/2 | 2/2 P | 1/1 P | 2/2 | 2/2 | 1/1 P |
+| speed | 2/2 | 2/2 V | 1/1 V | 2/2 | 2/2 V | 1/1 V |
+| double | 2/2 | 2/2 V | 1/1 V | 2/2 | 2/2 V | 1/1 V |
+| unseen | 2/2 | 2/2 P | 1/1 P | 1/2 | 2/2 | 1/1 P |
+
+P: the AI probed first in a run; V: a fix check sent an unchanged answer back.
+
+What it showed:
+- Debug mode fixed every run with both models. Change mode fixed every run with deepseek-flash but missed 2 of 16 with qwen
+  (`sorted` once, `unseen` once); Debug mode fixed both cases every time with qwen.
+- The fix check earns its place: in `speed` and `double` the first answer often left the outcome unchanged, and the check sent it
+  back in every Debug setup; the second answer fixed it.
+- deepseek-flash probes where the cause is out of sight (discount, unseen); qwen never probes at Normal but does at Thorough.
+- Debug mode costs time: about 2.5x the seconds of Change mode at Normal, and qwen at Thorough averaged 68 s a case.
+- With these small cases the strong model fixes them in Change mode too; the gain shows with the weaker model.
+
+Still open: a PROBE sent back after a rejected fix is not run; part 6 (Ask AI About What Just Happened) is untried in the real
+app; a stronger "you cannot see this code" note might make qwen probe at Normal.
