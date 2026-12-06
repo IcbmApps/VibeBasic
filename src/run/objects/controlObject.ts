@@ -290,6 +290,7 @@ export class ControlObject implements VBObject, DataConsumer {
         loadPicture: path => this.ctx.loadPicture(path),
         resolveAsset: r => this.ctx.resolveAsset(r),
         imageSize: async url => { await images.load(url); const d = images.get(url); return d ? [d.w, d.h] : null; },
+        saveBytes: (path, bytes) => (this.ctx.saveBytes ? this.ctx.saveBytes(path, bytes) : Promise.reject(new VBRuntimeError(75))),
         sizePx: () => ({ w: Math.max(1, twipsToPx(Number(this.props.Width) || 0)), h: Math.max(1, twipsToPx(Number(this.props.Height) || 0)) }),
       });
     }

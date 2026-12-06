@@ -56,9 +56,28 @@ test('looks that would show as text', () => {
     'End Sub',
   ].join('\n');
   expect(gameProblems(gameForm(), code)).toEqual([
-    'Game1.AddSprite: "triangle:20:red" is not a look: there is no shape "triangle", so the sprite would show this text. Use "rect:40x20:red", "circle:16:yellow" (radius), "ellipse:40x20:blue", "text:Hi:24:white", an emoji or a picture file.',
+    'Game1.AddSprite: "triangle:20:red" is not a look: there is no shape "triangle", so the sprite would show this text. Use "rect:40x20:red", "circle:16:yellow" (radius), "ellipse:40x20:blue", "text:Hi:24:white", "sprite:alien" (pixel art), an emoji or a picture file.',
     'Game1.AddSprite: "circle:big:red": "big" is not a size; write it as "circle:16:yellow" (radius 16).',
     'Game1.AddSprite: "rect:40x20:notacolour!": "notacolour!" is not a colour (a CSS name such as "red", "#rrggbb" or a VB colour number).',
+  ]);
+});
+
+test('sprite recipes in looks are checked with the fix', () => {
+  const code = [
+    'Private Sub Form_Load()',
+    '    Dim s As Sprite',
+    '    Set s = Game1.AddSprite("a", "sprite:allien", 10, 10)',
+    '    Set s = Game1.AddSprite("b", "sprite:ship:colr=red")',
+    '    Set s = Game1.AddSprite("c", "pixels:.r.|rr")',
+    '    Set s = Game1.AddSprite("ok1", "sprite:knight:color=steelblue", 1, 2)',
+    '    Set s = Game1.AddSprite("ok2", "sprite:alien:seed=" & 3)',
+    '    Set s = Game1.AddSprite("ok3", "pixels:.r.|rrr:size=4")',
+    'End Sub',
+  ].join('\n');
+  expect(gameProblems(gameForm(), code)).toEqual([
+    'Game1.AddSprite: Unknown sprite preset "allien". Did you mean "alien"?',
+    'Game1.AddSprite: Unknown sprite setting "colr". Did you mean "color"?',
+    'Game1.AddSprite: Row 2 of the pixels has 2 characters, the others 3. Every row needs the same length; use . for an empty pixel.',
   ]);
 });
 

@@ -1188,6 +1188,7 @@ export const CONTROL_TYPES: Record<ControlType, ControlTypeDef> = {
       { name: 'DrawText', params: 'X, Y, Text, [Color], [Size]' }, { name: 'DrawLine', params: 'X1, Y1, X2, Y2, [Color], [Width]' },
       { name: 'DrawRect', params: 'X, Y, Width, Height, [Color], [Filled]' }, { name: 'DrawCircle', params: 'X, Y, Radius, [Color], [Filled]' },
       { name: 'Distance', params: 'X1, Y1, X2, Y2' }, { name: 'Start', params: '' }, { name: 'Stop', params: '' },
+      { name: 'SaveSprite', params: 'Look As String, FileName As String, [Scale]' }, { name: 'LoadSprite', params: 'Look As String, [Frame], [Scale]' },
     ],
   }),
 

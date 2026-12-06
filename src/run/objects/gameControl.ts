@@ -1,6 +1,6 @@
 // Run-time side of GameView, VibeBasic's own 2D game control (not a VB6 control). It is made for programs a small local model writes:
 // pixels everywhere (no twips, no ScaleMode), sprites that the control keeps and draws (no Cls / redraw), polled keys, built-in
-// movement and collisions, and looks that need no picture file ("circle:16:red", an emoji).
+// movement and collisions, and looks that need no picture file ("circle:16:red", an emoji, "sprite:alien" pixel art).
 //
 // The game runs here, in the run session: a fixed loop (FrameRate per second) raises Tick(DeltaTime), moves the sprites by their
 // velocity, finds new overlaps (Collision), and sends the frame to the window (model/game.ts). A tick whose Tick handler has not
@@ -12,6 +12,11 @@ import { Empty, Nothing, VBArray, VBRef, coerce, isObject, toBool, toNumber, toS
 import { vbColorToCss } from '../../model/colors';
 import { FLAG, KIND, encodeFrame, frameSceneKey, gameScreen, parseLook, textBox, type DrawOp, type FrameSprite } from '../../model/game';
 import type { PictureRef, PropValue } from '../../model/types';
+import { generateSprite, sheetDataUrl, sheetRgba, type SpriteSheet } from '../../sprite/generate';
+import type { SpriteAnim } from '../../sprite/presets';
+import { SpriteError } from '../../sprite/recipe';
+import { encodePng } from '../../sprite/png';
+import { PictureObject } from './appObjects';
 import { userAction, type RichControl, type RichHost } from './richControl';
 
 export interface GameHost extends RichHost {
@@ -20,6 +25,8 @@ export interface GameHost extends RichHost {
   resolveAsset(ref: PictureRef): string | null;
   /** The size of a picture (px); null when it cannot be decoded here. */
   imageSize(url: string): Promise<[number, number] | null>;
+  /** Writes a file of the program (SaveSprite); without it SaveSprite gives error 75. */
+  saveBytes?(path: string, bytes: Uint8Array): Promise<void>;
   /** The control's inside in px (the logical screen when ScreenWidth / ScreenHeight are 0). */
   sizePx(): { w: number; h: number };
   /** The clock (ms); a test passes its own. */
@@ -55,7 +62,11 @@ class Sprite {
   kind: number = KIND.rect;
   color = 'white'; text = ''; size = 32;
   image = -1; frame = 0; frameW = 0; frameH = 0; frames = 1;
-  anim: { list: number[]; fps: number; loop: boolean; t: number } | null = null;
+  /** remove: the sprite goes away when a play-once animation ends (a generated explosion or spark). */
+  anim: { list: number[]; fps: number; loop: boolean; t: number; remove?: boolean } | null = null;
+  /** A generated sprite (a sprite recipe): drawn with sharp pixels, and its named animations ("walk"). */
+  pixel = false;
+  anims: Record<string, SpriteAnim> | null = null;
   target: { x: number; y: number; speed: number } | null = null;
   tag = '';
   value: VBValue = Empty;
@@ -202,11 +213,21 @@ export class SpriteObject implements VBObject {
         return g.fitFrames(s).then(() => Empty);
       }
       case 'animate': {
-        const list = frameList(toStr(args[0] ?? ''), s.frames);
+        const text = toStr(args[0] ?? '').trim();
+        const named = /^[a-z]/i.test(text) ? s.anims?.[lc(text)] : undefined;
+        if (/^[a-z]/i.test(text) && !named) {
+          const have = Object.keys(s.anims ?? {});
+          throw new VBRuntimeError(5, have.length
+            ? `Invalid procedure call or argument: this sprite has no animation "${text}"; it has ${have.map(a => `"${a}"`).join(', ')}`
+            : `Invalid procedure call or argument: "${text}" is not an animation of this sprite; Animate needs frames such as "0-3" or "0,1,2,1"`);
+        }
+        const list = named ? named.frames.slice() : frameList(text, s.frames);
         if (!list.length) throw new VBRuntimeError(5, 'Animate needs frames such as "0-3" or "0,1,2,1"');
-        const fps = opt(args, 1) !== undefined ? num(args[1]) : 8, loop = opt(args, 2) !== undefined ? toBool(args[2]) : true;
+        const fps = opt(args, 1) !== undefined ? num(args[1]) : named?.fps ?? 8;
+        const loop = opt(args, 2) !== undefined ? toBool(args[2]) : named?.loop ?? true;
         const same = s.anim && s.anim.list.join() === list.join() && s.anim.fps === fps && s.anim.loop === loop;
         if (!same) { s.anim = { list, fps, loop, t: 0 }; s.frame = list[0]; }   // the same animation every tick keeps playing
+        else s.anim!.remove = false;   // the program's own Animate: the sprite stays when it ends
         return Empty;
       }
       case 'bringtofront': s.seq = g.nextSeq(); return Empty;
@@ -215,6 +236,28 @@ export class SpriteObject implements VBObject {
     throw new VBRuntimeError(438);
   }
 }
+
+/** Generated sprite sheets by recipe, shared by every GameView of the run (most recently used last). */
+const SPRITE_CACHE_MAX = 128;
+const spriteCache = new Map<string, { sheet: SpriteSheet; url: string }>();
+
+/** The sheet and picture of a sprite recipe; a VB error 5 that names the problem when it is wrong. */
+export function spriteOf(recipe: string): { sheet: SpriteSheet; url: string } {
+  const key = recipe.trim();
+  const hit = spriteCache.get(key);
+  if (hit) { spriteCache.delete(key); spriteCache.set(key, hit); return hit; }
+  let sheet: SpriteSheet;
+  try { sheet = generateSprite(key); } catch (e) {
+    if (e instanceof SpriteError) throw new VBRuntimeError(5, `Invalid procedure call or argument: ${e.message}`);
+    throw e;
+  }
+  const made = { sheet, url: sheetDataUrl(sheet) };
+  spriteCache.set(key, made);
+  if (spriteCache.size > SPRITE_CACHE_MAX) spriteCache.delete(spriteCache.keys().next().value!);
+  return made;
+}
+
+const clampScale = (n: number): number => Math.max(1, Math.min(16, Math.round(n) || 1));
 
 /** An angle in 0 <= a < 360. */
 const norm = (a: number): number => ((a % 360) + 360) % 360;
@@ -285,6 +328,8 @@ export class GameControl implements RichControl {
   private images: string[] = [];
   private imageSizes: [number, number][] = [];
   private imageIds = new Map<string, Promise<number>>();
+  /** Generated sprite sheets already in GameImages, by data URL. */
+  private spriteImages = new Map<string, number>();
   private draw: DrawOp[] = [];
   private keys = new Set<number>();
   private keyEdges: KeyEdges = { pressed: new Set(), released: new Set() };
@@ -408,7 +453,7 @@ export class GameControl implements RichControl {
 
   /** Moves every sprite by dt seconds; returns the sprites that reached their MoveTo target. */
   step(dt: number): Sprite[] {
-    const arrived: Sprite[] = [];
+    const arrived: Sprite[] = [], done: Sprite[] = [];
     for (const s of this.sprites) {
       if (s.target) {
         const dx = s.target.x - s.x, dy = s.target.y - s.y, d = Math.hypot(dx, dy), go = s.target.speed * dt;
@@ -424,8 +469,10 @@ export class GameControl implements RichControl {
         a.t += dt;
         const i = Math.floor(a.t * a.fps);
         s.frame = a.loop ? a.list[i % a.list.length] : a.list[Math.min(i, a.list.length - 1)];
+        if (a.remove && !a.loop && i >= a.list.length) done.push(s);
       }
     }
+    for (const s of done) this.removeSprite(s);
     return arrived;
   }
 
@@ -485,7 +532,7 @@ export class GameControl implements RichControl {
   frame(forCompare = false, sequence = this.frames): string {
     const list = this.sprites.filter(s => s.visible && s.alpha > 0).sort((a, b) => a.layer - b.layer || a.seq - b.seq);
     const s: FrameSprite[] = list.map(sp => {
-      const flags = (sp.flipX ? FLAG.flipX : 0) | (sp.flipY ? FLAG.flipY : 0) | (sp.fixed ? FLAG.fixed : 0);
+      const flags = (sp.flipX ? FLAG.flipX : 0) | (sp.flipY ? FLAG.flipY : 0) | (sp.fixed ? FLAG.fixed : 0) | (sp.pixel ? FLAG.pixel : 0);
       const extra: FrameSprite[10] = sp.kind === KIND.text ? sp.text : sp.kind === KIND.image ? [sp.image, sp.frame % Math.max(1, sp.frames), sp.frameW, sp.frameH] : 0;
       return [sp.id, sp.kind, r1(sp.x), r1(sp.y), r1(sp.dw), r1(sp.dh), r1(sp.angle), sp.alpha, flags, sp.color, extra];
     });
@@ -555,7 +602,8 @@ export class GameControl implements RichControl {
     } else {
       const l = parseLook(look === undefined ? 'box:32:white' : toStr(look));
       s.kind = l.kind; s.w = l.w; s.h = l.h; s.color = l.color; s.text = l.text; s.size = l.size || 32;
-      if (l.file) {
+      if (l.recipe) this.useSprite(s, l.recipe);
+      else if (l.file) {
         const pic = await this.h.loadPicture(l.file);
         const ref = (pic as { pictureRef?: PictureRef | null }).pictureRef;
         await this.useImage(s, ref ? this.h.resolveAsset(ref) : null);
@@ -570,24 +618,41 @@ export class GameControl implements RichControl {
     return s.obj;
   }
 
+  /** A new picture for the window: its number in GameImages. */
+  private addImage(url: string, size: [number, number]): number {
+    const i = this.images.push(url) - 1;
+    this.imageSizes[i] = size;
+    this.p.GameImages = this.images.slice();
+    this.h.send({ GameImages: this.images.slice() });
+    return i;
+  }
+
+  /** A sprite made from a sprite recipe: the generated sheet (one picture per recipe), its frames, and its own animation started. */
+  private useSprite(s: Sprite, recipe: string): void {
+    const { sheet, url } = spriteOf(recipe);
+    let i = this.spriteImages.get(url);
+    if (i === undefined) { i = this.addImage(url, [sheet.w * sheet.frames, sheet.h]); this.spriteImages.set(url, i); }
+    s.kind = KIND.image; s.image = i; s.pixel = true;
+    s.frameW = sheet.w; s.frameH = sheet.h; s.frames = sheet.frames;
+    s.w = sheet.w * sheet.size; s.h = sheet.h * sheet.size;
+    s.anims = sheet.anims;
+    const idle = sheet.idle ? sheet.anims[sheet.idle] : null;
+    s.anim = idle ? { list: idle.frames.slice(), fps: idle.fps, loop: idle.loop, t: 0, remove: !idle.loop } : null;   // an effect that plays once removes itself
+    s.frame = idle ? idle.frames[0] : 0;
+  }
+
   private async useImage(s: Sprite, url: string | null): Promise<void> {
     if (!url) throw new VBRuntimeError(481);
     let image = this.imageIds.get(url);
     if (!image) {
-      image = this.h.imageSize(url).then(size => {
-        const i = this.images.push(url) - 1;
-        this.imageSizes[i] = size ?? [32, 32];
-        this.p.GameImages = this.images.slice();
-        this.h.send({ GameImages: this.images.slice() });
-        return i;
-      }, error => {
+      image = this.h.imageSize(url).then(size => this.addImage(url, size ?? [32, 32]), error => {
         this.imageIds.delete(url);
         throw error;
       });
       this.imageIds.set(url, image);
     }
     const i = await image;
-    s.kind = KIND.image; s.image = i;
+    s.kind = KIND.image; s.image = i; s.pixel = false; s.anims = null;
     [s.w, s.h] = this.imageSizes[i];
     s.frameW = 0; s.frameH = 0; s.frames = 1;
   }
@@ -692,6 +757,19 @@ export class GameControl implements RichControl {
           opt(args, 4) !== undefined && toBool(args[4]) ? 1 : 0]);
         return Empty;
       case 'distance': return Math.hypot(num(args[2] ?? 0) - num(args[0] ?? 0), num(args[3] ?? 0) - num(args[1] ?? 0));
+      case 'savesprite': {   // the whole sheet (every frame, left to right) as a PNG, Scale times larger (the recipe's size)
+        if (opt(args, 0) === undefined || opt(args, 1) === undefined) throw new VBRuntimeError(449);
+        const { sheet } = spriteOf(toStr(args[0]));
+        const { rgba, w, h } = sheetRgba(sheet, opt(args, 2) !== undefined ? clampScale(num(args[2])) : sheet.size);
+        if (!this.h.saveBytes) throw new VBRuntimeError(75);
+        return this.h.saveBytes(toStr(args[1]), encodePng(rgba, w, h)).then(() => Empty);
+      }
+      case 'loadsprite': {   // one frame as a Picture (for a PictureBox or an Image)
+        if (opt(args, 0) === undefined) throw new VBRuntimeError(449);
+        const { sheet } = spriteOf(toStr(args[0]));
+        const frame = opt(args, 1) !== undefined ? num(args[1]) : 0;
+        return new PictureObject({ asset: sheetDataUrl(sheet, opt(args, 2) !== undefined ? clampScale(num(args[2])) : sheet.size, frame) });
+      }
       case 'start': this.start(); return Empty;
       case 'stop': this.stop(); return Empty;
     }

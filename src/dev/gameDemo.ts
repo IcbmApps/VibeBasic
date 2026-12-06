@@ -1,5 +1,6 @@
 // Dev page: a small game written for GameView, run by the real run session in this page (InlineFormHost: the form is drawn here, not in
 // a window of its own). Open http://localhost:1420/dev/game.html while `npm run dev` is running. Arrow keys move, a click drops a star.
+// The sprites are pixel art from sprite recipes ("sprite:ship"), no picture files.
 // Sfx1, a SoundFX, plays a start jingle, then the arcade song on a loop, and the sounds: a blip for each rock dodged, a coin for a star, an explosion at the end.
 import { VBRuntimeError } from '../lang/errors';
 import { newControl, newForm, newProject } from '../model/controls';
@@ -9,14 +10,16 @@ import '../ui98/theme.css';
 import '../controls/controls.css';
 
 const CODE = `Option Explicit
-Dim Player As Sprite, Score As Long, Over As Boolean, Spawn As Single
+Dim Player As Sprite, Score As Long, Over As Boolean, Spawn As Single, Rocks As Long
 
 Private Sub Form_Load()
     Randomize
     Game1.ScreenWidth = 640: Game1.ScreenHeight = 480
-    Set Player = Game1.AddSprite("player", "🚀", 320, 430)
-    Player.Angle = -45
-    Game1.AddSprite "ground", "rect:640x16:#335533", 320, 472
+    Set Player = Game1.AddSprite("player", "sprite:ship", 320, 430)
+    Dim x As Integer
+    For x = 16 To 640 Step 32
+        Game1.AddSprite "ground", "sprite:grass", x, 468
+    Next
     Sfx1.PlayNotes "T180 L16 O5 CEG>C8", 60   ' a start jingle
 End Sub
 
@@ -31,7 +34,8 @@ Private Sub Game1_Tick(ByVal DeltaTime As Single)
         Spawn = Spawn - DeltaTime
         If Spawn <= 0 Then
             Spawn = 0.6 - Game1.Time / 100
-            Set s = Game1.AddSprite("rock", "circle:" & (10 + Int(Rnd * 14)) & ":" & RGB(120 + Rnd * 80, 100, 90), Rnd * 640, -20)
+            Rocks = Rocks + 1
+            Set s = Game1.AddSprite("rock", "sprite:rock:seed=" & (Rocks Mod 8) & ",size=" & (2 + Rocks Mod 2), Rnd * 640, -20)
             s.VY = 120 + Game1.Time * 6: s.Spin = Rnd * 200 - 100
         End If
         For Each s In Game1.Sprites("rock")
@@ -45,7 +49,8 @@ End Sub
 
 Private Sub Game1_Collision(ByVal A As Object, ByVal B As Object)
     If A = "player" And B = "rock" And Not Over Then
-        Over = True: Player.Text = "💥": Player.Angle = 0
+        Over = True: Player.Visible = False
+        Game1.AddSprite "boom", "sprite:explosion:size=4", Player.X, Player.Y
         Sfx1.Play "boom"
         Sfx1.Stop "music": Sfx1.Play "gameover"
     End If
@@ -58,8 +63,8 @@ End Sub
 
 Private Sub Game1_MouseDown(Button As Integer, Shift As Integer, X As Single, Y As Single)
     Dim st As Sprite
-    Set st = Game1.AddSprite("star", "⭐", X, Y)
-    st.Spin = 360: st.VY = -40
+    Set st = Game1.AddSprite("star", "sprite:star", X, Y)
+    st.VY = -40
     st.Layer = 5
     Sfx1.Play "star", , (X - 320) / 320   ' panned to where the star is
 End Sub

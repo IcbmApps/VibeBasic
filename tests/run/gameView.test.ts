@@ -10,6 +10,8 @@ import { GameControl, SpriteObject, collisionSweep, frameList, type GameHost } f
 import { InlineFormHost } from '../../src/run/inlineFormHost';
 import { RunSession } from '../../src/run/session';
 import { GAME_EXAMPLE } from '../../src/ai/context';
+import { FLAG } from '../../src/model/game';
+import { generateSprite } from '../../src/sprite/generate';
 
 // --- the engine on its own: a fake host, the clock and the ticks driven by hand ----------------------------------------
 
@@ -71,6 +73,15 @@ describe('GameView looks', () => {
     expect(lookProblem('circle:big:red')).toMatch(/"big" is not a size/);
     expect(lookProblem('text:Hi:big')).toMatch(/size in px/);
     for (const ok of ['rect:40x20:red', 'box:32', 'circle:8:255', 'circle:red:16', 'text:Hi', '🚀', 'Hi', 'Game over: press Space', 'ship.png', 'box:8:&HFF0000&']) expect(lookProblem(ok)).toBeNull();
+  });
+
+  test('sprite recipes are looks: parsed as pictures, checked with the fix', () => {
+    expect(parseLook('sprite:alien:color=green')).toMatchObject({ kind: KIND.image, file: null, recipe: 'sprite:alien:color=green' });
+    expect(parseLook('pixels:.r.|rrr')).toMatchObject({ kind: KIND.image, recipe: 'pixels:.r.|rrr' });
+    expect(lookProblem('sprite:alien:seed=3')).toBeNull();
+    expect(lookProblem('sprite:allien')).toMatch(/Did you mean "alien"/);
+    expect(lookProblem('pixels:rr|r')).toMatch(/Row 2 of the pixels has 1 characters/);
+    expect(lookProblem('triangle:20:red')).toMatch(/"sprite:alien" \(pixel art\)/);
   });
 
   test('frame lists', () => {
@@ -435,6 +446,77 @@ describe('GameView engine', () => {
     expect(e.sent).toEqual([{ GameImages: ['ship'] }]);
   });
 
+  test('a sprite recipe makes one sharp picture per recipe, sized by its size, with its own animation running', async () => {
+    const imageSize = vi.fn(async () => [1, 1] as [number, number]);
+    const e = engine({}, { imageSize });
+    const a = await e.add('a', 'sprite:hero');
+    const b = await e.add('b', 'sprite:hero');
+    await e.add('c', 'sprite:coin');
+    const sheet = generateSprite('sprite:hero');
+    expect(imageSize).not.toHaveBeenCalled();
+    const images = e.sent.filter(x => 'GameImages' in x);
+    expect(images).toHaveLength(2);
+    expect((images[1].GameImages as string[])[0]).toMatch(/^data:image\/png;base64,/);
+    expect(a.getMember('Width', [])).toBe(sheet.w * sheet.size);
+    expect(a.getMember('Height', [])).toBe(sheet.h * sheet.size);
+    expect(a.getMember('FrameCount', [])).toBe(sheet.frames);
+    expect([a.s.image, b.s.image]).toEqual([0, 0]);
+    for (let i = 0; i < 6; i++) await e.step(100);   // idle runs at 2 fps: frame 1 after half a second (a tick is 0.1 s at most)
+    expect(a.getMember('Frame', [])).toBe(1);
+    const f = e.lastFrame().s[0];
+    expect(f[8] & FLAG.pixel).toBe(FLAG.pixel);
+    expect(f[10]).toEqual([0, 1, sheet.w, sheet.h]);
+  });
+
+  test('Animate takes the animation of a sprite by name; a wrong name lists the ones it has', async () => {
+    const e = engine();
+    const p = await e.add('p', 'sprite:hero');
+    p.callMethod('Animate', ['walk']);
+    expect(p.s.anim).toMatchObject({ list: [2, 0, 3, 0], fps: 8, loop: true });
+    p.callMethod('Animate', ['Walk', 4]);
+    expect(p.s.anim?.fps).toBe(4);
+    p.callMethod('Animate', ['0-1']);
+    expect(p.s.anim?.list).toEqual([0, 1]);
+    expect(() => p.callMethod('Animate', ['jump'])).toThrow(/no animation "jump"; it has "idle", "walk"/);
+    const box = await e.add('box', 'box:10');
+    expect(() => box.callMethod('Animate', ['walk'])).toThrow(/"walk" is not an animation of this sprite/);
+    const boom = await e.add('boom', 'sprite:explosion');
+    expect(boom.s.anim).toMatchObject({ loop: false });
+    for (let i = 0; i < 4; i++) await e.step(100);
+    expect(boom.getMember('Frame', [])).toBe(5);   // 6 frames at 14 fps: the last one after 0.36 s
+    expect(boom.getMember('Removed', [])).toBe(false);
+    await e.step(100);
+    expect(boom.getMember('Removed', [])).toBe(true);   // an effect that plays once removes itself
+    const kept = await e.add('kept', 'sprite:explosion');
+    kept.callMethod('Animate', ['play']);   // the program's own Animate: stays on the last frame
+    for (let i = 0; i < 10; i++) await e.step(100);
+    expect([kept.getMember('Removed', []), kept.getMember('Frame', [])]).toEqual([false, 5]);
+    expect((await e.add('still', 'sprite:hero:speed=0')).s.anim).toBeNull();
+  });
+
+  test('a bad sprite recipe is run-time error 5 with the fix', async () => {
+    const e = engine();
+    await expect(e.add('x', 'sprite:allien')).rejects.toMatchObject({ number: 5, description: expect.stringMatching(/Did you mean "alien"/) });
+    expect(e.call('Count')).toBe(0);
+  });
+
+  test('SaveSprite writes a PNG of the sheet; LoadSprite gives one frame as a Picture', async () => {
+    const saved: [string, Uint8Array][] = [];
+    const e = engine({}, { saveBytes: async (path, bytes) => { saved.push([path, bytes]); } });
+    await e.call('SaveSprite', 'sprite:coin', 'coin.png');
+    const sheet = generateSprite('sprite:coin');
+    const head = new DataView(saved[0][1].buffer, saved[0][1].byteOffset + 16, 8);
+    expect(saved[0][0]).toBe('coin.png');
+    expect([head.getUint32(0), head.getUint32(4)]).toEqual([sheet.w * sheet.frames * sheet.size, sheet.h * sheet.size]);
+    await e.call('SaveSprite', 'sprite:coin', 'small.png', 1);
+    expect(new DataView(saved[1][1].buffer, saved[1][1].byteOffset + 16, 4).getUint32(0)).toBe(sheet.w * sheet.frames);
+    const pic = e.call('LoadSprite', 'sprite:tree') as PictureObject;
+    expect(pic).toBeInstanceOf(PictureObject);
+    expect(pic.pictureRef?.asset).toMatch(/^data:image\/png;base64,/);
+    expect(() => e.call('LoadSprite', 'sprite:nope')).toThrow(/Unknown sprite preset/);
+    expect(() => engine().call('SaveSprite', 'sprite:coin', 'x.png')).toThrow(VBRuntimeError);
+  });
+
   test('Stop holds the loop; ticks while the last Tick still runs are skipped', async () => {
     const e = engine();
     let release!: () => void;
@@ -474,13 +556,18 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(() => { if (session && session.state !== 'ended') session.end(); session = undefined; document.body.innerHTML = ''; });
 const wait = (ms = 0) => new Promise(r => setTimeout(r, ms));
 
-async function run(code: string, ms: number, props: Record<string, PropValue> = {}) {
+async function run(code: string, ms: number, props: Record<string, PropValue> = {}, picture = false) {
   const p: Project = newProject();
   p.forms = [newForm('Form1', code)];
   p.startupForm = 'Form1';
   const c = newControl(p.forms[0], 'GameView', { left: 0, top: 0, width: 4800, height: 3600 }, null);
   c.name = 'Game1'; Object.assign(c.props, props);
   p.forms[0].controls.push(c);
+  if (picture) {
+    const pic = newControl(p.forms[0], 'PictureBox', { left: 4900, top: 0, width: 1200, height: 1200 }, null);
+    pic.name = 'Picture1';
+    p.forms[0].controls.push(pic);
+  }
   const out: string[] = [];
   session = new RunSession(p, new InlineFormHost(container), {
     debugPrint: t => { out.push(t); }, onBreak: async () => 'end', onEnded: () => {},
@@ -533,6 +620,24 @@ describe('GameView in a program', () => {
     expect(r.out).toContain('ticking');
     expect(r.out).toContain('player hit rock');
     expect(r.el.querySelector('canvas.game-canvas')).not.toBeNull();
+  });
+
+  test('VB code: sprite looks, a named animation and LoadSprite into a PictureBox', async () => {
+    const r = await run([
+      'Dim P As Sprite',
+      'Private Sub Form_Load()',
+      '  Set P = Game1.AddSprite("hero", "sprite:knight:color=steelblue", 100, 100)',
+      '  P.Animate "walk"',
+      '  Dim i As Integer',
+      '  For i = 1 To 3',
+      '    Game1.AddSprite "alien", "sprite:alien:seed=" & i, 60 * i, 40',
+      '  Next',
+      '  Debug.Print P.Width; P.FrameCount; Game1.Count("alien")',
+      '  Set Picture1.Picture = Game1.LoadSprite("sprite:tree")',
+      'End Sub', '',
+    ].join('\n'), 200, {}, true);
+    const sheet = generateSprite('sprite:knight');
+    expect(r.out[0]).toBe(` ${sheet.w * sheet.size}  ${sheet.frames}  3 `);
   });
 
   test('one click on the canvas is one MouseDown, in the pixels of the game (not the twips of the window as well)', async () => {

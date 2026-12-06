@@ -15,9 +15,9 @@
 | Control or look string? | A new kind of **GameView look**: `sprite:` and `pixels:`. No new control. | Chosen by the user. The AI already writes looks in `AddSprite`, so it needs only a few new words. The existing look check and repair loop cover it. |
 | How are sprites made? | About 20 **presets** made from seeded, mirrored templates, plus a **`pixels:` grid** with a palette. | Chosen by the user. Presets suit small models; the grid gives full control. |
 | Deterministic? | Yes: same recipe, same pixels. `seed=` picks a variant (default: from the recipe text). | Testable; a sprite the user liked stays the same. Many enemies with `seed=1..5` look related but different. |
-| Animation? | Each preset makes a sheet with its frames (walk, fly, flicker, spin). The sprite gets `SetFrames` by itself and starts its idle animation. `Animate "walk"` names a preset's frames; `Animate "0-3", 8` still works. | One line gives a living sprite. |
+| Animation? | Each preset makes a sheet with its frames (walk, fly, flicker, spin). The sprite gets `SetFrames` by itself and starts its idle animation. `Animate "walk"` names a preset's frames; `Animate "0-3", 8` still works. The effects that play once (`explosion`, `spark`) remove themselves when they end, unless the program called `Animate` on them. | One line gives a living sprite, and a small model never has to clean up its explosions. |
 | How is it drawn? | The generator gives a PNG data URL at 1 px per pixel. GameView draws it scaled with smoothing off for these images, even when `PixelArt` is False. | Crisp pixels, a small image, and the existing image path (`useImage`, `GameImages`) unchanged. |
-| Files? | `Game1.SaveSprite look, path` writes a PNG; `LoadSprite(look)` gives a Picture for `Picture1.Picture`. The designer exports PNG and sprite sheets. | Works with other controls and in Make App builds. |
+| Files? | `Game1.SaveSprite look, path, [Scale]` writes the whole sheet as a PNG; `LoadSprite(look, [Frame], [Scale])` gives one frame as a Picture for `Picture1.Picture`. Scale defaults to the recipe's size. The designer exports PNG and sprite sheets. | Works with other controls and in Make App builds. |
 | Original art | The presets are generic shapes made for VibeBasic (ship, slime, knight), never copies of characters from existing games. | Same rule as the Agent figures. |
 
 ---
@@ -77,7 +77,7 @@ Set e = Game1.AddSprite("alien", "sprite:alien:seed=" & i & ",color=lime", 60 * 
 Set c = Game1.AddSprite("coin", "sprite:coin", 400, 200)   ' spins by itself
 Set h = Game1.AddSprite("heart", "pixels:.r.r.|rrrrr|.rrr.|..r..:size=4", 20, 20)
 Game1.SaveSprite "sprite:ship:color=cyan", App.Path & "\ship.png"
-Picture1.Picture = Game1.LoadSprite("sprite:tree:seed=2")
+Set Picture1.Picture = Game1.LoadSprite("sprite:tree:seed=2")
 ```
 
 `Width` and `Height` are the drawn size (pixels x `size`); `Scale` still works on top.
@@ -97,10 +97,13 @@ Picture1.Picture = Game1.LoadSprite("sprite:tree:seed=2")
 
 ### Task 2: In GameView
 **Files:** `src/model/game.ts` (`parseLook` gives `kind: image` with `recipe` set; `lookProblem` runs the recipe parser), `src/run/objects/gameControl.ts` (generated images cached per recipe, frames and the idle animation set at once, named animations in `Animate`, `SaveSprite`, `LoadSprite`), `src/controls/gameView.ts` (smoothing off for generated images), `src/ide/intellisense/catalog/controls.ts`.
-- [ ] 200 sprites with the same recipe make one image (`imageIds` cache by recipe).
-- [ ] A bad recipe at run time raises VB error 5 with the did-you-mean text, so Run, Test and Fix with AI sees it.
-- [ ] `Animate "walk"` on a sprite without that animation: error 5 naming the animations it has.
-- [ ] Works in a Make App build on Windows (no file needed); `SaveSprite` writes through the backend like `SaveWav`.
+- [x] Sprites with the same recipe share one image: a cache of generated sheets per run (`spriteOf`, 128 recipes) and one GameImages entry per sheet; no `imageSize` round trip.
+- [x] A bad recipe at run time raises VB error 5 with the did-you-mean text, so Run, Test and Fix with AI sees it. The AI answer check (`gameCheck.ts`) reports wrong recipe literals through `lookProblem`.
+- [x] `Animate "walk"` on a sprite without that animation: error 5 naming the animations it has.
+- [x] Sharp pixels: frame flag `FLAG.pixel` turns smoothing off for that sprite only, whatever `PixelArt` says.
+- [x] `SaveSprite` writes through the session's `saveBytes` like `SaveWav`; `LoadSprite` returns a `PictureObject` with a PNG data URL (a test sets it on a PictureBox from VB code).
+- [x] Checked in the browser pane with the GameView demo (`dev/game.html`): 59 FPS, only palette colours in the drawn ship (no smoothing), the explosion plays and removes itself.
+- [ ] Not checked yet: a Make App build on Windows, and SaveSprite to a real file in the Tauri app.
 
 ### Task 3: Sprite designer
 **Files:** `src/ide/spriteDesigner.ts` (+ css), opened from GameView's property pages (a new **Sprites** tab) and from a look string in the code window (right-click, "Edit sprite...").
@@ -119,7 +122,8 @@ Picture1.Picture = Game1.LoadSprite("sprite:tree:seed=2")
 
 ### Task 5: Docs and examples
 - [ ] README: sprite looks in the GameView section and the AI section; a screenshot of the sprite designer.
-- [ ] The GameView demo (`src/dev/gameDemo.ts`) and the space shooter wizard example use sprite looks.
+- [x] The GameView demo (`src/dev/gameDemo.ts`) uses sprite looks: a ship, rocks, grass tiles, stars and an explosion.
+- [ ] The space shooter wizard example uses sprite looks.
 - [ ] CHANGELOG entry.
 
 ---

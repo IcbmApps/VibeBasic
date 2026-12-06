@@ -87,7 +87,7 @@ PreviousWeek: Goes to the previous week.
 PreviousMonth: Goes to the previous month.
 PreviousYear: Goes to the previous year.
 Today: Goes to today's date.
-GameView.AddSprite: Adds a sprite (a shape, emoji, text or picture) and returns it.
+GameView.AddSprite: Adds a sprite (a shape, emoji, text, picture or pixel art such as "sprite:alien") and returns it.
 GameView.Sprite: Returns the first sprite with this name or tag, or Nothing.
 GameView.Sprites: Returns an array of the sprites with this name or tag (all without one).
 GameView.Count: Returns how many sprites have this name or tag (all without one).
@@ -107,6 +107,8 @@ GameView.DrawCircle: Draws a circle on the screen for one frame.
 GameView.Distance: Returns the distance between two points.
 GameView.Start: Starts the game (Tick events, movement and collisions).
 GameView.Stop: Stops the game.
+GameView.SaveSprite: Writes a sprite look such as "sprite:ship" to a PNG file: every frame, left to right.
+GameView.LoadSprite: Returns one frame of a sprite look such as "sprite:tree" as a Picture, for a PictureBox or an Image.
 SoundFX.Play: Plays a sound: a name from Sounds or a recipe such as "coin" or "laser:pitch=1.5".
 SoundFX.PlayLoop: Plays a sound over and over until Stop is called with its name.
 SoundFX.PlayNotes: Plays music written as notes, such as "T140 L8 CDEC"; Loop True repeats it until Stop "music".

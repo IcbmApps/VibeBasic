@@ -264,6 +264,7 @@ export function gameView(c: Ctx): Renderer {
         const [i, frame, fw, fh] = s[10] as number[];
         const im = image(i);
         if (!im) break;
+        if (s[8] & FLAG.pixel) g.imageSmoothingEnabled = false;   // a generated sprite: sharp pixels (the caller restores)
         if (fw > 0 && fh > 0) {
           const cols = Math.max(1, Math.floor(im.naturalWidth / fw));
           g.drawImage(im, (frame % cols) * fw, Math.floor(frame / cols) * fh, fw, fh, -w / 2, -hh / 2, w, hh);

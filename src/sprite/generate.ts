@@ -9,6 +9,7 @@ import { mix, parseColor, WHITE, BLACK, type Rgb } from './colors';
 import { PRESETS, type FrameDef, type FrameOp, type SpriteAnim, type SpritePreset } from './presets';
 import { spriteSpec, type Flip, type PixelsSpec, type PresetSpec, type SpriteSpec } from './recipe';
 import type { PixelFrame } from './pixels';
+import { pngDataUrl } from './png';
 
 export interface SpriteSheet {
   /** The size of one frame in image pixels. */
@@ -273,4 +274,24 @@ export function scaleRgba(rgba: Uint8Array, w: number, h: number, k: number): Ui
     out[to] = rgba[from]; out[to + 1] = rgba[from + 1]; out[to + 2] = rgba[from + 2]; out[to + 3] = rgba[from + 3];
   }
   return out;
+}
+
+/** One frame of a sheet (frame null: the whole sheet), `scale` times larger, as RGBA with its size. */
+export function sheetRgba(sheet: SpriteSheet, scale = 1, frame: number | null = null): { rgba: Uint8Array; w: number; h: number } {
+  const W = sheet.w * sheet.frames;
+  let rgba = sheet.rgba, w = W;
+  if (frame !== null) {
+    const f = ((Math.floor(frame) % sheet.frames) + sheet.frames) % sheet.frames;
+    rgba = new Uint8Array(sheet.w * sheet.h * 4);
+    for (let y = 0; y < sheet.h; y++) rgba.set(sheet.rgba.subarray((y * W + f * sheet.w) * 4, (y * W + (f + 1) * sheet.w) * 4), y * sheet.w * 4);
+    w = sheet.w;
+  }
+  const k = Math.max(1, Math.round(scale));
+  return { rgba: scaleRgba(rgba, w, sheet.h, k), w: w * k, h: sheet.h * k };
+}
+
+/** The sheet (or one frame) as a PNG data URL. */
+export function sheetDataUrl(sheet: SpriteSheet, scale = 1, frame: number | null = null): string {
+  const { rgba, w, h } = sheetRgba(sheet, scale, frame);
+  return pngDataUrl(rgba, w, h);
 }

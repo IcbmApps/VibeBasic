@@ -11,16 +11,20 @@
 //   "text:Hello:24:white"                    text (size in px, colour)
 //   "🚀" or any other short text             an emoji or text, 32 px
 //   "ship.png"                               a picture file (relative to App.Path), or a Picture object
+//   "sprite:alien:color=green"               a pixel-art sprite made by the sprite generator (sprite/recipe.ts), animated by itself
+//   "pixels:.rr.|rrrr|.rr.:size=4"           a pixel grid of the program's own
 // Colours and sizes in a look are only its starting values: Color, Width, Height, Text and Size can be changed later.
 
 import { vbColorToCss } from './colors';
+import { isSpriteLook, parseSprite } from '../sprite/recipe';
 
 /** One sprite in a frame: [id, kind, x, y, w, h, angle (deg), alpha (0-1), flags, color (CSS), extra].
  *  x, y: the centre, in world px (in screen px when FIXED). extra: the text (TEXT), or [image, frame, frameW, frameH] (IMAGE). */
 export type FrameSprite = [number, number, number, number, number, number, number, number, number, string, string | number[] | 0];
 
 export const KIND = { rect: 0, ellipse: 1, text: 2, image: 3 } as const;
-export const FLAG = { flipX: 1, flipY: 2, fixed: 4, outline: 8 } as const;
+/** pixel: drawn with smoothing off (a generated sprite), whatever PixelArt says. */
+export const FLAG = { flipX: 1, flipY: 2, fixed: 4, outline: 8, pixel: 16 } as const;
 
 /** Screen drawing of one tick (screen px): text, line, rect, circle. */
 export type DrawOp =
@@ -61,8 +65,8 @@ export function decodeFrame(s: unknown): GameFrame | null {
   try { return JSON.parse(s) as GameFrame; } catch { return null; }
 }
 
-/** A parsed look. */
-export interface Look { kind: number; w: number; h: number; color: string; text: string; size: number; file: string | null }
+/** A parsed look. `recipe`: a sprite recipe (kind IMAGE; the run session generates the picture). */
+export interface Look { kind: number; w: number; h: number; color: string; text: string; size: number; file: string | null; recipe?: string }
 
 const COLOR_RE = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]+)$/i;
 const SIZE_RE = /^(\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?$/i;
@@ -102,6 +106,7 @@ function shapeFields(rest: string[]): [string | undefined, string | undefined] {
 /** Parses a look string; a picture file name gives kind IMAGE with `file` set (its size comes from the picture). */
 export function parseLook(spec: string): Look {
   const s = spec.trim();
+  if (isSpriteLook(s)) return { kind: KIND.image, w: 0, h: 0, color: '', text: '', size: 0, file: null, recipe: s };
   const parts = s.split(':');
   const shape = parts.length > 1 ? SHAPES[parts[0].trim().toLowerCase()] : undefined;
   const [sizeText, colorText] = shape && shape !== 'text' ? shapeFields(parts.slice(1)) : [undefined, undefined];
@@ -131,12 +136,13 @@ export function parseLook(spec: string): Look {
   return { kind: KIND.text, w: 0, h: 0, color: 'white', text: s, size: 32, file: null };
 }
 
-const LOOK_FORMS = '"rect:40x20:red", "circle:16:yellow" (radius), "ellipse:40x20:blue", "text:Hi:24:white", an emoji or a picture file';
+const LOOK_FORMS = '"rect:40x20:red", "circle:16:yellow" (radius), "ellipse:40x20:blue", "text:Hi:24:white", "sprite:alien" (pixel art), an emoji or a picture file';
 
 /** What is wrong with a look a program writes as a literal (null: nothing). A look that would quietly show as text, such as
  *  "triangle:20:red" or "circle:big:red", is a mistake; a short text or an emoji is not. */
 export function lookProblem(spec: string): string | null {
   const s = spec.trim();
+  if (isSpriteLook(s)) return parseSprite(s).errors[0] ?? null;
   if (s === '' || PICTURE_RE.test(s)) return null;
   const parts = s.split(':');
   if (parts.length < 2 || /\s/.test(parts[0].trim())) return null;   // "🚀", "Hi", "Game: over"
