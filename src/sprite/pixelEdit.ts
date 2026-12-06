@@ -2,7 +2,7 @@
 // as written, and the tweaks. It reads a look, changes cells (pencil, mirror, fill), resizes, adds and removes frames, turns a
 // generated sheet into a grid ("Convert to pixels"), and writes the look again. Pure: no DOM.
 
-import { colorText, parseSprite, type Flip } from './recipe';
+import { colorText, parseSprite, splitPixels, type Flip } from './recipe';
 import { BUILTIN_PALETTE, MAX_FRAMES, MAX_PIXELS } from './pixels';
 import type { SpriteSheet } from './generate';
 import { parseColor, type Rgb } from './colors';
@@ -36,12 +36,14 @@ export function blankModel(w = 8, h = 8): PixelModel {
 export function readPixels(text: string): PixelModel | null {
   const r = parseSprite(text);
   if (!r.spec || r.spec.kind !== 'pixels') return null;
-  const body = text.trim().replace(/^pixels\s*:/i, '');
-  const cut = body.indexOf(':');
-  const frames = (cut < 0 ? body : body.slice(0, cut)).trim().split('||').map(f => f.split('|').map(row => row.trim()));
+  const { grid, items } = splitPixels(text.trim().replace(/^pixels\s*:/i, ''));
+  // rows and frames of different sizes are padded with empty pixels, as the parser draws them
+  const { w, h } = r.spec;
+  const frames = grid.trim().split('||').slice(0, MAX_FRAMES)
+    .map(f => { const rows = f.split('|').map(row => row.trim()); return Array.from({ length: h }, (_, y) => (rows[y] ?? '').padEnd(w, EMPTY)); });
   const palette: [string, string][] = [];
   let outline: string | null = null;
-  for (const raw of (cut < 0 ? '' : body.slice(cut + 1)).split(/[,;:]/)) {
+  for (const raw of items.split(/[,;:]/)) {
     const eq = raw.indexOf('=');
     if (eq < 0) continue;
     const key = raw.slice(0, eq).trim(), value = raw.slice(eq + 1).trim();

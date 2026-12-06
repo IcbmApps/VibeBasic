@@ -68,7 +68,8 @@ test('sprite recipes in looks are checked with the fix', () => {
     '    Dim s As Sprite',
     '    Set s = Game1.AddSprite("a", "sprite:allien", 10, 10)',
     '    Set s = Game1.AddSprite("b", "sprite:ship:colr=red")',
-    '    Set s = Game1.AddSprite("c", "pixels:.r.|rr")',
+    '    Set s = Game1.AddSprite("c", "pixels:.r.|rrr:r=redd")',
+    '    Set s = Game1.AddSprite("ok0", "pixels:.r.|rr")',
     '    Set s = Game1.AddSprite("ok1", "sprite:knight:color=steelblue", 1, 2)',
     '    Set s = Game1.AddSprite("ok2", "sprite:alien:seed=" & 3)',
     '    Set s = Game1.AddSprite("ok3", "pixels:.r.|rrr:size=4")',
@@ -77,7 +78,7 @@ test('sprite recipes in looks are checked with the fix', () => {
   expect(gameProblems(gameForm(), code)).toEqual([
     'Game1.AddSprite: Unknown sprite preset "allien". Did you mean "alien"?',
     'Game1.AddSprite: Unknown sprite setting "colr". Did you mean "color"?',
-    'Game1.AddSprite: Row 2 of the pixels has 2 characters, the others 3. Every row needs the same length; use . for an empty pixel.',
+    'Game1.AddSprite: "redd" (the palette letter "r") is not a colour. Did you mean "red"? Use a CSS name such as "red", "#rrggbb" or a VB colour number.',
   ]);
 });
 

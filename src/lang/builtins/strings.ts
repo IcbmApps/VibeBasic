@@ -18,7 +18,12 @@ const CP1252_REVERSE = new Map<string, number>(CP1252_HIGH.map((c, i) => [c, 0x8
 
 /** `Chr`: a byte 0..255 as its Windows-1252 character. */
 export function chr1252(n: number): string {
-  if (!Number.isInteger(n) || n < 0 || n > 255) throw new VBRuntimeError(5);
+  if (!Number.isInteger(n) || n < 0 || n > 255) {
+    // a model draws a heart with Chr(10084): say what to use instead
+    throw new VBRuntimeError(5, Number.isInteger(n) && n > 255 && n <= 65535
+      ? `Invalid procedure call or argument: Chr takes a character code from 0 to 255; use ChrW(${n}) for the character ${n}`
+      : 'Invalid procedure call or argument: Chr takes a character code from 0 to 255');
+  }
   return n >= 0x80 && n <= 0x9f ? CP1252_HIGH[n - 0x80] : String.fromCharCode(n);
 }
 

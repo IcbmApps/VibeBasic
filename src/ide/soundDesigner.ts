@@ -13,6 +13,7 @@ import { checkSound, isMusic, renderSound } from '../audio/sound';
 import { renderSpec, SAMPLE_RATE } from '../audio/synth';
 import { encodeWav } from '../audio/wav';
 import { loadAiSettings } from '../ai/settings';
+import { askSmall } from '../ai/smallRequest';
 import { buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_VARIANTS, type SoundIdea } from '../ai/soundPrompt';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
@@ -311,16 +312,16 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
     ask.textContent = 'Stop';
     aiStatus.textContent = `Asking ${settings.model}...`;
     ideas.replaceChildren();
-    // a small task: little thinking, a small answer
-    const level = settings.thinking === 'server' ? undefined : 'low';
-    const opts = { maxTokens: Math.min(settings.maxTokens ?? 65536, 8192), signal: asking.signal };
+    // a small task: little thinking, a small answer (askSmall asks again when the thinking used up the budget)
+    const signal = asking.signal;
+    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; };
     try {
       const first = buildSoundRequest(text, SOUND_VARIANTS, current()?.name);
-      let reply = await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, first, level, opts);
+      let reply = await askSmall(backend, settings, first, signal, retry);
       let got = parseSoundReply(reply);
       if (!got.sounds.length && got.problems.length) {
         aiStatus.textContent = 'Fixing the answer...';
-        reply = await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, repairSoundRequest(first, reply, got.problems), level, opts);
+        reply = await askSmall(backend, settings, repairSoundRequest(first, reply, got.problems), signal, retry);
         got = parseSoundReply(reply);
       }
       showIdeas(got.sounds);

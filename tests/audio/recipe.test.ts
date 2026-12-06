@@ -71,3 +71,12 @@ test('closest only suggests near names', () => {
   expect(closest('pow', PRESET_NAMES)).toBe('powerup');
   expect(closest('zzzzzz', PRESET_NAMES)).toBeNull();
 });
+
+test('a comma where the colon goes after the preset is read as the colon, with a warning (live qwen)', () => {
+  const r = parseRecipe('powerdown,length=0.4');
+  expect(r.errors).toEqual([]);
+  expect(r.warnings).toEqual(['A colon goes after the preset: "powerdown:length=0.4" (read as that).']);
+  expect(r.spec).toEqual(parseRecipe('powerdown:length=0.4').spec);
+  expect(parseRecipe('lose, length=1').spec).toEqual(parseRecipe('lose:length=1').spec);
+  expect(parseRecipe('lazer,length=1').errors[0]).toMatch(/Unknown sound preset/);   // not a preset: still an error
+});

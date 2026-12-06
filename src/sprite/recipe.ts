@@ -231,13 +231,34 @@ function parsePreset(body: string): ParsedSprite {
   return errors.length ? { spec: null, errors, warnings } : { spec, errors, warnings };
 }
 
+/**
+ * The grid and the settings of a `pixels:` body. The colours belong after a colon; a model may write them as a last row instead
+ * ("..rr|rrrr|color=r=red,o=orange", live qwen), so a row with = starts the settings, and a leading "color=" or "palette=" is dropped.
+ */
+export function splitPixels(body: string): { grid: string; items: string; warnings: string[] } {
+  const cut = body.indexOf(':');
+  let grid = cut < 0 ? body : body.slice(0, cut), items = cut < 0 ? '' : body.slice(cut + 1);
+  const warnings: string[] = [];
+  const rows = grid.split('|');
+  const at = rows.findIndex(r => r.includes('='));
+  if (at > 0) {
+    items = [rows.slice(at).filter(r => r.trim()).join(','), items].filter(s => s.trim()).join(',');
+    grid = rows.slice(0, at).join('|').replace(/\|+$/, '');
+    warnings.push('The colours go after a colon, not in a row: "pixels:.rr.|rrrr:r=red" (read as that).');
+  }
+  items = items.replace(/^\s*(colou?rs?|palette)\s*[=:]\s*(?=\S\s*=)/i, '');
+  return { grid, items, warnings };
+}
+
 function parsePixels(body: string): ParsedSprite {
   const errors: string[] = [], warnings: string[] = [];
-  const cut = body.indexOf(':');
-  const gridText = cut < 0 ? body : body.slice(0, cut);
-  const t = readItems(cut < 0 ? '' : body.slice(cut + 1), errors, true);
+  const split = splitPixels(body);
+  const gridText = split.grid;
+  warnings.push(...split.warnings);
+  const t = readItems(split.items, errors, true);
   const grid = parseGrid(gridText, t.palette);
   errors.push(...grid.errors);
+  warnings.push(...grid.warnings);
   const outline = outlineOf(t, errors);
   const spec: PixelsSpec = {
     kind: 'pixels', frames: grid.frames, w: grid.w, h: grid.h,

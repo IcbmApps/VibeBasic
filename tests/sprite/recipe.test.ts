@@ -81,14 +81,31 @@ test('a pixels look reads its rows, palette, built-in letters and tweaks', () =>
 });
 
 test('pixels errors name the row and the fix', () => {
-  expect(parseSprite('pixels:..rr..|.rrr.|..rr..').errors[0]).toMatch(/Row 2 of the pixels has 5 characters, the others 6.*use \. for an empty pixel/);
-  expect(parseSprite('pixels:rr|rr||rrr|rrr').errors[0]).toMatch(/Frame 2 of the pixels is 3 x 2, frame 1 is 2 x 2/);
   expect(parseSprite('pixels:rq|qr').errors[0]).toMatch(/"q" in row 1 of the pixels is not in the palette. Add it \(such as q=red\)/);
   expect(parseSprite('pixels:rr:r=redd').errors[0]).toMatch(/"redd" \(the palette letter "r"\) is not a colour. Did you mean "red"\?/);
   expect(parseSprite('pixels:rr:color=red').errors[0]).toMatch(/takes its colours from the palette/);
   expect(parseSprite('pixels:rr:seed=3').errors[0]).toMatch(/seed is for sprite presets/);
   expect(parseSprite('pixels:' + 'r'.repeat(65)).errors[0]).toMatch(/at most 64 x 64/);
   expect(parseSprite('pixels:').errors[0]).toMatch(/empty/);
+});
+
+test('rows and frames of different sizes are padded with empty pixels, with a warning (a small model cannot count)', () => {
+  const r = parseSprite('pixels:..rr..|.rrr.|..rr..');
+  expect(r.errors).toEqual([]);
+  expect(r.warnings).toEqual(['Row 2 of the pixels has 5 characters, the others 6: the shorter rows get empty pixels on the right. Give every row the same length.']);
+  expect(pixels('pixels:..rr..|.rrr.|..rr..').frames[0][1].map(c => !!c)).toEqual([false, true, true, true, false, false]);
+  const f = parseSprite('pixels:rr|rr||rrr|rrr');
+  expect(f.warnings).toEqual(['Frame 2 of the pixels is 3 x 2, frame 1 is 2 x 2: the smaller frames get empty pixels on the right and at the bottom.']);
+  const fs = f.spec as PixelsSpec;
+  expect([fs.w, fs.frames[0][0].length]).toEqual([3, 3]);
+  // the live qwen pig: one row a character long
+  expect(parseSprite('pixels:.p....p.|.pp..pp.|.pppppp.|pppppppp.|pkppppkp.:p=pink,k=black').spec).not.toBeNull();
+});
+
+test('colour words a model writes for pixel art', () => {
+  expect(parseColor('copper')).toEqual([0xb8, 0x73, 0x33]);
+  expect(parseColor('Bronze')).not.toBeNull();
+  expect(parseSprite('pixels:oo:o=copper').errors).toEqual([]);
 });
 
 test('spriteSpec throws a SpriteError with the first problem', () => {
@@ -114,4 +131,13 @@ test('writePreset writes only what differs from the preset, and reads back the s
 test('colorText: a CSS name when there is one, else #rrggbb', () => {
   expect(colorText([255, 0, 0])).toBe('red');
   expect(colorText([18, 171, 52])).toBe('#12ab34');
+});
+
+test('colours written as a last row are read as the colours (live qwen), with a warning', () => {
+  const r = parseSprite('pixels:..rr..|.rrrr.|..oo..|color=r=red,o=orange');
+  expect(r.errors).toEqual([]);
+  expect(r.warnings).toEqual(['The colours go after a colon, not in a row: "pixels:.rr.|rrrr:r=red" (read as that).']);
+  expect((r.spec as PixelsSpec).h).toBe(3);
+  expect(parseSprite('pixels:rr|qq:colors=q=gold').errors).toEqual([]);
+  expect(parseSprite('pixels:rr|qq|q=gold,size=4').spec).toMatchObject({ size: 4, h: 2 });
 });

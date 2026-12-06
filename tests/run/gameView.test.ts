@@ -80,7 +80,8 @@ describe('GameView looks', () => {
     expect(parseLook('pixels:.r.|rrr')).toMatchObject({ kind: KIND.image, recipe: 'pixels:.r.|rrr' });
     expect(lookProblem('sprite:alien:seed=3')).toBeNull();
     expect(lookProblem('sprite:allien')).toMatch(/Did you mean "alien"/);
-    expect(lookProblem('pixels:rr|r')).toMatch(/Row 2 of the pixels has 1 characters/);
+    expect(lookProblem('pixels:rr|r')).toBeNull();   // padded, with a warning
+    expect(lookProblem('pixels:rr:r=redd')).toMatch(/Did you mean "red"/);
     expect(lookProblem('triangle:20:red')).toMatch(/"sprite:alien" \(pixel art\)/);
   });
 

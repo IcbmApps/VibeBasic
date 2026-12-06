@@ -6,6 +6,7 @@
 import type { Backend } from '../backend/backend';
 import type { FileSystemApi } from '../lang/fileio/fsApi';
 import { loadAiSettings } from '../ai/settings';
+import { askSmall } from '../ai/smallRequest';
 import { buildSpriteRequest, parseSpriteReply, repairSpriteRequest, SPRITE_VARIANTS, type SpriteIdea } from '../ai/spritePrompt';
 import { parseColor, rgbHex } from '../sprite/colors';
 import { generateSprite, sheetRgba, type SpriteSheet } from '../sprite/generate';
@@ -397,15 +398,16 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     ask.textContent = 'Stop';
     aiStatus.textContent = `Asking ${settings.model}...`;
     ideas.replaceChildren();
-    const level = settings.thinking === 'server' ? undefined : 'low';   // a small task: little thinking, a small answer
-    const opts = { maxTokens: Math.min(settings.maxTokens ?? 65536, 8192), signal: asking.signal };
+    // a small task: little thinking, a small answer (askSmall asks again when the thinking used up the budget)
+    const signal = asking.signal;
+    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; };
     try {
       const first = buildSpriteRequest(text, SPRITE_VARIANTS);
-      let reply = await o.backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, first, level, opts);
+      let reply = await askSmall(o.backend, settings, first, signal, retry);
       let got = parseSpriteReply(reply);
       if (!got.sprites.length && got.problems.length) {
         aiStatus.textContent = 'Fixing the answer...';
-        reply = await o.backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, repairSpriteRequest(first, reply, got.problems), level, opts);
+        reply = await askSmall(o.backend, settings, repairSpriteRequest(first, reply, got.problems), signal, retry);
         got = parseSpriteReply(reply);
       }
       showIdeas(got.sprites);

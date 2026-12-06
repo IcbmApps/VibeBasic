@@ -31,6 +31,11 @@ test('wrong looks become problems for the repair round', () => {
   expect(repair[3].content).toContain('- "sprite:batt": Unknown sprite preset');
 });
 
+test('a pixels look with rows of different lengths comes back padded, so the code gets a clean look', () => {
+  const r = parseSpriteReply('[{"name":"pig","look":"pixels:.p..|pppp.|.pp.:p=pink"}]');
+  expect(r.sprites).toEqual([{ name: 'pig', look: 'pixels:.p...|pppp.|.pp..:p=pink', warnings: [] }]);
+});
+
 test('normalizeLook adds sprite: only before a preset', () => {
   expect(normalizeLook(' alien:color=red ')).toBe('sprite:alien:color=red');
   expect(normalizeLook('Pixels:rr')).toBe('Pixels:rr');

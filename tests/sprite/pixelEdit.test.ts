@@ -14,7 +14,9 @@ test('a pixels look reads into a model and writes back the same', () => {
   expect(readPixels('pixels:r:outline=true')!.outline).toBe('black');
   expect(writePixels(readPixels('pixels:rr|rr')!)).toBe('pixels:rr|rr');
   expect(readPixels('sprite:alien')).toBeNull();
-  expect(readPixels('pixels:rr|r')).toBeNull();
+  expect(readPixels('pixels:rr|r')!.frames).toEqual([['rr', 'r.']]);   // padded as drawn
+  expect(readPixels('pixels:rr|r||r')!.frames).toEqual([['rr', 'r.'], ['r.', '..']]);
+  expect(readPixels('pixels:rq')).toBeNull();
 });
 
 test('colorOf: the palette first, then the built-in letters', () => {
@@ -61,4 +63,10 @@ test('Convert to pixels: the grid draws the same pixels as the generated sprite'
     expect([again.w, again.h, again.frames, again.size]).toEqual([sheet.w, sheet.h, sheet.frames, sheet.size]);
     expect(again.rgba.every((v, i) => v === sheet.rgba[i]), look).toBe(true);
   }
+});
+
+test('a look with the colours in a row reads into a model, and writes back clean', () => {
+  const m = readPixels('pixels:.r|oo|color=r=red,o=orange')!;
+  expect(m.frames).toEqual([['.r', 'oo']]);
+  expect(writePixels(m)).toBe('pixels:.r|oo:r=red,o=orange');
 });

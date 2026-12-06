@@ -16,6 +16,13 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 - **Pixel-art sprites in the AI Wizard and Ask AI**: a Pixel-art sprites option in the wizard, ticked by itself for a game description like Sound effects, and "Pixel-art sprites (GameView)" in Ask AI. The GameView notes teach the AI the presets, settings and animations, and their example game now uses `sprite:` looks. Projects without a GameView get the same prompt as before. A wrong sprite look in the AI's answer goes back to it to fix.
 - **Plain words for sound presets**: the words a model writes without reading the list now work. `Play "gameover"` is lose, "score" and "points" are coin, "fire" is shoot, "explode" is explosion, "damage" is hurt, "levelup" is powerup, "warning" is alarm, 95 words in all. Case, spaces, _ and a plural s do not matter (`"Game Over"`, `"coins"`). A name in the SoundFX's Sounds always comes first. A misspelt word is matched against these words too, so "expode" suggests explosion.
 
+### Changed
+- **Forgiving AI recipes**, after a live test with a local qwen model. The AI's sprite and sound recipes are now read as meant, with a warning, where they were refused. Pixel rows of different lengths and smaller frames get empty pixels, so they are no longer an error. Asking a model again gives the same rows. Colours written as a row (`pixels:.rr.|rrrr|r=red`) or after `colors=` are read as the palette. `outline=true` is black. Colour words such as copper, bronze, skin, wood, fire, grass, water and stone work too. A sound written `powerdown,length=0.4` is read as `powerdown:length=0.4`.
+- Describe with AI in the sprite and sound designers asks again at the server's default thinking level when the AI thinks until its budget is used up without answering. A model at Thinking "Low" can do that on a short request.
+
+### Fixed
+- `Chr(n)` for a code above 255 now says to use `ChrW(n)`: models wrote `Chr(10084)` for a heart.
+
 ## [0.17.0] - 2026-12-05
 
 **GameView**, a 2D game control made for local AI models, VB6 right-click menus, and an AI that works harder when asked: Effort from Quick to Maximum, a Wizard that plans and tests its program, live numbers while you wait, and Wrap up. Plus a bug hunt with 34 fixes in the language, files, ADO, the IDE and the designer.

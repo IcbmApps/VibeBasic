@@ -41,7 +41,7 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
   { label: 'To-do list', text: 'A to-do list: type a task and add it, tick tasks off as done, remove the done ones, and keep the list in a file between runs.' },
   { label: 'Guess the number', text: 'Guess the number: the program picks a number from 1 to 100, the player guesses and gets "too high" or "too low", and it counts the guesses.' },
   { label: 'Address book', text: 'An address book: name, phone, e-mail and address, with buttons to add, change, delete and move between the people, kept in a SQLite database.' },
-  { label: 'Space shooter with sound', text: 'A space shooter in pixel art: the ship moves left and right with the arrow keys and shoots with Space, alien enemies of different colours come down from the top and speed up, a hit gives points and an explosion, three lives shown as hearts, and sound effects for shooting, hits, losing a life and game over.' },
+  { label: 'Space shooter with sound', text: 'A space shooter in pixel art: the ship moves left and right with the arrow keys and shoots with Space, alien enemies of different colours come down from the top and speed up, a hit gives points and an explosion, three lives shown as heart sprites, and sound effects for shooting, hits, losing a life and game over.' },
   { label: 'Unit converter', text: 'A unit converter for length, weight and temperature: pick the kind, the from and to units, type a value and see the result at once.' },
 ];
 

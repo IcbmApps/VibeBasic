@@ -41,13 +41,20 @@ function hexRgb(hex: string): Rgb {
 }
 
 /** A colour as a recipe may write it: a CSS name ("red", "Dark Red"), #rgb, #rrggbb, a VB colour number or &H...; null when it is none. */
+/** Colour words that are not CSS names but that a model writes for pixel art (live qwen: "copper" for a trophy). */
+const EXTRA_COLORS: ReadonlyMap<string, Rgb> = new Map(Object.entries({
+  copper: '#b87333', bronze: '#cd7f32', brass: '#b5a642', rust: '#b7410e', cream: '#fffdd0', skin: '#f1c27d', wood: '#a0522d',
+  mint: '#98ff98', sky: '#87ceeb', blood: '#8a0303', fire: '#ff4500', leaf: '#3a9d23', grass: '#5cb85c', water: '#1e90ff', stone: '#8a8f99',
+}).map(([k, v]) => [k, [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)) as Rgb]));
+
 export function parseColor(text: string): Rgb | null {
   const t = String(text ?? '').trim();
   if (/^#[0-9a-f]{6}$/i.test(t)) return hexRgb(t.slice(1));
   if (/^#[0-9a-f]{3}$/i.test(t)) return hexRgb(t.slice(1).replace(/./g, c => c + c));
   if (/^-?\d+$/.test(t)) return hexRgb(vbColorToCss(Number(t)).slice(1));
   if (/^&H[0-9a-f]+&?$/i.test(t)) return hexRgb(vbColorToCss(parseInt(t.replace(/^&H|&$/gi, ''), 16)).slice(1));
-  return CSS_COLORS.get(t.toLowerCase().replace(/[\s_-]+/g, '')) ?? null;
+  const key = t.toLowerCase().replace(/[\s_-]+/g, '');
+  return CSS_COLORS.get(key) ?? EXTRA_COLORS.get(key) ?? null;
 }
 
 /** `a` moved towards `b` by `t` (0: a, 1: b). */

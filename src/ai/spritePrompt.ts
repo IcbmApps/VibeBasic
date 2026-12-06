@@ -4,6 +4,7 @@
 import { KEYS, parseSprite } from '../sprite/recipe';
 import { PRESETS, presetOf } from '../sprite/presets';
 import { BUILTIN_LETTERS } from '../sprite/pixels';
+import { readPixels, writePixels } from '../sprite/pixelEdit';
 import { stripThinking } from './clean';
 import type { TextMessage } from './types';
 
@@ -67,9 +68,14 @@ export function parseSpriteReply(reply: string): SpriteReply {
     const o = (item && typeof item === 'object' ? item : { look: item }) as { name?: unknown; look?: unknown; recipe?: unknown };
     const raw = typeof o.look === 'string' ? o.look : typeof o.recipe === 'string' ? o.recipe : '';
     if (!raw.trim()) { problems.push(`Item ${i + 1} has no "look" string.`); return; }
-    const look = normalizeLook(raw);
-    const r = parseSprite(look);
+    let look = normalizeLook(raw);
+    let r = parseSprite(look);
     if (!r.spec) { problems.push(`"${raw.trim()}": ${r.errors[0]}`); return; }
+    // rows of different lengths are drawn padded: give the look with the padding, so it is clean when used
+    if (r.spec.kind === 'pixels' && r.warnings.length) {
+      const m = readPixels(look);
+      if (m) { look = writePixels(m); r = parseSprite(look); }
+    }
     let name = cleanName(o.name, i);
     for (let k = 2; used.has(name); k++) name = `${cleanName(o.name, i)}${k}`;
     used.add(name);

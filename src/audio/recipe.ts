@@ -232,9 +232,17 @@ export function parseRecipe(text: string): ParsedRecipe {
   const errors: string[] = [], warnings: string[] = [];
   const src = String(text ?? '').trim();
   if (!src) return { spec: null, errors: ['The sound recipe is empty. Start with a preset, such as "coin".'], warnings };
-  const colon = src.indexOf(':');
-  const presetWord = (colon < 0 ? src : src.slice(0, colon)).trim().toLowerCase();
-  const rest = colon < 0 ? '' : src.slice(colon + 1);
+  let colon = src.indexOf(':');
+  let presetWord = (colon < 0 ? src : src.slice(0, colon)).trim().toLowerCase();
+  let rest = colon < 0 ? '' : src.slice(colon + 1);
+  // "powerdown,length=0.4": a comma where the colon goes (live qwen); read as "powerdown:length=0.4", with a warning
+  const comma = colon < 0 ? /^([^,;=\s]+)\s*[,;]\s*(?=[a-z][\w\s-]*=)/i.exec(src) : null;
+  if (comma && PRESETS[presetOf(comma[1].toLowerCase())]) {
+    colon = comma[1].length;
+    presetWord = comma[1].toLowerCase();
+    rest = src.slice(comma[0].length);
+    warnings.push(`A colon goes after the preset: "${comma[1]}:${rest}" (read as that).`);
+  }
   const preset = PRESETS[presetOf(presetWord)];
   if (!preset) {
     const near = closestPreset(presetWord);
@@ -288,7 +296,7 @@ export function parseRecipe(text: string): ParsedRecipe {
     warnings.push(`The sound would be longer than ${MAX_TOTAL_SECONDS} seconds; repeat=${r} was used.`);
     spec.repeat = r;
   }
-  if (!seedSet) spec.seed = hashText(src.toLowerCase().replace(/\s/g, ''));
+  if (!seedSet) spec.seed = hashText((comma ? `${presetWord}:${rest}` : src).toLowerCase().replace(/\s/g, ''));
   return { spec, errors, warnings };
 }
 
