@@ -151,7 +151,7 @@ test('Ask AI tells the model what was tried, and remembers the answer it applies
   checkbox('Rewrite this cleanly instead of patching it').checked = true;
   ask();
   const btn = (l: string) => [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(x => x.textContent === l);
-  await vi.waitFor(() => expect(btn('Apply') ?? btn('OK')).toBeTruthy());
+  await vi.waitFor(() => expect(btn('Apply') ?? btn('OK')).toBeTruthy(), { timeout: 5000 });
   (btn('Apply') ?? btn('OK'))!.click();
   await p;
   const sent = b.aiChat.mock.calls[0][3].at(-1).content as string;

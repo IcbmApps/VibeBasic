@@ -232,6 +232,19 @@ The user should see why the AI did what it did, and be able to stop it guessing.
 
 **Done when:** after a Debug request the preview's Debug tab shows the hypothesis, the probes and the before/after runs.
 
+**Built (branch `ask-ai-debug-mode`):** the log is collected in `converse` and shown by `showDebugLog` in `previewDialogs.ts`.
+Differences from the above:
+- A **Debug log...** button in the preview (code and form mode) instead of a tab: the AI Suggestion dialog has no tabs, and
+  the button works like Code... does. It opens a Debug Log dialog with the text, **Copy** and **Close**; Close goes back to the
+  preview.
+- The log, in order: the request (with the steps to reproduce and the Watch list), the run before the request (run report or
+  game probe), each PROBE block and its report, VibeBasic's check-and-fix problems, each answer's cause, and each fix check
+  (the same as before, or what the change does now). After Change... the log goes on.
+- `AiNote.cause`: the applied answer's cause, in one line of at most 300 characters (code mode: the lines before the code
+  block; form mode: the JSON's explanation). The next request about the same thing lists it under the earlier attempt and is
+  told to start from it: is it the real cause, and did that fix really remove it. Saved in the project file.
+- Not in the AI log (`aiLog.ts`): the log of requests already has every message; the Debug log is the short story of them.
+
 ---
 
 ## Part 6: Debug from the run itself

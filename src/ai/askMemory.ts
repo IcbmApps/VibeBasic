@@ -8,14 +8,22 @@ import type { AiNote, Project } from '../model/types';
 export const MAX_AI_NOTES = 20;
 /** The earlier attempts a request is told about at most. */
 export const MAX_EARLIER = 3;
-/** A request is kept this long in a note. */
+/** A request is kept this long in a note, and a cause. */
 const MAX_REQUEST_CHARS = 300;
+const MAX_CAUSE_CHARS = 300;
 
-/** Remembers an applied answer to `request` about `itemId` that changed `changed` (procedure names). Not an undo step: it is history. */
-export function rememberAnswer(p: Project, itemId: string, request: string, changed: readonly string[], now = new Date()): void {
-  const text = request.trim().replace(/\s+/g, ' ');
+/** `text` in one line of at most `max` characters. */
+const oneLine = (text: string, max: number) => { const t = text.trim().replace(/\s+/g, ' '); return t.length > max ? `${t.slice(0, max - 3)}...` : t; };
+
+/**
+ * Remembers an applied answer to `request` about `itemId` that changed `changed` (procedure names), with the cause it gave in
+ * Debug mode. Not an undo step: it is history.
+ */
+export function rememberAnswer(p: Project, itemId: string, request: string, changed: readonly string[], now = new Date(), cause?: string): void {
+  const text = oneLine(request, MAX_REQUEST_CHARS);
   if (!text) return;
-  const note: AiNote = { time: now.toISOString(), itemId, request: text.length > MAX_REQUEST_CHARS ? `${text.slice(0, MAX_REQUEST_CHARS - 3)}...` : text, changed: [...new Set(changed)] };
+  const why = cause ? oneLine(cause, MAX_CAUSE_CHARS) : '';
+  const note: AiNote = { time: now.toISOString(), itemId, request: text, changed: [...new Set(changed)], ...(why ? { cause: why } : {}) };
   p.aiNotes = [...(p.aiNotes ?? []), note].slice(-MAX_AI_NOTES);
 }
 
@@ -78,12 +86,13 @@ export function earlierAttempts(p: Pick<Project, 'aiNotes'>, itemId: string, req
 /** What the request tells the model about `earlier` (empty: nothing). */
 export function earlierAttemptsText(earlier: readonly AiNote[]): string {
   if (!earlier.length) return '';
-  const lines = earlier.map((n, i) => `${i + 1}. ${JSON.stringify(n.request)}${n.changed.length ? ` (changed ${n.changed.join(', ')})` : ''}${n.stillSame ? '; run again afterwards, the game did exactly the same as before' : ''}`);
+  const lines = earlier.map((n, i) => `${i + 1}. ${JSON.stringify(n.request)}${n.changed.length ? ` (changed ${n.changed.join(', ')})` : ''}${n.stillSame ? '; run again afterwards, the game did exactly the same as before' : ''}${n.cause ? `\n   The cause that answer gave: ${n.cause}` : ''}`);
   return [
     `Earlier requests about this. Their answers were applied, and the user is asking again, so they did not fix the problem:`,
     ...lines,
     'Do not repeat those fixes. Find the assumption they were based on and check it against the code and the notes you are given;'
       + ' it is probably wrong. Remove or correct comments from those fixes that turn out to be wrong.',
+    ...(earlier.some(n => n.cause) ? ['Start from the cause given before: check whether it is the real cause, and whether that fix really removed it, before you look elsewhere.'] : []),
   ].join('\n');
 }
 
