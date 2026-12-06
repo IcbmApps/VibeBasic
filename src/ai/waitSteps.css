@@ -17,6 +17,6 @@
 .ai-step-label { flex: 0 0 auto; }
 .ai-step-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* the end of the work (the game run again did the same): the message above the steps */
-.ai-wait-end { gap: 10px; }
-.ai-wait-end .ai-steps { margin-top: 0; }
+/* the end of the work (the game run again did the same): the message in the label's place, below the steps */
+.ai-wait-message { margin: 4px 0 2px; }
+.ai-wait-message .dlg98-text { white-space: pre-wrap; overflow-wrap: anywhere; }

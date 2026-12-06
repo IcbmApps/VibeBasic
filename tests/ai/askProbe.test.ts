@@ -79,7 +79,7 @@ test('the request says what a click did; a fix that changes nothing is reported 
   expect(req).toContain('gMsg "" -> "No unit there."');
   btn('OK')!.click();
   await vi.waitFor(() => expect(text()).toContain('the mouse did the same as before'), wait);
-  expect(text()).toContain('gMsg "" -> "No unit there."');
+  await vi.waitFor(() => expect(text()).toContain('gMsg "" -> "No unit there."'));
   btn('OK')!.click();
   await p;
   expect(f.code).toContain("' select the unit under the mouse");
@@ -96,10 +96,13 @@ test('Ask AI Again on that message opens Ask AI with the same request, listing t
   await vi.waitFor(() => expect(btn('Ask AI Again')).toBeTruthy(), wait);
   // the check and its result are in the AI's window, after the steps of the answer
   expect(document.querySelectorAll('.dlg98').length).toBe(1);
+  expect(document.querySelector('.ai-wait .ai-wait-message')).toBeTruthy();
+  await vi.waitFor(() => expect(document.querySelector('.ai-wait .ai-stream')!.textContent).toContain('Running the game again did the same as before:'));
+  expect(btn('Cancel')!.hidden).toBe(true);
   const steps = [...document.querySelectorAll('.ai-wait .ai-step')].map(e => e.textContent);
   expect(steps.slice(0, 2)).toEqual(['✓Run the program first', '✓Write the answer']);
   expect(steps.at(-1)).toBe('✗Run the game again to check the fix – the mouse did the same as before');
-  expect(text()).toContain('the mouse did the same as before:');
+  expect(text()).toContain('the mouse did the same as before (in the box below)');
   btn('Ask AI Again')!.click();
   await vi.waitFor(() => expect(btn('Ask AI')).toBeTruthy(), wait);
   expect((document.querySelector('.ai-prompt') as HTMLTextAreaElement).value).toBe('clicking a unit does not select it');

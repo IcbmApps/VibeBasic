@@ -218,10 +218,25 @@ export class WaitWindow {
    * The end of the work, in the same place and with the same steps: `prompt` with an exclamation icon instead of the animation
    * and the numbers, and `buttons` instead of Wrap up and Cancel. Answers the button's value ('cancel' for Esc and the close box).
    */
-  async ask(prompt: string, buttons: DialogButton[]): Promise<string> {
-    if (this.ui) { const gone = this.ui.gone; this.close(); await gone; }
-    const content = h('div', { class: 'ai-wait ai-wait-end' }, messageContent(prompt, 'exclamation'), this.steps.el);
-    return showDialog98(this.doc, { title: TITLE, content, buttons, resizable: true, placeKey: 'ai-wait' });
+  async ask(prompt: string, buttons: DialogButton[], log = new StreamLog()): Promise<string> {
+    const ui = this.open(log, '');
+    // the work is over: the robot and the bar stop, the message takes the label's place, the buttons replace Wrap up and Cancel
+    clearInterval(ui.timer);
+    ui.anim.dispose();
+    ui.panel.update([['Now:', 'Done'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
+    ui.content.classList.add('ai-wait-end');
+    ui.labelEl.hidden = true;
+    ui.content.querySelector<HTMLElement>('.ai-progress')!.style.display = 'none';
+    ui.labelEl.before(h('div', { class: 'ai-wait-message' }, messageContent(prompt, 'exclamation')));
+    const row = ui.content.closest('.dlg98')?.querySelector('.dlg98-buttons');
+    let chosen: (value: string) => void = () => {};
+    const picked = new Promise<string>(r => { chosen = r; });
+    // not marked default: Enter on a focused one presses it (the dialog's own default is the old Cancel)
+    const els = buttons.map(b => h('button', { type: 'button', onclick: () => { chosen(b.value); this.close(); } }, b.label));
+    if (row) { for (const old of row.querySelectorAll<HTMLElement>('button')) old.hidden = true; row.append(...els); }
+    els[buttons.findIndex(b => b.default)]?.focus();
+    // Esc, Enter and the close box press the old Cancel: the dialog goes, which is the cancel button's answer
+    return Promise.race([picked, ui.gone.then(() => buttons.find(b => b.cancel)?.value ?? 'cancel')]);
   }
 
   /** Takes the dialog away (it opens again at the next `wait`). */
@@ -562,9 +577,10 @@ async function probeAgain(ide: IdeState, backend: Backend, win: WaitWindow, proj
   if (note) note.stillSame = true;
   win.steps.fail('recheck', 'the mouse did the same as before');
   const did = after.actions.map(a => `${a.what}: ${a.changed.length ? a.changed.join('; ') : 'no variable changed'}${a.error ? ` (${a.error})` : ''}`);
-  const text = `The change was applied, but when VibeBasic ran the game again the mouse did the same as before:\n\n${did.join('\n')}\n\n`
+  const text = 'The change was applied, but when VibeBasic ran the game again the mouse did the same as before (in the box below).\n\n'
     + 'The problem is probably still there. Ask AI Again opens Ask AI with the same request: the AI will be told what was tried.';
-  return await win.ask(text, [{ label: 'Ask AI Again', value: 'again', default: true }, { label: 'OK', value: 'ok', cancel: true }]) === 'again';
+  log.add('content', `Running the game again did the same as before:\n${did.join('\n')}`);
+  return await win.ask(text, [{ label: 'Ask AI Again', value: 'again', default: true }, { label: 'OK', value: 'ok', cancel: true }], log) === 'again';
 }
 
 /**
