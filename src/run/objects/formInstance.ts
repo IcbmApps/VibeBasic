@@ -18,6 +18,7 @@ import type { CommSession } from '../comm';
 import type { SystemApi } from '../../backend/backend';
 import type { DbSession } from '../data/dbSession';
 import type { FormSnapshot, FromWindow, OleMessage, ToWindow } from '../protocol';
+import type { InputRecorder } from '../inputRecorder';
 import { ControlArrayObject, ControlObject, type ElementFactory, type RunContext } from './controlObject';
 import { ObjectList } from './globalObjects';
 import { DataObject } from './dataObject';
@@ -41,6 +42,8 @@ export interface FormSession {
   readonly appPath: string;
   readonly assets: Record<string, string>;
   readonly ended: boolean;
+  /** The IDE's run: the user's input is recorded (inputRecorder.ts). */
+  readonly recorder?: InputRecorder;
   resolveAsset(ref: PictureRef): string | null;
   loadPicture(path: string): Promise<VBValue>;
   /** Runs `proc` of `moduleName` if it exists (then flushes and checks for the end of the program). */
@@ -541,6 +544,7 @@ export class FormInstance implements VBObject {
   private onMessage(m: FromWindow): void {
     const st = this.st;
     if (!st) return;
+    if ((m.t === 'event' || m.t === 'state') && this.s.recorder && !this.blocked) this.s.recorder.note(this.def, m.id === 'form' ? null : st.byId.get(m.id)?.def ?? null, m);
     switch (m.t) {
       case 'ready': this.s.queue.flush(); break;
       case 'focused': this.setActive(m.id); break;

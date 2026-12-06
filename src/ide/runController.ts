@@ -17,6 +17,8 @@ import { lineOperands } from '../ai/context';
 import { compositeCmd, setCodeCmd } from '../model/commands';
 import { moduleKind } from '../model/types';
 import { RunSession } from '../run/session';
+import { InputRecorder } from '../run/inputRecorder';
+import type { RunContext } from '../ai/askDialog';
 import type { FormHost } from '../run/formHost';
 import { compileErrorBox, messageBox98, restartDialog } from '../ui98/dialogs';
 import { breakpointsOf, getCodeWindow, setBreakLineSource, type CodeWindow } from './codeWindow';
@@ -44,6 +46,8 @@ export interface ErrorToFix {
 export type DebugGo = { step: 'into' | 'over' | 'out' } | { runTo: { moduleName: string; line: number } };
 
 const norm = (s: string) => s.replace(/\r\n?/g, '\n');
+/** The Debug.Print lines Ask AI About What Just Happened sends at most. */
+const MAX_PRINTED = 20;
 
 export class RunController {
   session: RunSession | null = null;
@@ -63,6 +67,10 @@ export class RunController {
   private applying = false;
   /** The previous run's host teardown: a new run waits for it (Shift+F5), so it cannot destroy the new run's windows. */
   private lastDispose: Promise<void> = Promise.resolve();
+  /** This run's input, and its last Debug.Print lines (Run > Ask AI About What Just Happened; in memory only). */
+  private recorder: InputRecorder | null = null;
+  private printed: string[] = [];
+  private printing = '';
 
   constructor(private ide: IdeState, private hostFactory: () => FormHost, private openCode: (itemId: string) => CodeWindow, private opts: RunOptions = {}) {
     ide.on('breakpoints', () => this.syncBreakpoints());   // F9 in run or break mode reaches the running program
@@ -140,6 +148,39 @@ export class RunController {
       if (tip) out.push(tip.length > 200 ? `${tip.slice(0, 197)}...` : tip);
     }
     return out;
+  }
+
+  /** Keeps the last MAX_PRINTED Debug.Print lines of the run. */
+  private notePrint(text: string, newline: boolean): void {
+    const parts = (this.printing + text).split(/\r\n|\n|\r/);
+    this.printing = newline ? '' : parts.pop() ?? '';
+    if (newline && parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
+    this.printed.push(...parts.map(l => (l.length > 200 ? `${l.slice(0, 197)}...` : l)));
+    if (this.printed.length > MAX_PRINTED) this.printed.splice(0, this.printed.length - MAX_PRINTED);
+  }
+
+  /**
+   * What Run > Ask AI About What Just Happened sends (break mode): the form the user's recent input was on (else where the program
+   * stopped, else the startup form), that input as steps, the module-level variables of that form and of the standard modules, the
+   * stopped procedure's variables, and the last Debug.Print lines. Null when the program is not paused.
+   */
+  runContext(): RunContext | null {
+    const s = this.session;
+    if (!s || this.ide.mode !== 'break') return null;
+    const p = this.ide.project;
+    const recent = this.recorder?.recent() ?? { steps: [], form: null };
+    const formName = recent.form ?? this.breakAt?.moduleName ?? p.startupForm;
+    const item = this.itemId(formName) ?? this.itemId(p.startupForm) ?? p.forms[0]?.id;
+    if (!item) return null;
+    const name = [...p.forms, ...p.modules].find(x => x.id === item)!.name;
+    const values: string[] = [];
+    const read = (module: string, max: number) => {
+      try { for (const v of s.moduleVariables(module, max)) values.push(`${module}.${v.name} = ${v.value.length > 200 ? `${v.value.slice(0, 197)}...` : v.value}`); } catch { /* not loaded */ }
+    };
+    read(name, 40);
+    for (const m of p.modules) if (moduleKind(m) === 'module') read(m.name, 20);
+    if (this.breakAt?.procName) for (const v of s.variables().slice(0, 20)) values.push(`${this.breakAt.procName}: ${v.name} = ${v.value}`);
+    return { itemId: item, steps: recent.steps, values: values.slice(0, 80), printed: this.printed.slice(-MAX_PRINTED) };
   }
 
   /** End, then wait until the program and its windows are gone (at most 3 s for the windows). */
@@ -258,8 +299,11 @@ export class RunController {
     const host = this.hostFactory();
     let session!: RunSession;
     try {
+      this.recorder = new InputRecorder();
+      this.printed = []; this.printing = '';
       session = new RunSession(p, host, {
-        debugPrint: (t, nl) => this.opts.immediate?.print(t, nl),
+        debugPrint: (t, nl) => { this.opts.immediate?.print(t, nl); this.notePrint(t, nl); },
+        recorder: this.recorder,
         onBreak: info => this.onBreak(info),
         onEnded: () => this.ended(session),
         onAskAiAfterEnd: (error, at) => {

@@ -237,22 +237,54 @@ export interface AskAiOptions { prompt?: () => Promise<string | null>;
 export function askAi(ide: IdeState, backend: Backend, ui: { codeWindowFor(itemId: string): CodeWindow | null }, doc: Document = document,
   o: AskAiOptions = {}): Promise<void> {
   if (ide.mode !== 'design') return Promise.resolve();
-  return exclusive(ide, () => askAiNow(ide, backend, ui, doc, o));
+  return exclusive(ide, async () => { await askAiNow(ide, backend, ui, doc, o); });
+}
+
+/** What the paused program showed (RunController.runContext): the form the user was on, its input, values and Debug.Print lines. */
+export interface RunContext { itemId: string; steps: string[]; values: string[]; printed: string[] }
+
+/** The text a request from the running program carries: the values when it was paused and its last Debug.Print lines. */
+export function runContextText(c: RunContext): string {
+  return [
+    'The user paused the running program to ask this, right after it happened.',
+    ...(c.values.length ? ['Values when it was paused (module-level variables):', ...c.values.map(v => `  ${v}`)] : []),
+    ...(c.printed.length ? ['Its last Debug.Print lines:', ...c.printed.map(v => `  ${v}`)] : []),
+    ...(c.steps.length ? ["The user's input in the last 30 seconds is in the steps to reproduce; VibeBasic plays them on a copy of the program."] : []),
+  ].join('\n');
+}
+
+/**
+ * Run > Ask AI About What Just Happened (break mode): Ask AI in Debug mode on the code of the form the user was using, with the
+ * recorded input as the steps to reproduce and the values and Debug.Print lines of the paused program. On OK the fix is applied
+ * and the program goes on (Edit and Continue), as Ask AI on an error does.
+ */
+export function askAiAboutRun(ide: IdeState, backend: Backend, run: RunContext,
+  ui: { openCode(itemId: string): CodeWindow; continueAfterFix?(): Promise<void> }, doc: Document = document): Promise<void> {
+  if (ide.mode !== 'break') return Promise.resolve();
+  return exclusive(ide, async () => {
+    await backend.focusMainWindow?.().catch(() => {});
+    const win = ui.openCode(run.itemId);
+    ide.setActiveView({ kind: 'code', itemId: run.itemId });
+    const applied = await askAiNow(ide, backend, { codeWindowFor: id => (id === run.itemId ? win : null) }, doc, {}, run);
+    if (applied && ide.mode === 'break') await ui.continueAfterFix?.();
+  });
 }
 
 async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(itemId: string): CodeWindow | null }, doc: Document,
-  o: AskAiOptions): Promise<void> {
+  o: AskAiOptions, run?: RunContext): Promise<boolean> {
+  /** The mode the IDE is in for this request: design, or break for a request from the running program. */
+  const mode = run ? 'break' : 'design';
   const view = ide.activeView;
   const itemId = view.kind === 'code' ? view.itemId : view.kind === 'designer' ? view.formId : null;
   const item = itemId ? ide.project.forms.find(f => f.id === itemId) ?? ide.project.modules.find(m => m.id === itemId) : undefined;
   const codeWin = view.kind === 'code' && itemId ? ui.codeWindowFor(itemId) : null;
-  if (!itemId || !item || (view.kind === 'code' && !codeWin)) { await warn(doc, 'Open a form or a code window first.'); return; }
+  if (!itemId || !item || (view.kind === 'code' && !codeWin)) { await warn(doc, 'Open a form or a code window first.'); return false; }
 
   // The wizard can be explored (or cancelled) before an AI server is configured.
   const customPrompt = o.prompt ? await o.prompt() : undefined;
-  if (customPrompt === null) return;
+  if (customPrompt === null) return false;
   const stored = await settingsOrSetup(ide, backend, doc);
-  if (!stored) return;
+  if (!stored) return false;
   // what the settings do not know yet (server kind, vision) is found while the user types
   const probe = new AbortController();   // stops the picture probe when the request dialog is cancelled
   // one GET /models for both: the detection and the model's limit as the server reports it now (it may have been restarted
@@ -272,15 +304,16 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     formPictureDefault: stored.formPicture !== 'off', backend,
     earlierFor: (text, debug) => earlierAttempts(project, itemId, text, proc?.name, debug),
     renderFormPicture: async () => { try { return form ? await formPictures.render(form) : null; } catch { return null; } },
+    ...(run ? { fromRun: { steps: run.steps.join('\n'), note: `The program is paused. The steps below are your input of the last 30 seconds; ${run.values.length ? `${run.values.length} values` : 'the values'} and ${run.printed.length} Debug.Print lines go along.` } } : {}),
   }) : undefined;
   const prompt = customPrompt ?? request?.prompt;
-  if (!prompt) { probe.abort(); return; }
+  if (!prompt) { probe.abort(); return false; }
   // a modal dialog from here on, until the conversation's own dialogs take over
   const hold = holdDialog(doc, `Connecting to ${stored.model}...`);
   try {
     let settings = await Promise.race([Promise.all([withDetected(stored, detecting), limit]).then(([s, n]) => (n ? { ...s, contextTokens: n } : s)), hold.result.then(() => null)]);
     // cancelled, or the IDE changed meanwhile (another project, the program started, the code window closed)
-    if (!settings || hold.cancelled() || ide.mode !== 'design' || ide.project !== project || (codeMode && ui.codeWindowFor(itemId) !== codeWin)) return;
+    if (!settings || hold.cancelled() || ide.mode !== mode || ide.project !== project || (codeMode && ui.codeWindowFor(itemId) !== codeWin)) return false;
     // the Effort sets the thinking level and the least output budget; what the dialog picked for this request wins
     settings = withEffort(settings, request ? request.effort : o.effort?.(), request?.thinking);
     if (request) settings = { ...settings, formPicture: request.formPicture || request.references.length ? undefined : 'off',
@@ -291,16 +324,19 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     let plan: WizardPlan | undefined;
     if (o.plan && !codeMode && effortProfile(settings.effort).plan) {
       const planned = await planProgram({ ide, backend, settings, doc, hold }, prompt);
-      if (planned === 'cancel' || ide.project !== project) return;
+      if (planned === 'cancel' || ide.project !== project) return false;
       plan = planned ?? undefined;
     }
-    const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined });
+    const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined,
+      ...(run ? { runText: runContextText(run) } : {}) });
     if (applied && !codeMode && o.afterApply && ide.project === project) await o.afterApply(itemId, settings, plan);
+    return applied;
   } finally { hold.close(); }
 }
 
 async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: { settings: AiSettings; hold: Hold; project: IdeState['project']; itemId: string;
-  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest }): Promise<boolean> {
+  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest;
+  /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string }): Promise<boolean> {
   const { settings, hold, project, itemId, codeMode, codeWin, prompt, request } = o;
 
   // Code mode with a selection: the request is about it, and a bare-body answer replaces exactly it.
@@ -339,6 +375,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const probe: ProbeOption | undefined = probeRounds ? { rounds: probeRounds,
     run: (pr, signal, onStep) => runProbe(project, backend, doc, pr, itemId, { signal, onStep }) } : undefined;
   if (debug) first[first.length - 1].content += `\n\n${debugText({ steps: debug.steps, report: probing || reporting, probes: probeRounds })}`;
+  if (o.runText) first[first.length - 1].content += `\n\n${o.runText}`;
   let before: ProbeResult | null = null;
   let beforeRun: RunReport | null = null;
   // it runs in the first waiting dialog: its label names each action, its text box shows the report

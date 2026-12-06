@@ -260,6 +260,22 @@ The bug is often seen while the program runs, not in the editor.
 
 **Done when:** pausing a running GameView game and asking "why did the unit stop?" sends the values and the replayable input.
 
+**Built (branch `ask-ai-debug-mode`):** `src/run/inputRecorder.ts`, `RunController.runContext`, `askAiAboutRun` in
+`askDialog.ts`, Run > **Ask AI About What Just Happened...**. Differences from the above:
+- The input is recorded where the form windows' messages reach the session (`FormInstance.onMessage`), as steps: a click,
+  double-click, typing (one `type` step a box, the text as it is now), a list pick and a check box (`set`), a menu item by its
+  captions, keys (`key Right x3` on a form, `hold Left 1.2s` in a GameView, which reports key up), GameView mouse clicks,
+  right clicks and drags, and a `wait` for each pause of more than a second (a hold's own time is not a pause). Only the
+  IDE's run records (the RunController hands the session a recorder; hidden try runs have none), at most 200 steps, in memory.
+- The menu item only, not the toolbar. It pauses the program (an idle program breaks at once; a busy one gets 2 s, else a
+  message), and opens the request dialog in Debug mode for this request only, on the code of the form most of the recent input
+  was on, with the steps filled in and a note of what goes along.
+- What goes along: the form's module-level variables (40), the standard modules' (20 each), the stopped procedure's variables
+  when it broke inside one, and the last 20 Debug.Print lines. The steps are played on a copy by the run report, and the probes.
+- OK applies the fix and the program goes on (Edit and Continue), as Ask AI on an error does.
+- Tested on a plain form end to end (two real clicks, pause, ask, fix, the program goes on with the fix); the GameView keys and
+  mouse are tested in the recorder only, not yet live in the app.
+
 ---
 
 ## Part 7: Live test and the eval
