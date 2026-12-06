@@ -1506,7 +1506,10 @@ const MAX_LAYOUT_PROBLEMS = 12;
 
 /** Form mode: `first` is the finished request; the proposal is applied to the form as one undo step on OK. */
 export async function runFormConversation(s: AiSession, o: { first: ChatMessage[]; itemId: string; verify?: Verify;
-  /** Told when an answer was applied, with the cause it gave in Debug mode. */ onApplied?: (cause?: string) => void }): Promise<boolean> {
+  /** Told when an answer was applied, with the cause it gave in Debug mode. */ onApplied?: (cause?: string) => void;
+  /** Applied without a preview (see ConverseOptions.auto): Tools > Improve with AI. */ auto?: ConverseOptions['auto'];
+  /** See ConverseOptions.waitLabel. */ waitLabel?: string;
+  /** Told what an applied answer did: its explanation, else its first changes (Improve with AI's log). */ explained?: (text: string) => void }): Promise<boolean> {
   const { ide, doc } = s;
   const project = ide.project;
   const form = project.forms.find(f => f.id === o.itemId);
@@ -1608,10 +1611,12 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
           ...(debugLog ? { debugLog: { text: debugLog, copy: (t: string) => s.backend.clipboardSetText(t) } } : {}) });
     },
     async a => {
-      try { ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes')); }
-      catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); }
+      try {
+        ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes'));
+        o.explained?.(a.parsed.explanation?.trim() || describeOps(a.parsed).slice(0, 3).join('; ') || 'changed the code');
+      } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); }
       o.onApplied?.(s.request?.debug ? a.parsed.explanation : undefined);
-    }, { mode: 'form', structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,
+    }, { mode: 'form', auto: o.auto, waitLabel: o.waitLabel, structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,
       complaintPicture: !s.request || s.request.formPicture ? a => (a.layout && a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,
       reviewPicture: !s.request || s.request.formPicture ? a => (a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,
       changesOnly: { ask: FORM_CHANGES_ONLY, analyse: analyseChanges, whole: a => formOpsText(a.parsed) }, layoutChecked: true,

@@ -11,6 +11,7 @@ import { buildMenus, type IdeActions } from './menus';
 import { askAi, askAiAboutError, askAiAboutRun } from '../ai/askDialog';
 import { sessionLog } from './sessionLog';
 import { runAndFixAndReport, runTestAndFix } from '../ai/runAndFix';
+import { improveWithAi } from '../ai/improve';
 import { wizardDialog } from '../ai/wizardDialog';
 import type { EffortLevel } from '../ai/effortLevels';
 import { showAiLog } from '../ai/aiLog';
@@ -109,6 +110,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     });
   };
   actions.runTestFix = () => { if (state.mode === 'design' && !state.busy) afterCommit(() => { if (!state.busy) void runTestAndFix(state, backend, doc); }); };
+  actions.improveAi = () => { if (state.mode === 'design' && !state.busy) afterCommit(() => { if (!state.busy) void improveWithAi(state, backend, doc); }); };
   actions.aiLog = () => { void showAiLog(doc, text => backend.clipboardSetText(text)); };
   const recent = new RecentProjects(backend);
   const fc = new FileController(state, backend, doc, recent);

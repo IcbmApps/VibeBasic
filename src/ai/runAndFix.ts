@@ -216,11 +216,11 @@ const errorAt = (t: Extract<Trial, { kind: 'error' }>, item: string) => {
   return `${e.compile ? 'Compile error' : `Run-time error ${e.number}`} (${e.description}) in ${item}${e.procName ? `.${e.procName}` : ''}, line ${e.line}`;
 };
 
-const clock = (ms: number) => { const sec = Math.floor(ms / 1000); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+export const clock = (ms: number) => { const sec = Math.floor(ms / 1000); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
 
 /** What the progress dialog shows: the AI and thinking level, what the try does now, a timed log and the time so far. */
-interface Progress extends Hold { step(text: string): void }
-function progressDialog(doc: Document, title: string, info: string, log: readonly string[], t0: number): Progress {
+export interface Progress extends Hold { step(text: string): void }
+export function progressDialog(doc: Document, title: string, info: string, log: readonly string[], t0: number): Progress {
   const now = h('div', { class: 'ai-try-now', style: 'margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' }, 'Now: getting ready');
   const box = h('div', {
     class: 'ai-try-log', 'aria-live': 'polite',

@@ -25,6 +25,8 @@ export class CommandStack {
   constructor(private getProject: () => Project, private onChange: () => void) {}
 
   get canUndo(): boolean { return this.done.length > 0; }
+  /** How many steps Undo can take back: an AI run notes it, and undoes back to it to drop what it did since. */
+  get depth(): number { return this.done.length; }
   get canRedo(): boolean { return this.undone.length > 0; }
   get undoLabel(): string | null { return this.done.at(-1)?.command.label ?? null; }
   private get currentState(): number { return this.done.at(-1)?.state ?? 0; }

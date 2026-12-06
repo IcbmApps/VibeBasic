@@ -38,6 +38,7 @@ Like the project? All support helps. Thank you in advance!
   - **AI Wizard** builds a whole program from your description.
   - **Ask AI** (Ctrl+I) writes code or lays out controls, and suggests a fix when the program stops on an error.
   - **Run, Test and Fix with AI** tries your program and fixes run-time errors.
+  - **Improve with AI** makes a run of small improvements toward a goal you give, one round at a time, and tries the program after each round.
   - **Sound effects:** tick it in the Wizard or Ask AI and the AI adds a SoundFX with sounds for your program. In the sound designer, **Describe with AI** turns "a heavy metal door slamming" into sounds to listen to.
   - **Pixel-art sprites:** tick it in the Wizard or Ask AI and the AI gives the player, the enemies and the items pixel-art looks. In the sprite designer, **Describe with AI** turns "a small purple bat with big eyes" into sprites to pick from.
   - **Effort** sets how hard the AI works: from Quick to Maximum, where it plans, tests and reviews its own answer.
