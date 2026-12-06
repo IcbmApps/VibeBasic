@@ -109,6 +109,28 @@ test('autoSteps clicks the controls the request names, else every button but Exi
   expect(autoSteps(f, 'it is broken').map(s => s.text)).toEqual(['click cmdAdd ("Add")', 'click cmdWarn ("Warn")']);
 });
 
+test('a list in the automatic actions has its items picked; an item past the end is reported, not run', async () => {
+  const p = form([
+    'Option Explicit',
+    'Private Sub Form_Load()',
+    '    lstNames.AddItem "Ann"',
+    '    lstNames.AddItem "Bo"',
+    'End Sub',
+    'Private Sub lstNames_Click()',
+    '    lblTotal.Caption = lstNames.Text',
+    'End Sub',
+  ].join('\n'));
+  const f = p.forms[0];
+  f.controls = f.controls.filter(c => c.type !== 'CommandButton');
+  const l = newControl(f, 'ListBox', { left: 120, top: 2400, width: 1500, height: 900 }, null); l.name = 'lstNames'; f.controls.push(l);
+  expect(autoSteps(f, 'the names are wrong').map(s => s.text)).toEqual(['pick item 0 in lstNames', 'pick item 1 in lstNames', 'pick item 2 in lstNames']);
+  const text = runReportText((await runReport(p, {} as Backend, document, { itemId: f.id, request: 'the names are wrong', ...fast }))!);
+  expect(text).toContain('Pick item 0 in lstNames:\n  Controls that changed: lblTotal.Caption 0 -> "Ann"');
+  expect(text).toContain('Pick item 1 in lstNames:\n  Controls that changed: lblTotal.Caption "Ann" -> "Bo"');
+  expect(text).toContain('Pick item 2 in lstNames:\n  (lstNames has 2 items, so there is no item 2)');
+  expect(text).not.toContain('run-time error');
+});
+
 test('runReport says what each action changed: variables, controls, MsgBox; the outcome compares runs', async () => {
   const p = form();
   const r = (await runReport(p, {} as Backend, document, { itemId: p.forms[0].id, request: 'the total is wrong', steps: steps('click Add x2\nclick Warn'), ...fast }))!;
@@ -189,6 +211,18 @@ test('when every repair round still does the same, the preview says so', async (
   expect(b.aiChat).toHaveBeenCalledTimes(2);   // Effort Normal: one repair round
   expect(last(b, 0)).toContain('used it the way a user would (Form1)');
   expect(document.body.textContent).toContain('the same input did the same as before: the problem is probably still there');
+  btn('Cancel')!.click();
+  await done;
+}, 30000);
+
+test('when the run before showed nothing happening, the same again is not sent back to the AI', async () => {
+  const p = form(CODE.replace('    lblTotal.Caption = CStr(gTotal)\n', '').replace('gTotal = gTotal + 2', 'Dim n As Long: n = 2').replace('MsgBox "Total is " & gTotal', 'gTotal = gTotal'));
+  const b = chat([NOFIX.replace('gTotal = gTotal + 2\n    lblTotal.Caption = CStr(gTotal)', 'Dim n As Long: n = 3')]);
+  const done = ask(p, b, 'the add button is broken');
+  await vi.waitFor(() => expect(document.body.textContent).toContain('AI Suggestion'), { timeout: 15000 });
+  expect(b.aiChat).toHaveBeenCalledTimes(1);
+  expect(last(b, 0)).toContain('Nothing changed');
+  expect(document.body.textContent).not.toContain('probably still there');
   btn('Cancel')!.click();
   await done;
 }, 30000);

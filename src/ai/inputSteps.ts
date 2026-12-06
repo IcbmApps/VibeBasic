@@ -142,6 +142,10 @@ export async function playStep(t: TryRun, form: FormDef, step: InputStep, log: s
       const c = control(step.control);
       if (!c) return missing(`there is no control ${step.control} on ${form.name}`);
       const v = step.value;
+      if (/^(ListBox|ComboBox|FileListBox|DirListBox)$/.test(c.type) && /^\d+$/.test(v)) {
+        const count = Number(await t.session.immediate(`? ${at(c)}.ListCount`).catch(() => '0'));
+        if (Number(v) >= count) return missing(`${ref(c)} has ${count === 1 ? '1 item' : `${count} items`}, so there is no item ${v}`);
+      }
       const statement = c.type === 'CheckBox' ? `${at(c)}.Value = ${/^(1|true|yes|on|checked)$/i.test(v) ? 1 : /^(2|grayed)$/i.test(v) ? 2 : 0}`
         : c.type === 'OptionButton' ? `${at(c)}.Value = True`
           : /^(ListBox|ComboBox|FileListBox|DirListBox)$/.test(c.type) && /^-?\d+$/.test(v) ? `${at(c)}.ListIndex = ${v}`

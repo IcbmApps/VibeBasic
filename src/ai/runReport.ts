@@ -37,6 +37,7 @@ function mainProp(c: ControlDef): string | null {
     default: return null;
   }
 }
+const LISTS = /^(?:ListBox|ComboBox|FileListBox|DirListBox)$/;
 const EXIT = /^(?:close|exit|quit|cancel|end|avslutt|lukk|slutt|avbryt)$/i;
 const captionOf = (c: ControlDef) => String(c.props.Caption ?? '').replace(/&(?!&)/g, '').trim();
 const label = (c: ControlDef) => `${ref(c)}${captionOf(c) && captionOf(c) !== c.name ? ` ("${captionOf(c)}")` : ''}`;
@@ -50,7 +51,10 @@ export function autoSteps(form: FormDef, request: string): InputStep[] {
   const named = clickable.filter(c => [c.name, captionOf(c)].some(n => n && words.has(n.toLowerCase())));
   const chosen = (named.length ? named : clickable.filter(c => !EXIT.test(c.name.replace(/^(cmd|btn|mnu)/i, '')) && !EXIT.test(captionOf(c))))
     .slice(0, MAX_AUTO);
-  return chosen.map(c => ({ kind: 'click', control: ref(c), times: 1, text: `click ${label(c)}` }));
+  // a click on a list selects nothing: its first items are picked instead, as a user picks them
+  return chosen.flatMap((c): InputStep[] => LISTS.test(c.type)
+    ? [0, 1, 2].map(i => ({ kind: 'set', control: ref(c), value: String(i), text: `pick item ${i} in ${ref(c)}` }))
+    : [{ kind: 'click', control: ref(c), times: 1, text: `click ${label(c)}` }]).slice(0, MAX_AUTO);
 }
 
 /** The form's variables that change by themselves (a timer, a tick counter): left out of what an action changed. */
@@ -141,6 +145,10 @@ export function runReportText(r: RunReport): string {
 /** What the actions did, to compare a run after a fix with the one before (the same: the fix changed nothing). */
 export const runOutcome = (r: RunReport): string =>
   [r.startError ?? '', ...r.actions.map(a => [a.what, a.changed.join(';'), a.controls.join(';'), a.messages.join(';'), a.error ?? ''].join('|'))].join('\n');
+
+/** Whether any action did something the report can see (a change, a MsgBox, a Debug.Print line, an error) or the program ended. */
+export const runShowsSomething = (r: RunReport): boolean =>
+  !!r.startError || !!r.ended || r.actions.some(a => a.changed.length || a.controls.length || a.messages.length || a.printed.length || a.error);
 
 /** The actions' results in short, for the preview note after a fix that changed what happens. */
 export const runSummary = (r: RunReport): string =>

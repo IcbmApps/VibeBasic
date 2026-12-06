@@ -49,7 +49,7 @@ function formWith(code: string, controls: { type: string; name: string; props?: 
 const CASES: Case[] = [
   {
     // the price is added twice: once in the helper and once by its caller
-    id: 'adder', cursorLine: 8,
+    id: 'adder', cursorLine: 8, steps: 'click Add',
     prompt: 'The total is wrong. After I click Add once it shows 20, but the price is 10.',
     project: () => formWith([
       'Option Explicit',
@@ -98,7 +98,7 @@ const CASES: Case[] = [
   },
   {
     // Celsius to Fahrenheit with integer division: 37 shows 98, but 5 \ 9 makes every result wrong for small inputs
-    id: 'convert', cursorLine: 4,
+    id: 'convert', cursorLine: 4, steps: 'type 100 in the box and press Convert',
     prompt: 'The converter gives wrong answers. 100 C should be 212 F but it shows 132.',
     project: () => formWith([
       'Option Explicit',
@@ -285,6 +285,9 @@ for (const c of CASES) {
     const record = {
       case: c.id, model: cfg.model, effort, probes: Number(probes), outcome, fixed, seconds: Math.round((Date.now() - t0) / 1000),
       requests: calls.length, probeRounds: probeCalls.length,
+      runReport: (calls[0]?.lastUser.match(/What happened when VibeBasic ran a copy[\s\S]*?use it to find the cause before you change anything\./) ?? [''])[0].slice(0, 2000),
+      verifyRounds: calls.filter(x => x.lastUser.includes('When VibeBasic ran the program with your change')).length,
+      previewNote: (/VibeBasic ran the program with this change:[^|]*|the problem is probably still there[^|]*/.exec(shown) ?? [''])[0].slice(0, 600),
       probeBlocks: calls.map(x => findProbe(x.reply)).filter(Boolean).map(pr => pr!.lines.map(l => l.text).concat(pr!.bad.map(b => `BAD ${b}`))),
       reports: probeCalls.map(x => x.lastUser.slice(0, 1500)),
       replies: calls.map(x => (x.error ? `ERROR ${x.error}` : x.reply.slice(0, 1200))),
@@ -292,7 +295,7 @@ for (const c of CASES) {
     };
     mkdirSync('tests-live/results', { recursive: true });
     appendFileSync(out, `${JSON.stringify(record)}\n`);
-    process.stderr.write(`\n[${c.id}] outcome=${outcome} fixed=${fixed} requests=${calls.length} probes=${probeCalls.length} ${record.seconds}s\n`);
+    process.stderr.write(`\n[${c.id}] outcome=${outcome} fixed=${fixed} requests=${calls.length} probes=${probeCalls.length} verify=${record.verifyRounds} report=${record.runReport ? 'yes' : 'no'} ${record.seconds}s\n`);
     expect(outcome).not.toBe('timeout');
   });
 }

@@ -288,3 +288,26 @@ What it showed:
   DeltaTime parameter) gave an empty report. The report now says "The program ended by itself after ...". VibeBasic itself
   ends such a program silently in the hidden run; a wrong event signature is a compile error in VB6, worth a check of its own.
 - These cases are small; a test where guessing goes wrong (and harder models or Effort levels) is still to do.
+
+## Live test, 2026-12-06 (part 3, deepseek-flash, Effort Normal, probes 2)
+
+The same harness after part 3: each request now goes out with the run report, and each answer is run before the preview.
+`adder` has playable steps (`click Add`), `convert` has steps in plain words (sent as text, the automatic actions ran).
+Results in `tests-live/results/debug-mode-part3.jsonl` (first run) and `debug-mode-part3b.jsonl` (after the fixes below).
+
+| Case | First run | After the fixes |
+|---|---|---|
+| adder | fixed, 1 request; report `gTotal 0 -> 20`, preview `lblTotal.Caption 0 -> 10` | fixed, 1 request, 6 s |
+| sorted | fixed, but **a false "the same as before"**: the automatic click on the list picked nothing, so both runs showed nothing; the AI was asked again for a correct fix, answered with a PROBE (not run in that round), and the preview said the problem was probably still there | fixed, 1 request, 13 s; report `"Alice is 41"`, `"Bob is 29"`, `"Charlie is 35"`, preview with the right ages |
+| convert | fixed, 1 request; report `132.0`, preview `212.0` | fixed, 1 request, 8 s |
+| camera | fixed, 1 request (game probe) | fixed, 1 request, 11 s |
+| discount | fixed, 1 request; report `199.80`, preview `180.00` | fixed after one PROBE, 11 s |
+
+Fixed after the first run:
+- A list in the automatic actions has items 0, 1 and 2 picked (ListIndex, which runs Click) instead of a click that selects
+  nothing; an item past the end is a line in the report, not a run-time error.
+- A run where nothing happened (no change, MsgBox, Debug.Print, error or end) cannot show the bug, so the same outcome after a
+  fix is no longer sent back to the AI.
+
+Still open: a PROBE answered to a "the same as before" round is not run (the verify round expects code); the reports of the
+camera case come from the game probe, which gives no preview note when the outcome changes.

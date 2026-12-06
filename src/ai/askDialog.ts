@@ -20,7 +20,7 @@ import { earlierAttempts, earlierAttemptsText, rememberAnswer, rewriteText } fro
 import { debugText } from './debugMode';
 import { findProbe, probeFollowUp, runProbe, type Probe } from './debugProbe';
 import { parseSteps } from './inputSteps';
-import { runOutcome, runReport, runReportText, runSummary, type RunReport } from './runReport';
+import { runOutcome, runReport, runReportText, runShowsSomething, runSummary, type RunReport } from './runReport';
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
@@ -363,8 +363,9 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     if (was?.actions.length) {
       const after = await runReport(proposed, backend, doc, { itemId, request: prompt, steps: was.steps, signal });
       if (!after || signal.aborted) return null;
-      return runOutcome(after) === runOutcome(was) ? { complaint: stillSameText(runReportText(after)) }
-        : { note: `VibeBasic ran the program with this change:\n${runSummary(after)}` };
+      // a run where nothing happened cannot show the bug (the input missed it): the same again is no sign the fix is wrong
+      if (runOutcome(after) === runOutcome(was)) return runShowsSomething(was) ? { complaint: stillSameText(runReportText(after)) } : null;
+      return { note: `VibeBasic ran the program with this change:\n${runSummary(after)}` };
     }
     if (game?.actions.length && gameForm) {
       const after = await probeGame(proposed, backend, doc, prompt, { formName: gameForm.name, signal });
