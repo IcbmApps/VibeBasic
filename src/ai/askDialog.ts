@@ -8,7 +8,7 @@ import type { Backend } from '../backend/backend';
 import { showOptions } from '../ide/optionsDialog';
 import type { CodeWindow } from '../ide/codeWindow';
 import type { IdeState } from '../ide/ideState';
-import type { FormDef } from '../model/types';
+import type { FormDef, Project } from '../model/types';
 import { listProcedures } from '../model/procedures';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
@@ -17,6 +17,10 @@ import { thinkingOnly } from './clean';
 import { type CodeSelection, applyCodeProposal, extractCode, skippedProblem } from './codeMode';
 import { buildCodeRequest, buildFixRequest, buildFormRequest, type FixError } from './context';
 import { earlierAttempts, earlierAttemptsText, rememberAnswer, rewriteText } from './askMemory';
+import { debugText } from './debugMode';
+import { findProbe, probeFollowUp, runProbe, splitExprs, type Probe } from './debugProbe';
+import { parseSteps } from './inputSteps';
+import { runOutcome, runReport, runReportText, runShowsSomething, runSummary, type RunReport } from './runReport';
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
@@ -266,7 +270,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     itemName: item.name, model: stored.model, hardModel: stored.hardModel, thinking: stored.thinking, maxTokens: stored.maxTokens, contextTokens: limit, form, codeMode, selection: codeWin?.getSelection?.()?.text, procName: proc?.name,
     vision: imagesAvailable(stored) ? stored.vision : false, detected: detecting.done,
     formPictureDefault: stored.formPicture !== 'off', backend,
-    earlierFor: text => earlierAttempts(project, itemId, text, proc?.name),
+    earlierFor: (text, debug) => earlierAttempts(project, itemId, text, proc?.name, debug),
     renderFormPicture: async () => { try { return form ? await formPictures.render(form) : null; } catch { return null; } },
   }) : undefined;
   const prompt = customPrompt ?? request?.prompt;
@@ -318,11 +322,27 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     if (earlier.length) first[first.length - 1].content += `\n\n${earlierAttemptsText(earlier)}`;
     if (request.rewrite) first[first.length - 1].content += `\n\n${rewriteText(earlier)}`;
   }
-  // a GameView game and a request about the mouse (or asked before): run a copy and play the mouse, so the model sees what happens
-  const gameForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
+  // a GameView game and a request about the mouse (or asked before): run a copy and play the mouse, so the model sees what happens.
+  // Debug mode runs it whatever the request says and at any Effort, unless the user turned it off.
+  const debug = request?.debug;
+  // the user's steps to reproduce, when VibeBasic can play every one of them (else they only go to the AI as text)
+  const userSteps = debug?.steps ? parseSteps(debug.steps).steps : null;
+  // the Watch box: expressions read every 0.1 s while the copy runs (watch.ts); none: the run report watches the variables the request names
+  const watch = debug?.watch ? debug.watch.split(/\r\n|\n|\r/).flatMap(splitExprs) : undefined;
+  const gameForm = request && (debug ? debug.run : settings.effort !== 'quick') ? gameFormOf(project, itemId) : null;
+  // the game probe (camera, sprites, the mouse) for a GameView form without steps; else, in Debug mode, the run report for any form
+  const probing = !!gameForm && !userSteps && !watch?.length && (!!debug || wantsProbe(gameForm, prompt, !!request?.earlier?.length));
+  const reporting = !!debug?.run && !probing;
+  // a bug report: find and check the cause before changing code (after the earlier attempts, before the run report)
+  // code mode: the model may ask to see the program run first (PROBE rounds, run on the project as it is now)
+  const probeRounds = codeMode ? debug?.probeRounds ?? 0 : 0;
+  const probe: ProbeOption | undefined = probeRounds ? { rounds: probeRounds,
+    run: (pr, signal, onStep) => runProbe(project, backend, doc, pr, itemId, { signal, onStep }) } : undefined;
+  if (debug) first[first.length - 1].content += `\n\n${debugText({ steps: debug.steps, report: probing || reporting, probes: probeRounds })}`;
   let before: ProbeResult | null = null;
-  // it runs in the first waiting dialog: its label names each mouse action, its text box shows the report
-  const prepare = gameForm && wantsProbe(gameForm, prompt, !!request?.earlier?.length) ? async (ui: PrepareUi) => {
+  let beforeRun: RunReport | null = null;
+  // it runs in the first waiting dialog: its label names each action, its text box shows the report
+  const prepare = probing && gameForm ? async (ui: PrepareUi) => {
     ui.setLabel('Running the game to see what the mouse does...');
     before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: ui.signal,
       onStep: what => ui.setLabel(`Running the game: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
@@ -330,15 +350,42 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     const report = probeText(before);
     ui.note(report);
     return report;
+  } : reporting ? async (ui: PrepareUi) => {
+    ui.setLabel('Running the program to see what happens...');
+    beforeRun = await runReport(project, backend, doc, { itemId, request: prompt, steps: userSteps, watch, signal: ui.signal,
+      onStep: what => ui.setLabel(`Running the program: ${what}...`) }).catch(() => null);
+    if (!beforeRun) return null;
+    const report = runReportText(beforeRun);
+    ui.note(report);
+    return report;
+  } : undefined;
+  // Debug mode: an answer is run with the same input before it is shown; doing exactly the same as before goes back to the AI
+  const verify: Verify | undefined = debug ? async (proposed, signal) => {
+    const was = beforeRun as RunReport | null, game = before as ProbeResult | null;
+    if (was?.actions.length) {
+      const after = await runReport(proposed, backend, doc, { itemId, request: prompt, steps: was.steps, watch, signal });
+      if (!after || signal.aborted) return null;
+      // a run where nothing happened cannot show the bug (the input missed it): the same again is no sign the fix is wrong
+      if (runOutcome(after) === runOutcome(was)) return runShowsSomething(was) ? { complaint: stillSameText(runReportText(after)) } : null;
+      return { note: `VibeBasic ran the program with this change:\n${runSummary(after)}` };
+    }
+    if (game?.actions.length && gameForm) {
+      const after = await probeGame(proposed, backend, doc, prompt, { formName: gameForm.name, signal });
+      if (!after || signal.aborted) return null;
+      return probeOutcome(after) === probeOutcome(game) ? { complaint: stillSameText(probeText(after)) }
+        : { note: 'VibeBasic ran the game with this change: the mouse now does something else than before.' };
+    }
+    return null;
   } : undefined;
   const session: AiSession = { ide, backend, settings, doc, hold, request, prepare };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
   const remember = (changed: string[]) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed); };
   const applied = codeMode
-    ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: questionMode(prompt), onApplied: remember })
-    : await runFormConversation(session, { first, itemId });
+    ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: request?.debug && questionMode(prompt) === true ? 'unless-code' : questionMode(prompt), onApplied: remember, probe, verify })
+    : await runFormConversation(session, { first, itemId, verify });
   if (applied && !codeMode) remember([]);
-  if (applied && before && ide.project === project) await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before);
+  // outside Debug mode the game is run again after the fix (Debug mode ran the answer before it was shown)
+  if (applied && before && !debug && ide.project === project) await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before);
   return applied;
 }
 
@@ -663,8 +710,26 @@ function codeExplanation(reply: string): string | undefined {
   return /^\s*```[^\n]*\n/m.test(text) ? text.replace(/```[^\n]*\n[\s\S]*?(?:```|$)/g, '').trim().slice(0, 2000) || undefined : undefined;
 }
 
+/** What running the program with an answer showed (Debug mode): `complaint` when it did the same as before, else `note`. */
+export interface VerifyResult { complaint?: string; note?: string }
+/** Runs a project with an answer in it (Debug mode); the conversation builds the project from its answer. */
+export type Verify = (proposed: Project, signal: AbortSignal) => Promise<VerifyResult | null>;
+/** What the model hears when its answer, run with the same input, did exactly the same as before. */
+const stillSameText = (report: string): string => `When VibeBasic ran the program with your change, the same input did exactly the same as before:\n${report}\n`
+  + 'So your change does not fix it. Find the real cause first: check the assumption your change was based on against this report.';
+/** Told to the preview when the last repair round still did the same as before. */
+const STILL_SAME_NOTE = 'When VibeBasic ran the program with this change, the same input did the same as before: the problem is probably still there.';
+
+export interface ProbeOption { rounds: number; run: (probe: Probe, signal: AbortSignal | undefined, onStep: (what: string) => void) => Promise<string> }
+
 /** How a conversation runs: its log mode, its structured output (form mode), whether answers in prose are shown (code mode). */
 interface ConverseOptions<A = unknown> { mode: AiLogMode; structured?: StructuredOutput; answers?: boolean; question?: Question;
+  /** Debug mode, code mode: the model may answer with a PROBE block up to `rounds` times in the conversation; `run` runs one and
+   *  gives its report (debugProbe.ts). `onStep` names each input it plays. */
+  probe?: ProbeOption;
+  /** Debug mode: runs the program with the answer in it; a complaint goes back to the model (within the Effort's repair rounds),
+   *  a note goes into the preview. */
+  verify?: (a: A, signal: AbortSignal) => Promise<VerifyResult | null>;
   /** A picture for the check-and-fix round (form mode: the proposed form when the layout check found problems), or null. */
   complaintPicture?: (a: A) => Promise<string | null>;
   /** No preview and no dialogs of its own: a usable proposal is applied at once, anything else ends the conversation.
@@ -716,6 +781,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   const imageWarnings = new Set<string>();
   /** Run before the first request only (AiSession.prepare). */
   let prepare = s.prepare;
+  /** The PROBE rounds still allowed in this conversation (Debug mode). */
+  let probesLeft = co.probe?.rounds ?? 0;
 
   /** One request to the server, logged. `partial` gets the answer text that streamed in, also when the request fails. */
   const attempt = async (messages: ChatMessage[], level: string | undefined, x: AiChatOptions, mode: AiLogMode, partial: { content: string; reasoning?: string }): Promise<string> => {
@@ -980,6 +1047,30 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     if (res.kind !== 'reply') return res;
     if (ide.project !== project) return { kind: 'cancel' };   // a different project was opened meanwhile
     let reply = res.text, metrics = res.metrics;
+    // PROBE rounds (Debug mode): the model asked to see the program run before it fixes. The probe runs in the next waiting
+    // dialog, and its report goes back as the next request.
+    for (let probe = co.probe ? findProbe(stripThinking(reply)) : null; probe && co.probe && probesLeft > 0; probe = findProbe(stripThinking(reply))) {
+      const { rounds, run } = co.probe;
+      const n = rounds - --probesLeft;
+      const asked: ChatMessage[] = [...messages, { role: 'assistant', content: reply }, { role: 'user', content: '' }];
+      const ask = asked[asked.length - 1];
+      const go = send(asked, true, 'probe');
+      const found = probe;
+      const label = `Running the AI's probe (${n} of ${rounds})...`;
+      const start: Start = async (o, ui) => {
+        const report = await run(found, o.signal, what => ui.setLabel(`Running the AI's probe: ${what}...`));
+        if (o.signal?.aborted) throw new Error('cancelled');
+        log.note(report);
+        ask.content = probeFollowUp(report, probesLeft);
+        ui.setLabel(`Waiting for ${settings.model}...`);
+        return go(o, ui);
+      };
+      log.separator();
+      const again = await waitForReply(doc, settings.model, start, log, label, null, waitInfo);
+      if (again.kind !== 'reply') return again;
+      if (ide.project !== project) return { kind: 'cancel' };
+      messages = asked; reply = again.text; metrics = again.metrics;
+    }
     // A question is answered in words: no checks, no retry. A reply that is only thinking (no answer text) is shown as the
     // answer here, and only here: code mode never takes code from the thinking.
     if (co.answers && question && (question !== 'unless-code' || !analyse(reply).result)) {
@@ -1021,6 +1112,33 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       // neither was understood: Details shows the latest, and the next round answers it
       else if (!got.result) { reply = again.text; got = second; convo = answered; }
       else break;   // no better than the best so far: more rounds would not help
+    }
+    // Debug mode: the answer is run (in a copy) with the same input as the run before it; when it does exactly the same as before,
+    // the model hears it at once, within the Effort's repair rounds. An answer that comes back with problems is not taken.
+    if (co.verify && got.result && !got.result.problems.length && !co.auto) {
+      const rounds = Math.max(1, profile.repairRounds);
+      let cur: A = got.result;
+      for (let r = 0; r <= rounds; r++) {
+        const hold = holdDialog(doc, "Running the program with the AI's change...");
+        const stop = new AbortController();
+        void hold.result.then(x => { if (x === 'cancel') stop.abort(); });
+        const v = await co.verify(cur, stop.signal).catch(() => null);
+        hold.close();
+        if (ide.project !== project) return { kind: 'cancel' };
+        if (!v || stop.signal.aborted) break;
+        if (!v.complaint) { if (v.note) cur.notes.push(v.note); break; }
+        if (r === rounds) { cur.notes.push(STILL_SAME_NOTE); break; }
+        const complaint = `${v.complaint}\n${co.changesOnly ? co.changesOnly.ask : 'Answer again in exactly the same format.'}`;
+        const asked = compactRounds(convo, { role: 'user', content: complaint }, wholeOf(cur, convo), budget);
+        log.separator();
+        const label = `The change did not change what happens: asking the AI again (round ${r + 1} of ${rounds})...`;
+        const again = await waitForReply(doc, settings.model, send(asked, true, 'retry'), log, label, null, waitInfo);
+        if (ide.project !== project) return { kind: 'cancel' };
+        if (again.kind !== 'reply') { cur.notes.push(STILL_SAME_NOTE); break; }
+        const second = co.changesOnly ? co.changesOnly.analyse(again.text, cur) : analyse(again.text);
+        if (!second.result || second.result.problems.length) { cur.notes.push(STILL_SAME_NOTE); break; }
+        got = second; cur = second.result; reply = again.text; metrics = again.metrics; convo = [...asked, { role: 'assistant', content: again.text }];
+      }
     }
     // Review rounds (Effort Thorough and Maximum): an answer without problems is checked by the model against the request.
     // "OK" ends them; a corrected answer is taken when the checks find no more problems in it than in the one it replaces.
@@ -1100,7 +1218,9 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
   /** The request asks about the code (the answer is shown as text; see questionMode). */ question?: Question; mode?: AiLogMode;
   /** Applied without a preview (see ConverseOptions.auto). */ auto?: ConverseOptions['auto'];
   /** See ConverseOptions.waitLabel. */ waitLabel?: string;
-  /** Told the procedures an applied answer changed (Ask AI remembers them: askMemory.ts). */ onApplied?: (changed: string[]) => void }): Promise<boolean> {
+  /** Told the procedures an applied answer changed (Ask AI remembers them: askMemory.ts). */ onApplied?: (changed: string[]) => void;
+  /** Debug mode: PROBE rounds (see ConverseOptions.probe). */ probe?: ProbeOption;
+  /** Debug mode: the program run with the answer in it (see ConverseOptions.verify). */ verify?: Verify }): Promise<boolean> {
   const { ide, doc } = s;
   const project = ide.project;
   const win = o.codeWin;
@@ -1137,16 +1257,17 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
   return converse<A>(s, o.first, analyse,
     (a, reply, metrics, imageWarnings) => showCodePreview(doc, win.getSource().replace(/\r\n?/g, '\n'), a.applied.source, a.applied.changes,
       [...a.notes, ...a.problems.filter(p => !isSyntaxProblem(p))], metrics, true, a.problems.filter(isSyntaxProblem),
-      { explanation: s.request?.explain ? codeExplanation(reply) : undefined, imageWarnings }),
+      { explanation: s.request?.explain || s.request?.debug ? codeExplanation(reply) : undefined, imageWarnings }),
     async a => { await o.beforeApply?.(); win.applyChange(0, win.getSource().length, a.applied.source); o.onApplied?.(a.applied.changes.map(c => c.name)); },
-    { mode: o.mode ?? 'code', answers: true, question: o.question, auto: o.auto, waitLabel: o.waitLabel });
+    { mode: o.mode ?? 'code', answers: true, question: o.question, auto: o.auto, waitLabel: o.waitLabel, probe: o.probe,
+      ...(o.verify ? { verify: (a: A, signal: AbortSignal) => o.verify!(withCode(project, o.itemId, a.applied.source), signal) } : {}) });
 }
 
 /** The most new layout problems one answer is told about. */
 const MAX_LAYOUT_PROBLEMS = 12;
 
 /** Form mode: `first` is the finished request; the proposal is applied to the form as one undo step on OK. */
-export async function runFormConversation(s: AiSession, o: { first: ChatMessage[]; itemId: string }): Promise<boolean> {
+export async function runFormConversation(s: AiSession, o: { first: ChatMessage[]; itemId: string; verify?: Verify }): Promise<boolean> {
   const { ide, doc } = s;
   const project = ide.project;
   const form = project.forms.find(f => f.id === o.itemId);
@@ -1244,7 +1365,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
         : { before: form.code.replace(/\r\n?/g, '\n'), after: parsed.code, changes: parsed.codeChanges ?? [] };
       const shown = [...parsed.warnings, ...a.notes];
       return showFormPreview(doc, applyFormOpsToClone(form, parsed), describeOps(parsed), [...shown, ...a.problems.filter(p => !shown.includes(p) && !isSyntaxProblem(p))], project.assets, code, metrics,
-        a.problems.filter(isSyntaxProblem), { explanation: s.request?.explain ? parsed.explanation : undefined, imageWarnings });
+        a.problems.filter(isSyntaxProblem), { explanation: s.request?.explain || s.request?.debug ? parsed.explanation : undefined, imageWarnings });
     },
     async a => {
       try { ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes')); }
@@ -1252,7 +1373,21 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
     }, { mode: 'form', structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS },
       complaintPicture: !s.request || s.request.formPicture ? a => (a.layout && a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,
       reviewPicture: !s.request || s.request.formPicture ? a => (a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,
-      changesOnly: { ask: FORM_CHANGES_ONLY, analyse: analyseChanges, whole: a => formOpsText(a.parsed) }, layoutChecked: true });
+      changesOnly: { ask: FORM_CHANGES_ONLY, analyse: analyseChanges, whole: a => formOpsText(a.parsed) }, layoutChecked: true,
+      ...(o.verify ? { verify: (a: A, signal: AbortSignal) => {
+        const q = structuredClone(project);
+        const i = q.forms.findIndex(f => f.id === o.itemId);
+        if (a.proposed && i >= 0) q.forms[i] = { ...structuredClone(a.proposed), code: a.parsed.code ?? form.code };
+        return o.verify!(q, signal);
+      } } : {}) });
+}
+
+/** A copy of `p` with the code of item `itemId` replaced by `code`. */
+function withCode(p: Project, itemId: string, code: string): Project {
+  const q = structuredClone(p);
+  const item = q.forms.find(f => f.id === itemId) ?? q.modules.find(m => m.id === itemId);
+  if (item) item.code = code;
+  return q;
 }
 
 /** CommandButtons the ops add whose Click procedure is missing, and buttons and menu items whose Click procedure has no

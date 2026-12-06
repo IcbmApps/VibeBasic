@@ -9,6 +9,7 @@ import { isMac } from '../platform';
 import { loadReferenceImage, MAX_REFERENCES, type ReferenceImage } from './referenceImages';
 import { OUTPUT_BUDGETS, THINKING_LABELS, THINKING_LEVELS } from './settings';
 import type { Thinking } from './types';
+import { isBugReport } from './debugMode';
 import { EFFORT_HINTS, EFFORT_LABELS, EFFORT_LEVELS, effortProfile, type EffortLevel } from './effortLevels';
 import './requestDialog.css';
 
@@ -30,7 +31,18 @@ export interface AskRequest {
   rewrite?: boolean;
   /** Another model for this request (Options' "Model for hard problems"); undefined: the one in Options. */
   model?: string;
+  /** Debug mode ("Find and fix a bug", debugMode.ts): `run` runs the program first (the game probe), `steps` the user's steps to reproduce. */
+  debug?: { run: boolean; steps?: string;
+    /** Expressions to watch over time while the program runs, one a line (watch.ts). */ watch?: string;
+    /** How many times the AI may ask VibeBasic to run a probe before it fixes (code mode; debugProbe.ts). */ probeRounds?: number };
 }
+
+/** What the request dialog is for: a change, or finding and fixing a bug (Debug mode). */
+export type RequestMode = 'change' | 'debug';
+
+/** The probe rounds the Debug fieldset offers, and the one each Effort starts from. */
+export const PROBE_ROUNDS = [0, 1, 2, 4, 6];
+export const PROBES_BY_EFFORT: Record<EffortLevel, number> = { quick: 1, normal: 2, thorough: 4, max: 6 };
 
 /** A request asked about this many times before goes out at Effort Thorough and, if there is one, with the model for hard problems. */
 export const ESCALATE_AFTER = 2;
@@ -45,13 +57,14 @@ interface RequestDialogOptions {
   contextTokens?: number | Promise<number | undefined>; detected?: Promise<{ vision?: boolean }>; formPictureDefault: boolean;
   backend: Pick<Backend, 'openFileDialog' | 'readBinaryFile'>;
   renderFormPicture(): Promise<string | null>;
-  /** The earlier applied answers a request with this text asks about again (askMemory.earlierAttempts); none when absent. */
-  earlierFor?(text: string): AiNote[];
+  /** The earlier applied answers a request with this text asks about again (askMemory.earlierAttempts); none when absent.
+   *  `debug`: the request is a bug report, so the latest answers about the item count too. */
+  earlierFor?(text: string, debug?: boolean): AiNote[];
 }
 export const requestDialogImages = { load: loadReferenceImage };
 
 /** The AI power chosen in the last Ask AI dialog (this session): the next one starts from it. '' is "as in Options", 'max' the model's limit. */
-export const lastPower = { thinking: '' as Thinking | '', maxTokens: '', effort: 'normal' as EffortLevel };
+export const lastPower = { thinking: '' as Thinking | '', maxTokens: '', effort: 'normal' as EffortLevel, mode: 'change' as RequestMode };
 
 export const formatTokens = (n: number) => (n >= 1024 && n % 1024 === 0 ? `${n / 1024}K` : n.toLocaleString('en-US'));
 const BUDGET_HINTS: Record<number, string> = { 4096: 'short answers', 16384: 'one procedure', 65536: 'default', 262144: 'large forms' };
@@ -96,6 +109,31 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   sprites.input.disabled = o.codeMode && !hasGame;
   sprites.el.title = sprites.input.disabled ? 'Ask AI on the form to add a GameView first; sprites live in a GameView.'
     : 'Players, enemies and items get looks such as "sprite:alien:color=red", drawn as pixel art (Tools > Sprite Designer edits them).';
+  // Debug mode: picked by the user, or preselected while the request reads as a bug report and the user has not picked
+  const mode = h('select', { class: 'ai-mode', 'aria-label': 'Mode' },
+    h('option', { value: 'change' }, 'Change or add something'), h('option', { value: 'debug' }, 'Find and fix a bug'));
+  mode.value = lastPower.mode;
+  let modeTouched = false;
+  const runFirst = check('Run the program first to see what happens', true);
+  runFirst.el.title = hasGame && !o.codeMode ? 'VibeBasic runs a copy of the game in the background and uses the mouse, and the AI gets a report of what happened.'
+    : 'VibeBasic runs a copy of the program in the background, plays your steps (or clicks what the request names), and the AI gets a report of what happened.';
+  const steps = h('textarea', { class: 'ai-debug-steps', rows: 4, 'aria-label': 'Steps to reproduce (optional)',
+    placeholder: 'For example:\nclick Add x2\ntype txtName "Ola"\nkey Right x3\n(VibeBasic plays steps like these; other text goes to the AI as it is.)' });
+  const watch = h('textarea', { class: 'ai-debug-watch', rows: 2, 'aria-label': 'Watch (optional)',
+    placeholder: 'For example:\ngSpeed\nPlayer.X' });
+  const watchRow = h('label', { class: 'ai-debug-steps-row', title: 'VibeBasic reads these every 0.1 s while the program runs, so a value that goes wrong slowly shows. Up to 8. Empty: the variables your request names.' },
+    'Watch over time (optional, one a line):', watch);
+  // code mode: the AI may ask to see values first (a form-mode answer is JSON, which has no room for a probe)
+  const probes = h('select', { class: 'ai-probes', 'aria-label': 'Probe rounds' }, ...PROBE_ROUNDS.map(n => h('option', { value: String(n) }, n ? `Up to ${n}` : 'None')));
+  let probesTouched = false;
+  probes.addEventListener('change', () => { probesTouched = true; });
+  const probesRow = h('label', { class: 'ai-scope-row ai-probes-row', title: 'The AI may ask VibeBasic to run a copy of the program with Debug.Print lines and input of its choice, and see what happened, before it fixes the code.' },
+    'Let the AI look first:', probes);
+  if (!o.codeMode) probesRow.style.display = 'none';
+  const debugBox = h('fieldset', { class: 'ai-debug', hidden: true }, h('legend', {}, 'Find and fix a bug'),
+    h('div', { class: 'ai-context-note' }, 'The AI works out and checks the cause before it changes the code, and is told about earlier answers that did not work.'),
+    probesRow, runFirst.el, h('label', { class: 'ai-debug-steps-row' }, 'Steps to reproduce (optional):', steps), watchRow);
+  const showMode = () => { debugBox.hidden = mode.value !== 'debug'; };
   // asked again: the earlier attempts this request matches, shown as the user types
   const tellEarlier = check('Tell the AI that these did not work', true);
   const rewrite = check('Rewrite this cleanly instead of patching it', false);
@@ -107,13 +145,18 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   let escalate = () => {};
   let earlier: AiNote[] = [];
   const findEarlier = () => {
-    earlier = o.earlierFor?.(box.value) ?? [];
+    earlier = o.earlierFor?.(box.value, mode.value === 'debug') ?? [];
     earlierBox.hidden = !earlier.length;
     earlierList.replaceChildren(...earlier.map(n => h('li', { title: n.changed.length ? `Changed ${n.changed.join(', ')}` : '' },
       `${new Date(n.time).toLocaleDateString()}: ${n.request.length > 90 ? `${n.request.slice(0, 87)}...` : n.request}`)));
     escalate();
   };
-  box.addEventListener('input', findEarlier);
+  box.addEventListener('input', () => {
+    if (!modeTouched) { mode.value = isBugReport(box.value) ? 'debug' : lastPower.mode; showMode(); }
+    findEarlier();
+  });
+  mode.addEventListener('change', () => { modeTouched = true; showMode(); findEarlier(); });
+  showMode();
   const effort = h('select', { class: 'ai-effort', 'aria-label': 'Effort' }, ...EFFORT_LEVELS.map(e => h('option', { value: e }, EFFORT_LABELS[e])));
   effort.value = lastPower.effort;
   const effortNote = h('div', { class: 'ai-context-note ai-effort-note' });
@@ -147,6 +190,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   if (o.contextTokens instanceof Promise) o.contextTokens.then(n => { checkingLimit = false; if (active) { context = n ?? context; fillBudgets(false); } }, () => { checkingLimit = false; if (active) fillBudgets(false); });
   const updatePower = () => {
     const level = effort.value as EffortLevel;
+    if (!probesTouched) probes.value = String(PROBES_BY_EFFORT[level]);
     const byEffort = effortProfile(level).thinking;
     autoThinking.textContent = byEffort ? `As the Effort says (${THINKING_LABELS[byEffort]})` : `As in Options (${optionsThinking})`;
     effortNote.textContent = EFFORT_HINTS[level];
@@ -201,6 +245,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     h('label', {}, 'What should the AI do?', box),
     h('div', { class: 'ai-shortcut-hint' }, `${isMac() ? 'Cmd' : 'Ctrl'}+Enter to ask · Enter for a new line`), requestStatus,
     h('label', { class: 'ai-scope-row' }, 'Work on:', scope),
+    h('label', { class: 'ai-scope-row ai-mode-row' }, 'Mode:', mode), debugBox,
     h('fieldset', {}, h('legend', {}, 'Images'), include.el,
       ...(!o.form ? [h('div', { class: 'ai-context-note' }, 'No form belongs to this code file. You can still attach reference images.')] : []),
       h('div', { class: 'ai-attachments' }, thumbnail, referencesEl), add,
@@ -300,10 +345,15 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   findEarlier();
   // a raised Effort is for this request only: the next dialog starts from the one the user picked
   lastPower.thinking = thinking.value as Thinking | ''; lastPower.maxTokens = budget.value; lastPower.effort = !effortTouched && autoEffort ? autoEffort : effort.value as EffortLevel;
+  // a preselected Debug mode is for this request only, as a raised Effort is
+  if (modeTouched) lastPower.mode = mode.value as RequestMode;
   return { prompt: box.value.trim(),
     ...(hard && useHard.input.checked ? { model: hard } : {}),
     ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),
-    ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
+    ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}),
+    ...(mode.value === 'debug' ? { debug: { run: runFirst.input.checked, ...(steps.value.trim() ? { steps: steps.value.trim() } : {}),
+      ...(watch.value.trim() ? { watch: watch.value.trim() } : {}),
+      ...(o.codeMode && Number(probes.value) ? { probeRounds: Number(probes.value) } : {}) } } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),
     ...(sprites.input.checked ? { sprites: true } : {}),

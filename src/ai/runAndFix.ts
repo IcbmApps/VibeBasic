@@ -32,11 +32,11 @@ export const TRY_VALUES: readonly string[] = ['12', '', 'abc'];
 const CLOSING = /exit|close|quit|cancel|avslutt|lukk|avbryt|slett alt/i;
 
 const caption = (c: ControlDef) => String(c.props.Caption ?? '').replace(/&/g, '');
-const ref = (c: ControlDef) => (c.index === null || c.index === undefined ? c.name : `${c.name}(${c.index})`);
+export const ref = (c: ControlDef) => (c.index === null || c.index === undefined ? c.name : `${c.name}(${c.index})`);
 
 
 /** Clicks a control the way the user would (its button or input in the hidden box), else fires its Click event. */
-async function clickControl(t: TryRun, formName: string, c: ControlDef): Promise<void> {
+export async function clickControl(t: TryRun, formName: string, c: ControlDef): Promise<void> {
   const el = t.box.querySelector<HTMLElement>(`[data-control-id="${c.id}"]`);
   const target = el?.querySelector<HTMLElement>('button, input') ?? el;
   if (target) target.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
@@ -98,9 +98,9 @@ export type TestRun =
   | { kind: 'error'; test: PlanTest; fix: ErrorToFix; where: string }
   | { kind: 'blocked'; what: string } | { kind: 'cancel' };
 
-const vbString = (s: string) => `"${s.replace(/"/g, '""')}"`;
+export const vbString = (s: string) => `"${s.replace(/"/g, '""')}"`;
 /** The control a test names ("txtBill", "optSize(1)") on `form`, or undefined. */
-function controlNamed(form: Project['forms'][number], name: string): ControlDef | undefined {
+export function controlNamed(form: Project['forms'][number], name: string): ControlDef | undefined {
   const m = /^(\w+)(?:\((\d+)\))?$/.exec(name.trim());
   if (!m) return undefined;
   const same = form.controls.filter(c => c.name.toLowerCase() === m[1].toLowerCase());

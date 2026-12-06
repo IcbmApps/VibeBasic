@@ -59,13 +59,15 @@ function overlap(a: Set<string>, b: Set<string>): number {
 /**
  * The earlier applied answers that `request` (about `itemId`, with the cursor in `procName`) asks about again, oldest first, at most
  * MAX_EARLIER. A note counts when its request is about the same thing (half its topic words or more are shared), or, when the
- * request says the problem is still there, when the note changed the current procedure or is the latest note about this item.
+ * request says the problem is still there (or is a bug report: `bugReport`), when the note changed the current procedure or is the
+ * latest note about this item.
  */
-export function earlierAttempts(p: Pick<Project, 'aiNotes'>, itemId: string, request: string, procName?: string | null): AiNote[] {
+export function earlierAttempts(p: Pick<Project, 'aiNotes'>, itemId: string, request: string, procName?: string | null, bugReport = false): AiNote[] {
   const notes = (p.aiNotes ?? []).filter(n => n.itemId === itemId);
   if (!notes.length || !request.trim()) return [];
   const words = topicWords(request);
-  const still = STILL.test(request);
+  // a bug report (Debug mode) says the problem is there, as "still" does
+  const still = bugReport || STILL.test(request);
   const proc = procName?.toLowerCase();
   const latest = notes[notes.length - 1];
   const hit = notes.filter(n => overlap(words, topicWords(n.request)) >= 0.5
