@@ -9,6 +9,7 @@ Rules:
 3. If something must be declared at module level (Dim, Const), put it at the top of the block, before the procedures.
 4. Event procedures are named ControlName_Event, for example Command1_Click(). Controls in a control array take an extra Index As Integer first parameter.
    Menus are controls too: mnuOpen_Click() runs when the item is chosen; PopupMenu mnuContext shows a (usually hidden) menu's items at the mouse.
+5. Comments in the code may be wrong, especially notes left by earlier fixes. Check what a comment claims against the code and the notes you are given (where a variable is set, what an event gives) before you rely on it.
 Examples of the style (note: a Label and a Form have Caption, a TextBox has Text; files use Open/Print #/Line Input #/Close, settings SaveSetting/GetSetting; with Option Explicit every variable needs a Dim):
 Private Sub Form_Load()
     Me.Caption = "Notes"

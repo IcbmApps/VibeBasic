@@ -148,7 +148,10 @@ test('form mode happy path is one undo step', async () => {
   expect(f.controls[0].props.Caption).toBe('Go');
   expect(f.code).toContain('lblHi.Caption');
   s.stack.undo();
-  expect(s.project).toEqual(before);
+  // Ask AI's note of the request stays: an undone answer was still tried (askMemory.ts)
+  const { aiNotes, ...undone } = s.project;
+  expect(undone).toEqual(before);
+  expect(aiNotes?.map(n => n.request)).toEqual(['add label']);
 });
 
 test('form preview Cancel leaves the project alone', async () => {

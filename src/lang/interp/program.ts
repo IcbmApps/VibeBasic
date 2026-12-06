@@ -19,7 +19,7 @@ import { constExpr } from './eval';
 import { RETRY, declareVariable, handleError, invokeProc, isStackOverflow, newVariable, reap, type BoundArg } from './exec';
 import { ProgramDebugger } from './debugger';
 import { runImmediate } from './immediate';
-import { snapshotVariables } from './snapshot';
+import { snapshotOf, snapshotVariables } from './snapshot';
 import { commitEdits, planEdits, type EditResult } from './editContinue';
 
 /**
@@ -917,6 +917,17 @@ export class Program {
   /** The variables of the frame stopped in break mode as short text; empty outside break mode. See snapshotVariables. */
   snapshotVariables(): { name: string; value: string }[] {
     return snapshotVariables(this.rt.state === 'break' ? this.rt.breakFrame : undefined);
+  }
+
+  /** The module-level variables of form, class or module `moduleName` as short text, also while the program runs: a form's or
+   *  class's of its newest loaded instance. Empty when there is no such module. See snapshotVariables. */
+  moduleVariables(moduleName: string, max?: number): { name: string; value: string }[] {
+    const key = lc(moduleName);
+    // a form's instances are modules of their own with its source name; the newest is the one on screen
+    const m = [...this.rt.moduleList].reverse().find(x => lc(x.sourceName) === key || lc(x.name) === key);
+    if (!m) return [];
+    const inst = [...this.rt.instances].reverse().find(i => i.module === m);
+    return snapshotOf(inst ? inst.vars : m.vars, max);
   }
 
   /**

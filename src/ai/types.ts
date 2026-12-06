@@ -19,6 +19,9 @@ export interface AiSettings {
   formPicture?: FormPicture;
   /** The Effort of the request being made (never stored): undefined means Normal. */
   effort?: EffortLevel;
+  /** "Model for hard problems": a stronger model on the same server, which Ask AI picks when a request is asked a third time
+   *  (askMemory.ts). Undefined: none, Ask AI only raises the Effort. */
+  hardModel?: string;
 }
 export type FormPicture = 'auto' | 'off';
 /** A model from GET /models: its id and, when the server says, its context size (vLLM max_model_len, or context_length). */
