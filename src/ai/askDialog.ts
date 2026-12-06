@@ -10,7 +10,7 @@ import type { CodeWindow } from '../ide/codeWindow';
 import type { IdeState } from '../ide/ideState';
 import type { FormDef, Project } from '../model/types';
 import { listProcedures } from '../model/procedures';
-import { messageBox98, showDialog98 } from '../ui98/dialogs';
+import { messageBox98, messageContent, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { createAiAnimation } from './aiAnimation';
 import { thinkingOnly } from './clean';
@@ -327,11 +327,17 @@ export interface AskAiOptions { prompt?: () => Promise<string | null>;
   /** The Effort when `prompt` (the AI Wizard) replaces the request dialog, asked once the prompt is given. */
   effort?: () => EffortLevel | undefined;
   /** The request dialog's text to start from (the Sprite Designer's Use in Ask AI...). */
-  initialText?: string }
-export function askAi(ide: IdeState, backend: Backend, ui: { codeWindowFor(itemId: string): CodeWindow | null }, doc: Document = document,
+  initialText?: string;
+  /** Told the request's words when the game, run again after the fix, did the same and the user pressed Ask AI Again. */
+  askedAgain?: (prompt: string) => void }
+export async function askAi(ide: IdeState, backend: Backend, ui: { codeWindowFor(itemId: string): CodeWindow | null }, doc: Document = document,
   o: AskAiOptions = {}): Promise<void> {
-  if (ide.mode !== 'design') return Promise.resolve();
-  return exclusive(ide, async () => { await askAiNow(ide, backend, ui, doc, o); });
+  if (ide.mode !== 'design') return;
+  // Ask AI Again (the fix did not change what the mouse does): once this request is over, the request dialog again with the
+  // same words, so Asked before lists what was tried and the AI is told it did not work
+  let again: string | null = null;
+  await exclusive(ide, async () => { await askAiNow(ide, backend, ui, doc, { ...o, askedAgain: p => { again = p; o.askedAgain?.(p); } }); });
+  if (again !== null && ide.mode === 'design') await askAi(ide, backend, ui, doc, { initialText: again });
 }
 
 /** What the paused program showed (RunController.runContext): the form the user was on, its input, values and Debug.Print lines. */
@@ -426,7 +432,8 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan,
-      ...(run ? { runText: runContextText(run) } : {}) });
+      ...(run ? { runText: runContextText(run) } : {}),
+      ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
     if (applied && !codeMode && o.afterApply && ide.project === project) await o.afterApply(itemId, settings, plan);
     return applied;
@@ -435,7 +442,8 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
 
 async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: { settings: AiSettings; hold: Hold; project: IdeState['project']; itemId: string;
   codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean;
-  /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string }): Promise<boolean> {
+  /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string;
+  /** The user pressed Ask AI Again after the game did the same as before (askAi opens the request dialog again). */ askedAgain?: () => void }): Promise<boolean> {
   const { settings, hold, project, itemId, codeMode, codeWin, prompt, request } = o;
 
   // Code mode with a selection: the request is about it, and a bare-body answer replaces exactly it.
@@ -520,28 +528,33 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: request?.debug && questionMode(prompt) === true ? 'unless-code' : questionMode(prompt), onApplied: remember, probe, verify })
     : await runFormConversation(session, { first, itemId, verify, onApplied: cause => remember([], cause) });
   // outside Debug mode the game is run again after the fix (Debug mode ran the answer before it was shown)
-  if (applied && before && !debug && ide.project === project) await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before);
+  if (applied && before && !debug && ide.project === project && await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before)) {
+    o.askedAgain?.();
+  }
   return applied;
 }
 
 /**
  * After an applied fix the game is probed again with the same actions: when they do the same as before, the user hears it now
- * (rather than after starting the game), and the note Ask AI keeps of the answer says so for the next request.
+ * (rather than after starting the game), and the note Ask AI keeps of the answer says so for the next request. True when the
+ * user pressed Ask AI Again.
  */
 async function probeAgain(ide: IdeState, backend: Backend, doc: Document, project: IdeState['project'], formName: string, prompt: string,
-  before: ProbeResult): Promise<void> {
+  before: ProbeResult): Promise<boolean> {
   const hold = holdDialog(doc, 'Running the game again to check the fix...');
   const stop = new AbortController();
   void hold.result.then(r => { if (r === 'cancel') stop.abort(); });
   const after = await probeGame(project, backend, doc, prompt, { formName, signal: stop.signal,
     onStep: what => hold.say(`Checking the fix: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
   hold.close();
-  if (!after || hold.cancelled() || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) return;
+  if (!after || hold.cancelled() || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) return false;
   const note = project.aiNotes?.[project.aiNotes.length - 1];
   if (note) note.stillSame = true;
   const did = after.actions.map(a => `${a.what}: ${a.changed.length ? a.changed.join('; ') : 'no variable changed'}${a.error ? ` (${a.error})` : ''}`);
-  await warn(doc, `The change was applied, but when VibeBasic ran the game again the mouse did the same as before:\n\n${did.join('\n')}\n\n`
-    + 'The problem is probably still there. Ask AI again: it will be told what was tried.');
+  const text = `The change was applied, but when VibeBasic ran the game again the mouse did the same as before:\n\n${did.join('\n')}\n\n`
+    + 'The problem is probably still there. Ask AI Again opens Ask AI with the same request: the AI will be told what was tried.';
+  return await showDialog98(doc, { title: TITLE, content: messageContent(text, 'exclamation'),
+    buttons: [{ label: 'Ask AI Again', value: 'again', default: true }, { label: 'OK', value: 'ok', cancel: true }] }) === 'again';
 }
 
 /**

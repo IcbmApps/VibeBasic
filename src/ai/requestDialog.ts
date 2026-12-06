@@ -343,6 +343,8 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   })(); });
   const openDialog = () => showDialog98(doc, { title: `Ask AI - ${o.itemName} (${o.codeMode ? 'Code' : 'Form'})`, content,
     buttons: [{ label: 'Ask AI', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
+  // a text to start from (Ask AI Again, Use in Ask AI...) is read as typed: Asked before, the mode, and asking harder
+  if (o.initialText) box.dispatchEvent(new Event('input'));
   const dialog = openDialog();
   update(); void renderPicture();
   o.detected?.then(found => {

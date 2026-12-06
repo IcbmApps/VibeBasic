@@ -86,6 +86,25 @@ test('the request says what a click did; a fix that changes nothing is reported 
   expect(s.project.aiNotes?.at(-1)).toMatchObject({ request: 'clicking a unit does not select it', stillSame: true });
 }, 20000);
 
+test('Ask AI Again on that message opens Ask AI with the same request, listing the try that did not work', async () => {
+  const { s, w } = game();
+  const b = backend(mouseUp('units', "' select the unit under the mouse"));
+  const p = askAi(s, b, { codeWindowFor: () => w as any });
+  await ask('clicking a unit does not select it');
+  await vi.waitFor(() => expect(text()).toContain('AI Suggestion'), wait);
+  btn('OK')!.click();
+  await vi.waitFor(() => expect(btn('Ask AI Again')).toBeTruthy(), wait);
+  btn('Ask AI Again')!.click();
+  await vi.waitFor(() => expect(btn('Ask AI')).toBeTruthy(), wait);
+  expect((document.querySelector('.ai-prompt') as HTMLTextAreaElement).value).toBe('clicking a unit does not select it');
+  const earlier = document.querySelector<HTMLElement>('.ai-earlier')!;
+  expect(earlier.hidden).toBe(false);
+  expect(earlier.textContent).toContain('clicking a unit does not select it');
+  btn('Cancel')!.click();
+  await p;
+  expect(s.busy).toBe(false);
+}, 20000);
+
 test('a fix that works: no message; Quick and requests not about the mouse get no probe', async () => {
   let { s, f, w } = game();
   let b = backend(mouseUp('unit'));
