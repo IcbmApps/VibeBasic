@@ -51,6 +51,11 @@ function isWatch(w: unknown): boolean {
     && nameOrNull(w.procedure) && WATCH_KINDS.has(w.kind as string);
 }
 
+function isAiNote(n: unknown): boolean {
+  return isObject(n) && typeof n.time === 'string' && typeof n.itemId === 'string' && typeof n.request === 'string'
+    && Array.isArray(n.changed) && n.changed.every(c => typeof c === 'string');
+}
+
 function isProjectShape(o: Record<string, unknown>): boolean {
   return typeof o.name === 'string' && typeof o.title === 'string' && typeof o.startupForm === 'string'
     && Array.isArray(o.forms) && o.forms.every(isForm)
@@ -96,5 +101,9 @@ export function parseProject(text: string): Project {
   const watches = Array.isArray(raw.watches) ? raw.watches.filter(isWatch) as Project['watches'] : [];
   if (watches?.length) project.watches = watches;
   else delete project.watches;
+  // Ask AI notes (0.18): kept when well-formed, else dropped (they only help Ask AI)
+  const notes = Array.isArray(raw.aiNotes) ? raw.aiNotes.filter(isAiNote) as Project['aiNotes'] : [];
+  if (notes?.length) project.aiNotes = notes;
+  else delete project.aiNotes;
   return project;
 }

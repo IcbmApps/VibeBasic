@@ -1,7 +1,7 @@
 import type { Backend } from '../backend/backend';
 import { SOUND_INSTRUCTION } from './soundNotes';
 import { SPRITE_INSTRUCTION } from './spriteNotes';
-import type { FormDef } from '../model/types';
+import type { AiNote, FormDef } from '../model/types';
 import { check } from '../ide/projectDialogs';
 import { h } from '../ui98/dom';
 import { showDialog98 } from '../ui98/dialogs';
@@ -24,6 +24,10 @@ export interface AskRequest {
   thinking?: Thinking; maxTokens?: number;
   /** How hard the AI works on this request (effortLevels.ts). */
   effort: EffortLevel;
+  /** Earlier applied answers this request asks about again, to tell the AI they did not work (askMemory.ts). */
+  earlier?: AiNote[];
+  /** Ask for a clean rewrite of what the earlier attempts changed instead of another patch. */
+  rewrite?: boolean;
 }
 interface RequestDialogOptions {
   itemName: string; form: FormDef | null; codeMode: boolean; selection?: string; procName?: string;
@@ -34,6 +38,8 @@ interface RequestDialogOptions {
   contextTokens?: number | Promise<number | undefined>; detected?: Promise<{ vision?: boolean }>; formPictureDefault: boolean;
   backend: Pick<Backend, 'openFileDialog' | 'readBinaryFile'>;
   renderFormPicture(): Promise<string | null>;
+  /** The earlier applied answers a request with this text asks about again (askMemory.earlierAttempts); none when absent. */
+  earlierFor?(text: string): AiNote[];
 }
 export const requestDialogImages = { load: loadReferenceImage };
 
@@ -83,6 +89,21 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   sprites.input.disabled = o.codeMode && !hasGame;
   sprites.el.title = sprites.input.disabled ? 'Ask AI on the form to add a GameView first; sprites live in a GameView.'
     : 'Players, enemies and items get looks such as "sprite:alien:color=red", drawn as pixel art (Tools > Sprite Designer edits them).';
+  // asked again: the earlier attempts this request matches, shown as the user types
+  const tellEarlier = check('Tell the AI that these did not work', true);
+  const rewrite = check('Rewrite this cleanly instead of patching it', false);
+  rewrite.el.title = 'The AI replaces the procedures the earlier answers changed with one simple version, without their leftover fixes and comments.';
+  const earlierList = h('ol', { class: 'ai-earlier-list' });
+  const earlierBox = h('fieldset', { class: 'ai-earlier', hidden: true }, h('legend', {}, 'Asked before'),
+    h('div', { class: 'ai-context-note' }, 'Answers to these requests were applied, and you are asking again:'), earlierList, tellEarlier.el, rewrite.el);
+  let earlier: AiNote[] = [];
+  const findEarlier = () => {
+    earlier = o.earlierFor?.(box.value) ?? [];
+    earlierBox.hidden = !earlier.length;
+    earlierList.replaceChildren(...earlier.map(n => h('li', { title: n.changed.length ? `Changed ${n.changed.join(', ')}` : '' },
+      `${new Date(n.time).toLocaleDateString()}: ${n.request.length > 90 ? `${n.request.slice(0, 87)}...` : n.request}`)));
+  };
+  box.addEventListener('input', findEarlier);
   const effort = h('select', { class: 'ai-effort', 'aria-label': 'Effort' }, ...EFFORT_LEVELS.map(e => h('option', { value: e }, EFFORT_LABELS[e])));
   effort.value = lastPower.effort;
   const effortNote = h('div', { class: 'ai-context-note ai-effort-note' });
@@ -151,6 +172,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
       ...(!o.form ? [h('div', { class: 'ai-context-note' }, 'No form belongs to this code file. You can still attach reference images.')] : []),
       h('div', { class: 'ai-attachments' }, thumbnail, referencesEl), add,
       h('div', { class: 'ai-context-note' }, 'Reference images: PNG, JPEG or WebP · up to 2 files · 5 MiB each. Click an image to enlarge.'), status),
+    earlierBox,
     h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, sprites.el),
     h('fieldset', { class: 'ai-power' }, h('legend', {}, 'AI power'),
       h('label', { class: 'ai-power-row' }, 'Effort:', effort), effortNote,
@@ -243,7 +265,10 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   active = false;
   if (result !== 'ok' || !box.value.trim()) return null;
   lastPower.thinking = thinking.value as Thinking | ''; lastPower.maxTokens = budget.value; lastPower.effort = effort.value as EffortLevel;
-  return { prompt: box.value.trim(), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
+  findEarlier();
+  return { prompt: box.value.trim(),
+    ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),
+    ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),
     ...(sprites.input.checked ? { sprites: true } : {}),

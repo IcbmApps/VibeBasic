@@ -16,6 +16,7 @@ import { createAiAnimation } from './aiAnimation';
 import { thinkingOnly } from './clean';
 import { type CodeSelection, applyCodeProposal, extractCode, skippedProblem } from './codeMode';
 import { buildCodeRequest, buildFixRequest, buildFormRequest, type FixError } from './context';
+import { earlierAttempts, earlierAttemptsText, rememberAnswer, rewriteText } from './askMemory';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
 import { learnedOutputLimit, retryOutputLimit } from './outputLimit';
@@ -262,6 +263,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     itemName: item.name, model: stored.model, thinking: stored.thinking, maxTokens: stored.maxTokens, contextTokens: limit, form, codeMode, selection: codeWin?.getSelection?.()?.text, procName: proc?.name,
     vision: imagesAvailable(stored) ? stored.vision : false, detected: detecting.done,
     formPictureDefault: stored.formPicture !== 'off', backend,
+    earlierFor: text => earlierAttempts(project, itemId, text, proc?.name),
     renderFormPicture: async () => { try { return form ? await formPictures.render(form) : null; } catch { return null; } },
   }) : undefined;
   const prompt = customPrompt ?? request?.prompt;
@@ -306,10 +308,18 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     const instructions = requestInstructions(request, listProcedures(codeWin?.getSource() ?? '').find(p => codeWin!.getCursorLine() >= p.line && codeWin!.getCursorLine() <= p.endLine)?.name);
     first[first.length - 1].content += `\n\nRequest options:\n${instructions.join('\n')}`;
     if (request.explain) first[0].content += '\nWhen the request options ask to explain changes, permit up to three sentences outside the code block (code mode), or an optional "explanation" string in the JSON (form mode).';
+    // asked again: what was tried before, and (if ticked) a clean rewrite instead of another patch
+    const earlier = request.earlier ?? [];
+    if (earlier.length) first[first.length - 1].content += `\n\n${earlierAttemptsText(earlier)}`;
+    if (request.rewrite) first[first.length - 1].content += `\n\n${rewriteText(earlier)}`;
   }
   const session: AiSession = { ide, backend, settings, doc, hold, request };
-  if (codeMode) return runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: questionMode(prompt) });
-  return runFormConversation(session, { first, itemId });
+  // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
+  const remember = (changed: string[]) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed); };
+  if (codeMode) return runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: questionMode(prompt), onApplied: remember });
+  const applied = await runFormConversation(session, { first, itemId });
+  if (applied) remember([]);
+  return applied;
 }
 
 /**
@@ -1022,7 +1032,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
 export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[]; itemId: string; codeWin: CodeWindow; beforeApply?: () => Promise<void>; selection?: CodeSelection | null;
   /** The request asks about the code (the answer is shown as text; see questionMode). */ question?: Question; mode?: AiLogMode;
   /** Applied without a preview (see ConverseOptions.auto). */ auto?: ConverseOptions['auto'];
-  /** See ConverseOptions.waitLabel. */ waitLabel?: string }): Promise<boolean> {
+  /** See ConverseOptions.waitLabel. */ waitLabel?: string;
+  /** Told the procedures an applied answer changed (Ask AI remembers them: askMemory.ts). */ onApplied?: (changed: string[]) => void }): Promise<boolean> {
   const { ide, doc } = s;
   const project = ide.project;
   const win = o.codeWin;
@@ -1060,7 +1071,7 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
     (a, reply, metrics, imageWarnings) => showCodePreview(doc, win.getSource().replace(/\r\n?/g, '\n'), a.applied.source, a.applied.changes,
       [...a.notes, ...a.problems.filter(p => !isSyntaxProblem(p))], metrics, true, a.problems.filter(isSyntaxProblem),
       { explanation: s.request?.explain ? codeExplanation(reply) : undefined, imageWarnings }),
-    async a => { await o.beforeApply?.(); win.applyChange(0, win.getSource().length, a.applied.source); },
+    async a => { await o.beforeApply?.(); win.applyChange(0, win.getSource().length, a.applied.source); o.onApplied?.(a.applied.changes.map(c => c.name)); },
     { mode: o.mode ?? 'code', answers: true, question: o.question, auto: o.auto, waitLabel: o.waitLabel });
 }
 

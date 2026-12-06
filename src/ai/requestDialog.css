@@ -39,3 +39,6 @@
   .ai-image-open img { height: 60px; }
   .ai-request { max-height: calc(100vh - 110px); }
 }
+.ai-earlier[hidden] { display: none; }
+.ai-earlier-list { margin: 4px 0 4px 20px; padding: 0; max-height: 4.5em; overflow-y: auto; }
+.ai-earlier-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
