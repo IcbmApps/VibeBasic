@@ -341,3 +341,12 @@ camera case come from the game probe, which gives no preview note when the outco
 Part 4 (watch), the same five cases, 2026-12-06: all fixed in one request each (`tests-live/results/debug-mode-part4.jsonl`).
 Only `adder` names a variable ("total"), and its report had `gTotal: 0 (0.0-0.7 s) | click Add | 20 (0.8-2.1 s)`. A case
 whose bug only shows over time (a value that grows every Tick) is still to add to the live set.
+
+## Live test, 2026-12-06 (parts 1–5, local qwen4-35b-a3b-radiance, Effort Normal, probes 2)
+
+The same five cases against the local qwen server (`tests-live/results/debug-mode-qwen4.jsonl`): all fixed, one request each,
+5–8 s, no probe, no fix check sent back. The causes for adder, sorted, convert and camera were right and quoted the run report
+(camera: "X=700 is already the world coordinate"). In **discount** the fix was right but the cause was a guess about the code
+it cannot see: "Discount returns a percentage (e.g. 10 for 10%)", where it returns 0.1, and the run report's 199.80 says so.
+deepseek-flash probed first in that case in 3 of 3 runs. Part 7 should test whether the probe instruction or a stronger
+"you cannot see Module1's code" note makes qwen look before it states values.
