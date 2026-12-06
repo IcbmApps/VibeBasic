@@ -4,6 +4,10 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-06
+
+**Improve with AI**, long runs that improve a program round after round toward a goal: a plan with test cases, several attempts a round with the best kept, every kept round checked against the tests of the earlier ones, and each round saved with a report. Plus **SoundFX** sound effects and music without sound files, **pixel-art sprites** made from recipes with a Sprite Designer, an Ask AI that remembers what it tried, a **Debug mode** that runs the program, plays your steps and checks the fix, and a Windows installer with the VibeBasic robot.
+
 ### Added
 - **Improve with AI** (Tools menu): a run of small improvements to the open program, round after round, toward a goal in your own words, such as "more fun to play" or "a nicer look" (five goals to start from). You choose the rounds (up to 100), a time limit, the form, the Effort and how many attempts a round makes. Nothing needs a click until the run ends, and Cancel in any of its dialogs stops it.
   - **A plan with test cases.** The AI first plans the steps toward the goal, each with a test case where the result can be seen: clicks and typing, then what a Label, TextBox or MsgBox shows. Each round builds the next step. Every 4 kept rounds, and when the plan runs out, a review round looks at the program as it is now (its picture too) and plans again.
