@@ -50,6 +50,8 @@ export interface CodeWindow {
   exprAtCursor?(): string | null;
   /** The main selection (offsets into getSource()), or null when nothing is selected. Optional for test doubles. */
   getSelection?(): { from: number; to: number; text: string } | null;
+  /** The cursor's offset into getSource(). Optional for test doubles. */
+  getCursor?(): number;
   getSource(): string;
   /** F9: toggles the breakpoint on `line` (default: the cursor line); false when the line cannot have one. */
   toggleBreakpoint(line?: number): boolean;
@@ -713,6 +715,7 @@ export function openCodeWindow(ide: IdeState, itemId: string, env?: CodeEnv): Co
       const head = view.state.selection.main.head, line = view.state.doc.lineAt(head);
       return exprAt(line.text, head - line.from)?.text ?? null;
     },
+    getCursor: () => view.state.selection.main.head,
     getSelection: () => { const r = view.state.selection.main; return r.empty ? null : { from: r.from, to: r.to, text: view.state.sliceDoc(r.from, r.to) }; },
     getSource: () => src(),
     toggleBreakpoint: line => toggleBreakpointAt(view, line ?? api.getCursorLine()),

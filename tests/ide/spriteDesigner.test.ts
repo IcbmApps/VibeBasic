@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from 'vitest';
+import { editSprite, stringAt } from '../../src/ide/spriteDesigner';
+import { readPixels } from '../../src/sprite/pixelEdit';
+
+const flush = () => new Promise(r => setTimeout(r, 0));
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].filter(b => b.textContent === text);
+const el = <T extends HTMLElement = HTMLInputElement>(label: string) => document.querySelector(`[aria-label="${label}"]`) as T;
+const fire = (e: HTMLElement, type: string) => e.dispatchEvent(new Event(type, { bubbles: true }));
+const setValue = (e: HTMLInputElement | HTMLSelectElement, value: string, type = 'change') => { e.value = value; fire(e, type); };
+const look = () => el('Look').value;
+HTMLCanvasElement.prototype.getContext = (() => null) as never;   // jsdom has no canvas: the pictures are skipped
+afterEach(() => { document.body.innerHTML = ''; });
+
+test('stringAt finds the VB string around the cursor, with "" escapes, not in comments', () => {
+  const src = 'x = 1\nSet s = Game1.AddSprite("p", "sprite:alien", 10) \' "no"\ny = "a""b"';
+  const at = src.indexOf('alien');
+  expect(stringAt(src, at)).toEqual({ from: src.indexOf('sprite:'), to: src.indexOf('", 10'), text: 'sprite:alien' });
+  expect(stringAt(src, src.indexOf('"sprite:'))!.text).toBe('sprite:alien');   // just before the opening quote
+  expect(stringAt(src, src.indexOf(', 10'))!.text).toBe('sprite:alien');        // just after the closing quote
+  expect(stringAt(src, src.indexOf('10)'))).toBeNull();
+  expect(stringAt(src, src.indexOf('no'))).toBeNull();
+  expect(stringAt(src, src.indexOf('a""b') + 1)!.text).toBe('a"b');
+  expect(stringAt(src, 2)).toBeNull();
+});
+
+test('the preset controls write the look; OK returns it, Cancel returns null', async () => {
+  const backend = {} as never;
+  let done = editSprite(document, { backend, look: 'sprite:alien:color=green,seed=3', okLabel: 'Replace' });
+  expect(look()).toBe('sprite:alien:color=green,seed=3');
+  expect(el<HTMLSelectElement>('Preset').value).toBe('alien');
+  expect(el('Seed').value).toBe('3');
+  button('Next')[0].click();
+  expect(look()).toBe('sprite:alien:color=green,seed=4');
+  setValue(el('Size'), '6', 'input');
+  expect(look()).toBe('sprite:alien:color=green,size=6,seed=4');
+  setValue(el<HTMLSelectElement>('Outline'), 'none');
+  expect(look()).toMatch(/outline=none/);
+  setValue(el<HTMLSelectElement>('Outline'), 'auto');
+  expect(look()).not.toMatch(/outline/);
+  // a colour keeps the automatic outline automatic
+  setValue(el('Color'), '#ff0000', 'input');
+  expect(look()).toBe('sprite:alien:color=red,size=6,seed=4');
+  // sixteen variants; a click picks its seed
+  const variants = document.querySelectorAll<HTMLCanvasElement>('.spd98-variant');
+  expect(variants).toHaveLength(16);
+  variants[9].click();
+  expect(look()).toBe('sprite:alien:color=red,size=6,seed=10');
+  setValue(el<HTMLSelectElement>('Preset'), 'coin');
+  expect(look()).toBe('sprite:coin');
+  expect(button('Replace')).toHaveLength(1);
+  button('Replace')[0].click();
+  expect(await done).toBe('sprite:coin');
+
+  done = editSprite(document, { backend });
+  expect(look()).toBe('sprite:hero');
+  button('Cancel')[0].click();
+  expect(await done).toBeNull();
+});
+
+test('typing a look shows its problem and keeps OK from returning it', async () => {
+  const done = editSprite(document, { backend: {} as never });
+  setValue(el('Look'), 'sprite:allien', 'input');
+  expect(document.querySelector('.spd98-message')!.textContent).toBe('Unknown sprite preset "allien". Did you mean "alien"?');
+  expect(button('Copy look')[0].disabled).toBe(true);
+  expect(look()).toBe('sprite:allien');   // the text being typed is left alone
+  setValue(el('Look'), 'sprite:bat:color=purple', 'input');
+  expect(el<HTMLSelectElement>('Preset').value).toBe('bat');
+  button('OK')[0].click();
+  expect(await done).toBe('sprite:bat:color=purple');
+});
+
+test('Convert to pixels, then draw with the pencil, mirror, fill and frames', async () => {
+  const done = editSprite(document, { backend: {} as never, look: 'pixels:....|....:size=4' });
+  expect(el('Pixel sprite').checked).toBe(true);
+  const canvas = el<HTMLCanvasElement>('Pixel grid');
+  const k = canvas.width / 4;   // the cell size; jsdom's rectangle is at 0, 0
+  const mouse = (type: string, x: number, y: number, button = 0) => canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x * k + 1, clientY: y * k + 1, button }));
+  mouse('mousedown', 0, 0); mouse('mousemove', 1, 0); document.dispatchEvent(new MouseEvent('mouseup'));
+  expect(look()).toBe('pixels:rr..|....:size=4');
+  el('Mirror').click();
+  mouse('mousedown', 0, 1); document.dispatchEvent(new MouseEvent('mouseup'));
+  expect(look()).toBe('pixels:rr..|r..r:size=4');
+  mouse('mousedown', 0, 0, 2); document.dispatchEvent(new MouseEvent('mouseup'));   // right button: erase (mirrored)
+  expect(look()).toBe('pixels:.r..|r..r:size=4');
+  setValue(el('New color'), '#123456', 'input');
+  button('Add')[0].click();
+  el('Fill').click();
+  mouse('mousedown', 2, 0);   // the empty cells joined to it
+  expect(look()).toBe('pixels:.raa|raar:a=#123456,size=4');
+  button('Add frame')[0].click();
+  expect(document.querySelector('.spd98-frame')!.textContent).toBe('Frame 2 of 2');
+  setValue(el('Grid width'), '2');
+  expect(readPixels(look())!.frames).toEqual([['.r', 'ra'], ['.r', 'ra']]);
+  button('Remove')[0].click();
+  button('OK')[0].click();
+  expect(await done).toBe('pixels:.r|ra:a=#123456,size=4');
+});
+
+test('Convert to pixels turns a preset into its grid; Preset goes back', async () => {
+  const done = editSprite(document, { backend: {} as never, look: 'sprite:coin:seed=2' });
+  button('Convert to pixels')[0].click();
+  expect(look()).toMatch(/^pixels:/);
+  expect(el('Pixel sprite').checked).toBe(true);
+  el('Preset sprite').click();
+  expect(look()).toBe('sprite:coin:seed=2');
+  button('Cancel')[0].click();
+  await done;
+});
+
+test('Copy look and Export PNG', async () => {
+  const clipboardSetText = vi.fn(async () => {});
+  const showSaveDialog = vi.fn(async () => 'C:\\sprites\\coin.png');
+  const written: Uint8Array[] = [];
+  const backend = { clipboardSetText, showSaveDialog,
+    fioOpen: vi.fn(async () => ({ id: 7 })), fioWrite: vi.fn(async (_id: number, _pos: number, b: Uint8Array) => { written.push(b); }), fioClose: vi.fn(async () => {}) };
+  const done = editSprite(document, { backend: backend as never, look: 'sprite:coin' });
+  button('Copy look')[0].click();
+  await flush();
+  expect(clipboardSetText).toHaveBeenCalledWith('"sprite:coin"');
+  button('Export PNG...')[0].click();
+  await vi.waitFor(() => expect(written).toHaveLength(1));
+  expect([...written[0].slice(1, 4)].map(c => String.fromCharCode(c)).join('')).toBe('PNG');
+  expect(showSaveDialog.mock.calls[0]).toContain('coin.png');
+  expect(document.querySelector('.spd98-message')!.textContent).toMatch(/^Saved C:\\sprites\\coin.png/);
+  button('Cancel')[0].click();
+  await done;
+});
+
+test('Describe with AI: a small request, a repair round, and ideas to use', async () => {
+  const replies = ['[{"name":"bat","look":"sprite:batt"}]', '[{"name":"bat","look":"sprite:bat:color=purple"},{"name":"night","look":"bat:color=navy,seed=5"}]'];
+  const aiChat = vi.fn(async () => replies.shift()!);
+  const loadSettings = vi.fn(async () => ({ model: 'qwen', baseUrl: 'http://x/v1', thinking: 'high', maxTokens: 65536 }));
+  const done = editSprite(document, { backend: { aiChat, loadSettings } as never });
+  button('Ask AI')[0].click();
+  await flush();
+  expect(document.querySelector('.spd98-ai-status')!.textContent).toBe('Describe the sprite first.');
+  setValue(el('Describe the sprite'), 'a purple bat', 'input');
+  button('Ask AI')[0].click();
+  await vi.waitFor(() => expect(document.querySelectorAll('.spd98-idea')).toHaveLength(2));
+  expect(aiChat).toHaveBeenCalledTimes(2);
+  const call = aiChat.mock.calls[0] as unknown as [string, string, string, { content: string }[], string, { maxTokens: number }];
+  expect(call[3][1].content).toContain('a purple bat');
+  expect([call[4], call[5].maxTokens]).toEqual(['low', 8192]);
+  expect(document.querySelector('.spd98-ai-status')!.textContent).toMatch(/^2 ideas/);
+  [...document.querySelectorAll<HTMLButtonElement>('.spd98-idea button')][1].click();
+  expect(look()).toBe('sprite:bat:color=navy,seed=5');
+  button('OK')[0].click();
+  expect(await done).toBe('sprite:bat:color=navy,seed=5');
+});

@@ -6,7 +6,7 @@
 // by a small local model.
 
 import { closest } from '../audio/recipe';
-import { BLACK, mix, parseColor, type Rgb } from './colors';
+import { BLACK, CSS_COLORS, mix, parseColor, rgbHex, type Rgb } from './colors';
 import { colorError, parseGrid, type PixelFrame } from './pixels';
 import { PRESET_ALIASES, PRESET_NAMES, PRESETS, presetOf } from './presets';
 
@@ -247,4 +247,38 @@ function parsePixels(body: string): ParsedSprite {
     speed: num(t, 'speed', errors, warnings) ?? null,
   };
   return errors.length ? { spec: null, errors, warnings } : { spec, errors, warnings };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Writing recipes (the sprite designer): a preset and the settings that differ from its defaults, in the shortest form.
+
+/** A colour as a recipe writes it: its CSS name when it has one, else #rrggbb. */
+export function colorText(c: Rgb): string {
+  for (const [name, v] of CSS_COLORS) if (v[0] === c[0] && v[1] === c[1] && v[2] === c[2]) return name;
+  return rgbHex(c);
+}
+
+const same = (a: Rgb | null, b: Rgb | null): boolean => a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
+const short = (n: number): string => String(Number(n.toFixed(2)));
+
+/** The full spec of a preset with no tweaks. */
+export function presetDefaults(preset: string): PresetSpec {
+  return spriteSpec(`sprite:${PRESETS[preset] ? preset : 'hero'}`) as PresetSpec;
+}
+
+/** The recipe of a preset spec: "sprite:name" and only the settings that differ from the preset's. */
+export function writePreset(spec: PresetSpec): string {
+  const d = presetDefaults(spec.preset);
+  const parts: string[] = [];
+  if (!same(spec.color, d.color)) parts.push(`color=${colorText(spec.color)}`);
+  if (!same(spec.color2, d.color2)) parts.push(`color2=${colorText(spec.color2)}`);
+  if (spec.size !== d.size) parts.push(`size=${spec.size}`);
+  if (spec.seed !== d.seed) parts.push(`seed=${spec.seed}`);
+  const auto = PRESETS[spec.preset].outline === false ? null : autoOutline(spec.color);
+  if (!same(spec.outline, auto)) parts.push(`outline=${spec.outline ? colorText(spec.outline) : 'none'}`);
+  if (Math.abs(spec.shade - d.shade) > 0.005) parts.push(`shade=${short(spec.shade)}`);
+  if (Math.abs(spec.detail - d.detail) > 0.005) parts.push(`detail=${short(spec.detail)}`);
+  if (spec.flip) parts.push(`flip=${spec.flip}`);
+  if (spec.speed !== null) parts.push(`speed=${short(spec.speed)}`);
+  return `sprite:${spec.preset}${parts.length ? ':' + parts.join(',') : ''}`;
 }

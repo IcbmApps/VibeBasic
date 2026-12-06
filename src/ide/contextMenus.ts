@@ -130,7 +130,7 @@ export function codeMenu(env: ContextMenuEnv, toggleBreakpoint?: () => void): Po
     c('cut'), c('copy'), c('paste'), c('selectAll'),
     SEP, c('listMembers'), c('quickInfo'), c('parameterInfo'), c('completeWord'),
     SEP, toggleBreakpoint ? { ...breakpoint, action: toggleBreakpoint } : breakpoint, c('runToCursor'), c('addWatch'), c('quickWatch'),
-    SEP, c('viewObject', 'View Object'),
+    SEP, c('viewObject', 'View Object'), c('spriteDesigner', 'Edit Sprite...'),
     SEP, c('askAi'),
   ];
 }

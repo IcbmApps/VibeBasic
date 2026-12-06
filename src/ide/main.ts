@@ -22,6 +22,7 @@ import { createProjectExplorer, registerProjectActions, type ProjectExplorer } f
 import { showComponents, showProjectProperties } from './projectDialogs';
 import { showOptions } from './optionsDialog';
 import { showMenuEditor } from './menuEditor';
+import { spriteDesignerAction } from './spriteDesigner';
 import { makeAppFlow } from '../build/makeApp';
 import { FileController } from './fileController';
 import { showNewProjectDialog } from './newProjectDialog';
@@ -74,6 +75,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     const v = state.activeView;
     if (state.mode === 'design' && v.kind === 'designer') afterCommit(() => showMenuEditor(state, v.formId, doc));
   };
+  actions.spriteDesigner = () => { if (state.mode === 'design') void spriteDesignerAction(state, backend, doc); };
   actions.askAi = () => { void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc); };
   // the AI Wizard of the New Project dialog: Ask AI on the new Form1 with the wizard's own dialog (description and improvements)
   const runWizard = () => {

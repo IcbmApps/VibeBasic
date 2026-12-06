@@ -256,7 +256,7 @@ test('code window: Edit, IntelliSense, breakpoint and watch commands; Select All
   rightClick(view.contentDOM);
   expect(entries()).toEqual(['Cut (off)', 'Copy (off)', 'Paste', 'Select All', '-',
     'List Members', 'Quick Info', 'Parameter Info', 'Complete Word', '-',
-    'Toggle Breakpoint', 'Run To Cursor (off)', 'Add Watch... (off)', 'Quick Watch... (off)', '-', 'View Object', '-', 'Ask AI... (off)']);
+    'Toggle Breakpoint', 'Run To Cursor (off)', 'Add Watch... (off)', 'Quick Watch... (off)', '-', 'View Object', 'Edit Sprite... (off)', '-', 'Ask AI... (off)']);
   entry('Select All').click();
   expect(view.state.selection.main.to - view.state.selection.main.from).toBe(3);
   rightClick(view.contentDOM);

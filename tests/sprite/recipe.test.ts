@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isSpriteLook, parseSprite, spriteSpec, SpriteError, type PixelsSpec, type PresetSpec } from '../../src/sprite/recipe';
+import { autoOutline, colorText, isSpriteLook, parseSprite, presetDefaults, spriteSpec, SpriteError, writePreset, type PixelsSpec, type PresetSpec } from '../../src/sprite/recipe';
 import { parseColor } from '../../src/sprite/colors';
 import { PRESET_NAMES, PRESETS, presetOf } from '../../src/sprite/presets';
 
@@ -94,4 +94,24 @@ test('pixels errors name the row and the fix', () => {
 test('spriteSpec throws a SpriteError with the first problem', () => {
   expect(() => spriteSpec('sprite:allien')).toThrow(SpriteError);
   expect(() => spriteSpec('sprite:allien')).toThrow(/Did you mean "alien"/);
+});
+
+test('writePreset writes only what differs from the preset, and reads back the same', () => {
+  for (const name of PRESET_NAMES) expect(writePreset(presetDefaults(name))).toBe(`sprite:${name}`);
+  const looks = ['sprite:alien:color=orange,seed=7', 'sprite:knight:color=navy,color2=gold,size=5', 'sprite:ship:outline=none,flip=x,speed=0',
+    'sprite:slime:color=#12ab34,outline=white,shade=0.2,detail=0.9'];
+  for (const look of looks) {
+    const text = writePreset(preset(look));
+    expect(preset(text)).toEqual(preset(look));
+  }
+  expect(writePreset(preset('sprite:alien:color=orange,seed=7'))).toBe('sprite:alien:color=orange,seed=7');
+  // the automatic outline follows the colour; the old one is now a chosen outline
+  const orange = parseColor('orange')!;
+  expect(writePreset({ ...presetDefaults('alien'), color: orange, outline: autoOutline(orange) })).toBe('sprite:alien:color=orange');
+  expect(writePreset({ ...presetDefaults('alien'), color: orange })).toMatch(/^sprite:alien:color=orange,outline=#/);
+});
+
+test('colorText: a CSS name when there is one, else #rrggbb', () => {
+  expect(colorText([255, 0, 0])).toBe('red');
+  expect(colorText([18, 171, 52])).toBe('#12ab34');
 });
