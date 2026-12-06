@@ -112,6 +112,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   actions.runTestFix = () => { if (state.mode === 'design' && !state.busy) afterCommit(() => { if (!state.busy) void runTestAndFix(state, backend, doc); }); };
   actions.improveAi = () => { if (state.mode === 'design' && !state.busy) afterCommit(() => { if (!state.busy) void improveWithAi(state, backend, doc); }); };
   actions.aiLog = () => { void showAiLog(doc, text => backend.clipboardSetText(text)); };
+  actions.switchAi = () => { void import('../ai/switchDialog').then(async m => { if (await m.switchAiDialog(backend, doc) === 'options') await showOptions(state, backend, doc, 'AI'); }); };
   const recent = new RecentProjects(backend);
   const fc = new FileController(state, backend, doc, recent);
   fc.onProjectReplaced = () => {

@@ -3,13 +3,14 @@ import type { Backend } from '../backend/backend';
 import { check, optionsTabs } from '../ide/optionsDialog';
 import { field } from '../ide/projectDialogs';
 import { createCombo } from '../ui98/combo';
-import { messageBox98 } from '../ui98/dialogs';
+import { inputBox98, messageBox98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { addAiLogEntry, redactUrl } from './aiLog';
 import { probeVision } from './detect';
 import { nearestEffort, probeEfforts } from './effort';
-import { THINKING_LEVELS, THINKING_LABELS, MAX_OUTPUT_TOKENS, validMaxTokens, defaultAiSettings, loadAiSettings, updateAiSettings } from './settings';
-import type { AiModel, FormPicture, ServerKind, Thinking } from './types';
+import { THINKING_LEVELS, THINKING_LABELS, MAX_OUTPUT_TOKENS, MAX_PRESET_NAME, validMaxTokens, defaultAiSettings, loadAiSettings, updateAiSettings,
+  applyPreset, currentPreset, presetFrom, presetSummary, sameName, withPreset } from './settings';
+import type { AiModel, AiPreset, AiSettings, FormPicture, ServerKind, Thinking } from './types';
 import type { LanBackend } from './lanTypes';
 
 export { THINKING_LABELS };
@@ -22,14 +23,20 @@ const PICTURE_LABELS: Record<FormPicture, string> = { auto: 'Auto', off: 'Off' }
 export function buildAiTab(backend: AiBackend, doc: Document = document) {
   const d = defaultAiSettings();
   const baseUrl = h('input', { type: 'text', value: d.baseUrl });
-  const model = createCombo({ items: [], value: d.model, editable: true, onChange: () => { dirty.model = true; } });
-  const hardModel = createCombo({ items: [], value: '', editable: true, onChange: () => { dirty.hardModel = true; } });
-  const thinking = createCombo({ items: THINKING_LEVELS.map(t => THINKING_LABELS[t]), value: THINKING_LABELS[d.thinking], editable: false, onChange: () => { dirty.thinking = true; } });
+  const model = createCombo({ items: [], value: d.model, editable: true, onChange: () => { dirty.model = true; syncPreset(); } });
+  const hardModel = createCombo({ items: [], value: '', editable: true, onChange: () => { dirty.hardModel = true; syncPreset(); } });
+  const thinking = createCombo({ items: THINKING_LEVELS.map(t => THINKING_LABELS[t]), value: THINKING_LABELS[d.thinking], editable: false, onChange: () => { dirty.thinking = true; syncPreset(); } });
   const apiKey = h('input', { type: 'password', value: '', autocomplete: 'off' });
   const fast = check('Fast follow-up rounds', false);
   const maxTokens = h('input', { type: 'number', min: '1', max: String(MAX_OUTPUT_TOKENS), step: '1', value: String(d.maxTokens) });
   const validate = (): string | null => /^\d+$/.test(maxTokens.value.trim()) && validMaxTokens(Number(maxTokens.value)) ? null : `Output budget must be a whole number from 1 to ${MAX_OUTPUT_TOKENS} tokens.`;
-  const picture = createCombo({ items: [PICTURE_LABELS.auto, PICTURE_LABELS.off], value: PICTURE_LABELS.auto, editable: false, onChange: () => { dirty.picture = true; } });
+  const picture = createCombo({ items: [PICTURE_LABELS.auto, PICTURE_LABELS.off], value: PICTURE_LABELS.auto, editable: false, onChange: () => { dirty.picture = true; syncPreset(); } });
+  // Presets: saved servers and models to switch between (Save As and Delete are stored at once; picking one fills the fields)
+  let presets: AiPreset[] = [];
+  const NONE = '(none)';
+  const preset = createCombo({ items: [NONE], value: NONE, editable: false, onChange: v => { const p = presets.find(x => x.name === v); if (p) usePreset(p); syncPreset(); } });
+  const savePreset = h('button', { type: 'button', title: 'Save the settings below as a preset, to switch back to them later' }, 'Save As Preset...');
+  const deletePreset = h('button', { type: 'button', disabled: true }, 'Delete Preset');
   const test = h('button', { type: 'button' }, 'Test Connection');
   const canSearch = backend.kind === 'tauri' && !!backend.aiLanNetworks && !!backend.aiLanScan;
   const search = h('button', { type: 'button', disabled: !canSearch, title: canSearch ? 'Find AI servers on this computer, your LAN or Tailscale' : 'LAN search is available in the VibeBasic desktop app.' }, 'Search LAN...');
@@ -52,6 +59,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
   let saved = d;
   const loading = loadAiSettings(backend).then(s => {
     saved = s;
+    presets = s.presets ?? [];
     if (!dirty.baseUrl) baseUrl.value = s.baseUrl;
     if (!dirty.apiKey) apiKey.value = s.apiKey;
     if (!dirty.thinking) thinking.setValue(THINKING_LABELS[s.thinking]);
@@ -60,7 +68,60 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
     if (!dirty.picture) picture.setValue(PICTURE_LABELS[s.formPicture ?? 'auto']);
     if (!dirty.model) { model.setValue(s.model); if (s.model) model.setItems([s.model]); }
     if (!dirty.hardModel) { hardModel.setValue(s.hardModel ?? ''); hardModel.setItems(['', ...(s.hardModel ? [s.hardModel] : [])]); }
+    syncPreset();
   }).catch(() => {});
+
+  /** The settings as the fields show them now (with what Test Connection found for their server and model). */
+  const shown = (): AiSettings => {
+    const url = baseUrl.value.trim(), m = model.getValue().trim(), hard = hardModel.getValue().trim();
+    return { baseUrl: url, model: m, ...(hard ? { hardModel: hard } : {}), apiKey: apiKey.value, thinking: thinkingOf(thinking.getValue()),
+      maxTokens: Number(maxTokens.value) || d.maxTokens!, ...testedFor(url, m), fastFollowUp: fast.input.checked,
+      ...(picture.getValue() === PICTURE_LABELS.off ? { formPicture: 'off' as const } : {}) };
+  };
+  /** The Preset box shows the preset the fields match (else none), and lists every preset. */
+  const syncPreset = () => {
+    preset.setItems([NONE, ...presets.map(p => p.name)]);
+    const now = currentPreset({ ...shown(), presets });
+    preset.setValue(now?.name ?? NONE);
+    preset.el.title = now ? presetSummary(now) : '';
+    deletePreset.disabled = !now;
+  };
+  /** Fills the fields from preset `p` (OK makes it the settings). */
+  const usePreset = (p: AiPreset) => {
+    const s = applyPreset(saved, p);
+    // what the preset knows of its model (context size, server kind, vision) is kept, as for the stored settings
+    saved = { ...saved, baseUrl: s.baseUrl, model: s.model, contextTokens: s.contextTokens, serverKind: s.serverKind, vision: s.vision };
+    tested = null;
+    baseUrl.value = s.baseUrl; apiKey.value = s.apiKey; thinking.setValue(THINKING_LABELS[s.thinking]);
+    fast.input.checked = s.fastFollowUp === true; maxTokens.value = String(s.maxTokens); picture.setValue(PICTURE_LABELS[s.formPicture ?? 'auto']);
+    model.setValue(s.model); model.setItems(s.model ? [s.model] : []);
+    hardModel.setValue(s.hardModel ?? ''); hardModel.setItems(['', ...(s.hardModel ? [s.hardModel] : [])]);
+    for (const k of Object.keys(dirty) as (keyof typeof dirty)[]) dirty[k] = true;
+  };
+  /** Stores the preset list now (Save As and Delete do not wait for OK). */
+  const storePresets = (list: AiPreset[]) => updateAiSettings(backend, cur => ({ ...cur, presets: list.length ? list : undefined }))
+    .then(() => { presets = list; syncPreset(); })
+    .catch(async e => { await messageBox98(doc, { prompt: `Could not save the AI presets: ${e instanceof Error ? e.message : String(e)}`, title: 'VibeBasic', buttons: 48 }); });
+  savePreset.addEventListener('click', () => { void (async () => {
+    await loading;
+    const invalid = validate();
+    if (invalid) { await messageBox98(doc, { prompt: invalid, title: 'VibeBasic', buttons: 48 }); return; }
+    const s = shown();
+    const suggested = currentPreset({ ...s, presets })?.name ?? (s.model || 'My AI');
+    const name = (await inputBox98(doc, { prompt: `A name for this preset (${s.model || 'no model'}):`, title: 'Save As Preset', defaultText: suggested })).trim().slice(0, MAX_PRESET_NAME);
+    if (!name) return;
+    const old = presets.find(p => sameName(p.name, name));
+    if (old && await messageBox98(doc, { prompt: `Replace the preset "${old.name}"?`, title: 'Save As Preset', buttons: 36 }) !== 6) return;
+    await storePresets(withPreset(presets, presetFrom(old?.name ?? name, s)));
+  })(); });
+  deletePreset.addEventListener('click', () => { void (async () => {
+    const p = presets.find(x => x.name === preset.getValue());
+    if (!p || await messageBox98(doc, { prompt: `Delete the preset "${p.name}"? The settings below stay as they are.`, title: 'Delete Preset', buttons: 36 }) !== 6) return;
+    await storePresets(presets.filter(x => x !== p));
+  })(); });
+  for (const el of [baseUrl, apiKey, maxTokens]) el.addEventListener('input', () => syncPreset());
+  fast.input.addEventListener('change', () => syncPreset());
+  for (const c of [model, hardModel, thinking, picture]) c.el.addEventListener('input', () => syncPreset());
 
   search.addEventListener('click', () => { void (async () => {
     if (!canSearch || probing) return;
@@ -153,6 +214,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
   return {
     label: 'AI',
     content: h('div', { class: 'dlgform98' },
+      field('Preset:', h('div', { style: 'display:flex;gap:8px;align-items:center' }, preset.el, savePreset, deletePreset)),
       field('Base URL:', baseUrl), field('Model:', model.el), field('Model for hard problems:', hardModel.el), field('API Key (optional):', apiKey), field('Thinking:', thinking.el),
       field('Output budget (tokens):', maxTokens), field('Send form picture:', picture.el), fast.el, h('div', { style: 'display:flex;gap:8px' }, test, search),
       h('div', {}, 'For Ollama on another PC use http://<its IP>:11434/v1'),
@@ -160,21 +222,25 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
       h('div', {}, 'Reasoning and the final answer share this budget. The context limit also includes input and images.'),
       h('div', {}, 'Fast follow-up rounds: the check-and-fix retry and Change... think Low.'),
       h('div', {}, 'Model for hard problems (optional, same server): Ask AI picks it, at Effort Thorough, when you ask about the same thing a third time.'),
-      h('div', {}, 'Send form picture: Auto shows form mode a picture of the form when the model can see pictures.')),
+      h('div', {}, 'Send form picture: Auto shows form mode a picture of the form when the model can see pictures.'),
+      h('div', {}, 'Presets keep a server, model and these settings under a name. Pick one to fill the fields, or use Tools > Switch AI.')),
     validate,
     apply() {
       return loading
         .then(() => {
           const invalid = validate();
           if (invalid) return messageBox98(doc, { prompt: invalid, title: 'VibeBasic', buttons: 48 }).then(() => {});
-          const url = baseUrl.value.trim(), m = model.getValue().trim(), hard = hardModel.getValue().trim();
-          return updateAiSettings(backend, () => ({ baseUrl: url, model: m, ...(hard ? { hardModel: hard } : {}), apiKey: apiKey.value, thinking: thinkingOf(thinking.getValue()), maxTokens: Number(maxTokens.value), ...testedFor(url, m), fastFollowUp: fast.input.checked,
-            ...(picture.getValue() === PICTURE_LABELS.off ? { formPicture: 'off' as const } : {}) }));
+          const s = shown();
+          // the presets as stored now (Save As and Delete stored them already); the current one learns what Test Connection found
+          return updateAiSettings(backend, cur => {
+            const list = (cur.presets ?? []).map(p => { const now = currentPreset({ ...s, presets: [p] }); return now ? presetFrom(p.name, { ...p, ...s }) : p; });
+            return { ...s, ...(list.length ? { presets: list } : {}) };
+          });
         })
         .catch(async e => { await messageBox98(doc, { prompt: `Could not save the AI settings: ${e instanceof Error ? e.message : String(e)}`, title: 'VibeBasic', buttons: 48 }); });
     },
     // exposed for tests
-    controls: { maxTokens, baseUrl, model, hardModel, apiKey, thinking, fast: fast.input, picture, test, testConnection },
+    controls: { maxTokens, baseUrl, model, hardModel, apiKey, thinking, fast: fast.input, picture, test, testConnection, preset, savePreset, deletePreset },
   };
 }
 

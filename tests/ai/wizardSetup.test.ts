@@ -30,8 +30,10 @@ test('the wizard continues after AI setup has finished saving the model', async 
   press('Create');
   await vi.waitFor(() => expect(document.querySelector('.dlg98')!.textContent).toContain('Set up the AI server'));
   press('OK');
-  await vi.waitFor(() => expect(document.querySelector('.cb98-input')).not.toBeNull());
-  const model = document.querySelector<HTMLInputElement>('.cb98-input')!;
+  // the Model box (the Preset box comes first)
+  const modelBox = () => [...document.querySelectorAll('.dlgform98-row')].find(r => r.firstElementChild?.textContent === 'Model:')?.querySelector<HTMLInputElement>('.cb98-input');
+  await vi.waitFor(() => expect(modelBox()).toBeTruthy());
+  const model = modelBox()!;
   model.value = 'local-model';
   model.dispatchEvent(new Event('change', { bubbles: true }));
   press('OK');

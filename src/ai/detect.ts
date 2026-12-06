@@ -59,7 +59,11 @@ async function saveFound(backend: Pick<Backend, 'loadSettings' | 'saveSettings'>
   if (!Object.keys(found).length) return;
   try {
     await updateAiSettings(backend, cur =>
-      (cur.baseUrl.trim() === s.baseUrl.trim() && cur.model.trim() === s.model.trim() ? { ...cur, ...found } : null));
+      (cur.baseUrl.trim() === s.baseUrl.trim() && cur.model.trim() === s.model.trim() ? {
+        ...cur, ...found,
+        // a preset of the same server and model learns it too, so switching back to it does not lose it
+        ...(cur.presets ? { presets: cur.presets.map(p => (p.baseUrl.trim() === s.baseUrl.trim() && p.model.trim() === s.model.trim() ? { ...p, ...found } : p)) } : {}),
+      } : null));
   } catch { /* not saved: found again next session */ }
 }
 

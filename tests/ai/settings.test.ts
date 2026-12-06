@@ -98,7 +98,7 @@ test('test connection fills models and reports', async () => {
   okButton().click();
   await p;
   expect(tab.controls.test.disabled).toBe(false);
-  tab.content.querySelector<HTMLElement>('.cb98-arrow')!.click();
+  tab.controls.model.el.querySelector<HTMLElement>('.cb98-arrow')!.click();
   expect(document.querySelector('.popup98-layer .cb98-item')!.textContent).toBe('qwen2.5-coder:14b');
 });
 test('test connection selects first model when Model is empty, keeps a chosen one', async () => {
@@ -124,7 +124,7 @@ test('test connection fixes the case of a typed model name', async () => {
 });
 test('settings text fields have OS auto-capitalisation and correction off', () => {
   const tab = buildAiTab(fakeBackend(), document);
-  for (const el of [tab.controls.baseUrl, tab.content.querySelector('.cb98-input')!]) {
+  for (const el of [tab.controls.baseUrl, tab.controls.model.el.querySelector('.cb98-input')!]) {
     expect(el.getAttribute('autocapitalize')).toBe('off');
     expect(el.getAttribute('autocorrect')).toBe('off');
     expect(el.getAttribute('spellcheck')).toBe('false');
