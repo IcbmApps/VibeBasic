@@ -7,6 +7,8 @@
 //   npm run release:local -- --tag v1.2.3    another tag
 //   npm run release:local -- --only linux    one platform (windows or linux)
 //   npm run release:local -- --no-upload     build and keep the files in release-files/<version>, do not upload
+//   npm run release:local -- --ref main      build a commit without a tag (its package.json version), into
+//                                            release-files/<version>-<commit>; never uploads
 //
 // The source is the tag as committed, checked out in a temporary worktree, whatever this checkout holds. The Linux
 // machine is LINUX_BUILD_HOST (user@host) from the environment or the git-ignored .env.local. Each platform runs its
@@ -21,10 +23,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const pkgVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const ref = opt('--ref');
 const tag = opt('--tag') ?? `v${pkgVersion}`;
-const version = tag.replace(/^v/, '');
 const only = opt('--only');
-const upload = !args.includes('--no-upload');
+const upload = !ref && !args.includes('--no-upload');
 const platforms = only ? [only] : ['windows', 'linux'];
 if (platforms.some(p => p !== 'windows' && p !== 'linux')) fail(`--only takes windows or linux, not ${only}`);
 if (platforms.includes('windows') && process.platform !== 'win32') fail('The Windows download is built on Windows: use --only linux here.');
@@ -44,9 +46,9 @@ function git(...a) {
   if (r.status !== 0) fail(`git ${a.join(' ')}: ${r.stderr.trim()}`);
   return r.stdout.trim();
 }
-const commit = git('rev-parse', `${tag}^{commit}`);
-const tagVersion = JSON.parse(git('show', `${tag}:package.json`)).version;
-if (tagVersion !== version) fail(`Tag ${tag} does not match its package.json version ${tagVersion}`);
+const commit = git('rev-parse', `${ref ?? tag}^{commit}`);
+const version = JSON.parse(git('show', `${commit}:package.json`)).version;
+if (!ref && version !== tag.replace(/^v/, '')) fail(`Tag ${tag} does not match its package.json version ${version}`);
 
 // rustup's cargo is not always on PATH in Windows shells
 const env = { ...process.env };
@@ -54,10 +56,10 @@ const pathKey = Object.keys(env).find(k => k.toUpperCase() === 'PATH') ?? 'PATH'
 const cargoBin = join(homedir(), '.cargo', 'bin');
 if (existsSync(cargoBin)) env[pathKey] = `${cargoBin}${delimiter}${env[pathKey] ?? ''}`;
 
-const out = join(root, 'release-files', version);
+const out = join(root, 'release-files', ref ? `${version}-${commit.slice(0, 7)}` : version);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-console.log(`Release ${tag} (${commit.slice(0, 7)}): ${platforms.join(' and ')}; files in ${out}`);
+console.log(`Release ${ref ? `of ${ref}` : tag} (${commit.slice(0, 7)}): ${platforms.join(' and ')}; files in ${out}`);
 
 /** Runs a command with each output line prefixed, also into a log file; resolves on exit 0. */
 function run(label, cmd, cmdArgs, { cwd = root, shell = false, input } = {}) {
@@ -81,7 +83,7 @@ function run(label, cmd, cmdArgs, { cwd = root, shell = false, input } = {}) {
 }
 
 async function buildWindows() {
-  const wt = join(tmpdir(), `vibebasic-release-${version}`);
+  const wt = join(tmpdir(), `vibebasic-release-${version}-${commit.slice(0, 7)}`);
   spawnSync('git', ['worktree', 'remove', '--force', wt], { cwd: root });
   rmSync(wt, { recursive: true, force: true });
   // The tests read sources byte for byte, as committed (LF).
