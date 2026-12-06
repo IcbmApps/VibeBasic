@@ -4,6 +4,10 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-06
+
+**Game3DView**, a 3D game control in the style of 1990s console games, drawn by VibeBasic's own low-resolution renderer. Plus **AI presets** to switch between servers and models, and an Ask AI that plays a GameView game before it shows its answer.
+
 ### Added
 - **Game3DView**, a 3D game control in the style of 1990s console games (component VBGAME3D.OCX, with no VB6 counterpart). It works like GameView, in three dimensions. `Set p = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)` adds an object. Shapes are written as text: boxes, spheres, cylinders, cones, pyramids and planes (`"box:4x1x2:gray"`, `"sphere:1:yellow"`, `"plane:60x60:green"`), and pixel-art sprites or pictures that always face the camera (`"sprite:tree"`, `"@name"`, `"tree.png"`). `o.Texture = "grass"` puts a texture on an object without a picture file. There are 12 texture words (checker, bricks, grass, stone, wood, water, sand, dirt, metal, tiles, lava, crate), and a colour tints them (`"bricks:gray"`). A sprite or picture file works as a texture too, and TextureSize repeats it.
   - **Movement and collisions as in GameView**: X, Y, Z, VX, VY, VZ, AX, AY, AZ, Yaw, Pitch, Roll, Spin, Speed along the heading, Move, Strafe, Turn, PointTo, MoveTo with Arrived, Touching, Overlaps and a Collision event. Objects can be built from parts: `o.Parent = car` makes a part move and turn with the car.
