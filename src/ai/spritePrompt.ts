@@ -1,9 +1,9 @@
 // The sprite designer's "Describe with AI": a small request that turns a description ("a small purple bat with big eyes") into a few
 // sprite looks to choose from. Short enough for a local model with a 4k context: the system prompt is the recipe language only, and
 // the answer is a little JSON array. A wrong look gets one repair round with the parser's messages (repairSpriteRequest).
-import { KEYS, parseSprite } from '../sprite/recipe';
+import { PRESET_KEYS, parseSprite } from '../sprite/recipe';
 import { PRESETS, presetOf } from '../sprite/presets';
-import { BUILTIN_LETTERS } from '../sprite/pixels';
+import { GRID_TEXT, PARTS_TEXT } from './spriteText';
 import { readPixels, writePixels } from '../sprite/pixelEdit';
 import { stripThinking } from './clean';
 import type { TextMessage } from './types';
@@ -13,10 +13,11 @@ export const SPRITE_VARIANTS = 3;
 const SYSTEM = [
   'You design small pixel-art sprites for a 2D game. Each sprite is a look: "sprite:" and a preset, then optionally a colon and settings separated by commas.',
   `Presets: ${Object.entries(PRESETS).map(([n, p]) => `${n} (${p.about})`).join(', ')}.`,
-  `Settings: ${KEYS.map(k => `${k.key} (${k.help})`).join(', ')}. Colours are CSS names such as "purple" or "#rrggbb".`,
+  `Settings: ${PRESET_KEYS.map(k => `${k.key} (${k.help})`).join(', ')}. Colours are CSS names such as "purple" or "#rrggbb".`,
   'Examples: "sprite:bat:color=purple", "sprite:alien:color=orange,seed=7", "sprite:knight:color=navy,color2=gold", "sprite:tree:seed=3,size=4".',
-  'Use a preset whenever one is close: change its colours, seed and size. Only when no preset fits, draw a grid: "pixels:" then rows split by |,',
-  `one letter a pixel, . for empty, every row the same length, then a colon and colours for the letters: "pixels:.rr.|rrrr|.rr.:r=red". Built-in letters: ${BUILTIN_LETTERS}.`,
+  'Use a preset whenever one is close: change its colours, seed and size. For any animal or person, use animal or person and name its parts:',
+  PARTS_TEXT,
+  GRID_TEXT,
   'Answer with ONLY a JSON array, no prose: [{"name": "bat", "look": "sprite:bat:color=purple"}].',
   'name: one short lower-case word (letters and digits). Make each variant clearly different.',
 ].join('\n');
@@ -71,10 +72,14 @@ export function parseSpriteReply(reply: string): SpriteReply {
     let look = normalizeLook(raw);
     let r = parseSprite(look);
     if (!r.spec) { problems.push(`"${raw.trim()}": ${r.errors[0]}`); return; }
-    // rows of different lengths are drawn padded: give the look with the padding, so it is clean when used
-    if (r.spec.kind === 'pixels' && r.warnings.length) {
+    // a grid is given in full (rows of different lengths padded, a mirrored half written out), shaded and cleaned unless it says
+    if (r.spec.kind === 'pixels') {
       const m = readPixels(look);
-      if (m) { look = writePixels(m); r = parseSprite(look); }
+      if (m) {
+        if (!/(^|[,:;])\s*(shade|shading)\s*=/i.test(look)) m.shade = 0.5;
+        m.clean = true;
+        look = writePixels(m); r = parseSprite(look);
+      }
     }
     let name = cleanName(o.name, i);
     for (let k = 2; used.has(name); k++) name = `${cleanName(o.name, i)}${k}`;

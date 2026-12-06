@@ -47,6 +47,8 @@ export interface VBObject {
   asType?(typeName: string, strict?: boolean): VBObject | undefined;
   /** A property written by code (a form's Property Let/Set): an assignment does not read it first. */
   codeProperty?(name: string): boolean;
+  /** True when an assignment may add a property the object does not have yet (a GameView sprite's `s.Health = 3`). */
+  readonly expando?: boolean;
   /**
    * The debugger's read (data tips, Locals and Watch property rows): a member's value now, without running any program
    * code, starting a method or loading a form. Undefined when it has no such value (a method, a Property Get, a Public

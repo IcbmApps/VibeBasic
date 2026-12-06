@@ -141,10 +141,29 @@ test('Describe with AI: a small request, a repair round, and ideas to use', asyn
   expect(aiChat).toHaveBeenCalledTimes(2);
   const call = aiChat.mock.calls[0] as unknown as [string, string, string, { content: string }[], string, { maxTokens: number }];
   expect(call[3][1].content).toContain('a purple bat');
-  expect([call[4], call[5].maxTokens]).toEqual(['low', 8192]);
+  expect([call[4], call[5].maxTokens]).toEqual(['low', 16384]);
   expect(document.querySelector('.spd98-ai-status')!.textContent).toMatch(/^2 ideas/);
   [...document.querySelectorAll<HTMLButtonElement>('.spd98-idea button')][1].click();
   expect(look()).toBe('sprite:bat:color=navy,seed=5');
   button('OK')[0].click();
   expect(await done).toBe('sprite:bat:color=navy,seed=5');
+});
+
+test('an animal or person shows a list for each part, which writes the look', async () => {
+  const done = editSprite(document, { backend: {} as never, look: 'sprite:animal:ears=floppy,color=pink' });
+  expect(el<HTMLSelectElement>('Part ears').value).toBe('floppy');
+  expect(el<HTMLSelectElement>('Part tail').value).toBe('short');
+  setValue(el<HTMLSelectElement>('Part tail'), 'curly');
+  expect(look()).toBe('sprite:animal:ears=floppy,tail=curly,color=pink');
+  // the accent follows a new colour until it is set
+  setValue(el('Color'), '#ff0000', 'input');
+  expect(look()).toBe('sprite:animal:ears=floppy,tail=curly,color=red');
+  // another preset has no parts; person has its own
+  setValue(el<HTMLSelectElement>('Preset'), 'alien');
+  expect((document.querySelector('.spd98-parts') as HTMLElement).hidden).toBe(true);
+  setValue(el<HTMLSelectElement>('Preset'), 'person');
+  setValue(el<HTMLSelectElement>('Part hat'), 'crown');
+  expect(look()).toBe('sprite:person:hat=crown');
+  button('Cancel')[0].click();
+  expect(await done).toBeNull();
 });

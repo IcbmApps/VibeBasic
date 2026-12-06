@@ -17,7 +17,7 @@ import {
   type PixelModel,
 } from '../sprite/pixelEdit';
 import { PRESETS, PRESET_NAMES, type Group } from '../sprite/presets';
-import { autoOutline, isSpriteLook, parseSprite, writePreset, type Flip, type PresetSpec } from '../sprite/recipe';
+import { autoOutline, isSpriteLook, parseSprite, partsAccent, writePreset, type Flip, type PresetSpec } from '../sprite/recipe';
 import { showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { getCodeWindow } from './codeWindow';
@@ -115,8 +115,8 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   const color2 = h('input', { type: 'color', 'aria-label': 'Accent color' }) as HTMLInputElement;
   const outlineSel = h('select', { 'aria-label': 'Outline' },
     h('option', { value: 'auto' }, 'Auto'), h('option', { value: 'none' }, 'None'), h('option', { value: 'black' }, 'Black'), h('option', { value: 'white' }, 'White'));
-  const range = (label: string, min: number, max: number, step: number) => {
-    const input = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), 'aria-label': label }) as HTMLInputElement;
+  const range = (label: string, min: number, max: number, step: number, aria = label) => {
+    const input = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), 'aria-label': aria }) as HTMLInputElement;
     const value = h('span', { class: 'spd98-value' });
     return { input, value, el: h('label', { class: 'spd98-slider' }, h('span', {}, label), input, value) };
   };
@@ -124,6 +124,23 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   const flipSel = h('select', { 'aria-label': 'Flip' }, h('option', { value: '' }, 'None'), h('option', { value: 'x' }, 'X'), h('option', { value: 'y' }, 'Y'), h('option', { value: 'xy' }, 'XY'));
   const speed = h('input', { type: 'number', min: '0', max: '30', step: '1', class: 'spd98-num', placeholder: 'auto', 'aria-label': 'Speed' }) as HTMLInputElement;
   const variants = h('div', { class: 'spd98-variants', role: 'listbox', 'aria-label': 'Variants' });
+  // the parts of a preset built from parts (animal, person): a list for each, made again when the preset changes
+  const partsRow = h('div', { class: 'spd98-row spd98-parts', hidden: true });
+  let partsOf = '';
+  const renderParts = (spec: PresetSpec) => {
+    const defs = PRESETS[spec.preset].parts;
+    partsRow.hidden = !defs;
+    if (!defs) { partsOf = ''; partsRow.replaceChildren(); return; }
+    if (partsOf !== spec.preset) {
+      partsOf = spec.preset;
+      partsRow.replaceChildren(...Object.entries(defs).map(([part, words]) => {
+        const sel = h('select', { 'aria-label': `Part ${part}`, 'data-part': part }, ...words.map(w => h('option', { value: w }, w))) as HTMLSelectElement;
+        sel.addEventListener('change', () => editPreset(s => ({ ...s, parts: { ...s.parts, [part]: sel.value } })));
+        return h('label', {}, `${part[0].toUpperCase()}${part.slice(1)}: `, sel);
+      }));
+    }
+    for (const sel of partsRow.querySelectorAll('select')) (sel as HTMLSelectElement).value = spec.parts[(sel as HTMLSelectElement).dataset.part!] ?? '';
+  };
   const moreVariants = h('button', { type: 'button', title: 'Sixteen more seeds' }, 'More');
   const toPixels = h('button', { type: 'button', title: 'Turn this sprite into a pixel grid to draw on' }, 'Convert to pixels');
 
@@ -141,7 +158,8 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   const removeFrameBtn = h('button', { type: 'button' }, 'Remove');
   const gridW = h('input', { type: 'number', min: '1', max: '64', class: 'spd98-num', 'aria-label': 'Grid width' }) as HTMLInputElement;
   const gridH = h('input', { type: 'number', min: '1', max: '64', class: 'spd98-num', 'aria-label': 'Grid height' }) as HTMLInputElement;
-  const pixSize = range('Size', 1, 8, 1);
+  const pixSize = range('Size', 1, 8, 1), pixShade = range('Shade', 0, 1, 0.05, 'Pixels shade');
+  const pixClean = choice('checkbox', '', 'Clean', 'Clean up holes and lone pixels');
   const pixOutline = h('select', { 'aria-label': 'Pixels outline' }, h('option', { value: '' }, 'None'), h('option', { value: 'black' }, 'Black'), h('option', { value: 'white' }, 'White'));
 
   // ---- look text, files, AI
@@ -157,6 +175,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
 
   const presetPanel = h('div', { class: 'spd98-panel' },
     h('div', { class: 'spd98-row' }, h('label', {}, 'Preset: ', presetSel), h('label', {}, 'Seed: ', seed), nextSeed),
+    partsRow,
     h('div', { class: 'spd98-row' }, h('label', {}, 'Color: ', color), h('label', {}, 'Accent: ', color2), h('label', {}, 'Outline: ', outlineSel)),
     size.el, detail.el, shade.el,
     h('div', { class: 'spd98-row' }, h('label', {}, 'Flip: ', flipSel), h('label', {}, 'Speed: ', speed)),
@@ -167,8 +186,8 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     h('div', { class: 'spd98-row' }, newColor, addColorBtn, pencil.el, fill.el, mirror.el),
     grid,
     h('div', { class: 'spd98-row' }, prevFrame, frameLabel, nextFrame, addFrameBtn, removeFrameBtn),
-    h('div', { class: 'spd98-row' }, h('label', {}, 'Width: ', gridW), h('label', {}, 'Height: ', gridH), h('label', {}, 'Outline: ', pixOutline)),
-    pixSize.el);
+    h('div', { class: 'spd98-row' }, h('label', {}, 'Width: ', gridW), h('label', {}, 'Height: ', gridH), h('label', {}, 'Outline: ', pixOutline), pixClean.el),
+    pixSize.el, pixShade.el);
 
   const presetSpec = (): PresetSpec | null => { const s = parseSprite(look).spec; return s?.kind === 'preset' ? s : null; };
   const pixelModel = (): PixelModel | null => readPixels(look);
@@ -260,6 +279,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       shade.input.value = String(s.shade); shade.value.textContent = s.shade.toFixed(2);
       flipSel.value = s.flip;
       speed.value = s.speed === null ? '' : String(s.speed);
+      renderParts(s);
       renderVariants(s);
     } else {
       const m = pixelModel();
@@ -268,6 +288,8 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       frameLabel.textContent = `Frame ${editFrame + 1} of ${m.frames.length}`;
       gridW.value = String(width(m)); gridH.value = String(height(m));
       pixSize.input.value = String(m.size); pixSize.value.textContent = String(m.size);
+      pixShade.input.value = String(m.shade); pixShade.value.textContent = String(Number(m.shade.toFixed(2)));
+      pixClean.input.checked = m.clean;
       pixOutline.value = m.outline && ['black', 'white'].includes(m.outline.toLowerCase()) ? m.outline.toLowerCase() : m.outline ? 'black' : '';
       renderSwatches(m);
       drawGrid(m);
@@ -304,7 +326,9 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   color.addEventListener('input', () => editPreset(s => {
     const c = parseColor(color.value)!;
     const keepAuto = !writePreset(s).includes('outline=');
-    const next = { ...s, color: c };
+    // a preset built from parts keeps its accent as its colour, lighter, until the accent is set
+    const autoAccent = !!PRESETS[s.preset].parts && !writePreset(s).includes('color2=');
+    const next = { ...s, color: c, ...(autoAccent ? { color2: partsAccent(c) } : {}) };
     return keepAuto ? { ...next, outline: presetSpecOutline(next) } : next;
   }));
   color2.addEventListener('input', () => editPreset(s => ({ ...s, color2: parseColor(color2.value)! })));
@@ -358,6 +382,8 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   gridW.addEventListener('change', () => editPixels(m => resize(m, Number(gridW.value), height(m))));
   gridH.addEventListener('change', () => editPixels(m => resize(m, width(m), Number(gridH.value))));
   pixSize.input.addEventListener('input', () => editPixels(m => ({ ...m, size: Number(pixSize.input.value) })));
+  pixShade.input.addEventListener('input', () => editPixels(m => ({ ...m, shade: Number(pixShade.input.value) })));
+  pixClean.input.addEventListener('change', () => editPixels(m => ({ ...m, clean: pixClean.input.checked })));
   pixOutline.addEventListener('change', () => editPixels(m => ({ ...m, outline: pixOutline.value || null })));
 
   // ---- events: look, preview, files

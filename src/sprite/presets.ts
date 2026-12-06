@@ -11,6 +11,8 @@
 //   A H G K ...  an upper-case material letter: that material with chance `detail`
 // A mirrored template (the default) gives the left half of each row; `odd` means its last column is the middle one.
 
+import { ANIMAL_PARTS, buildAnimal, buildPerson, PERSON_PARTS, type Built, type PartDefs, type Rand } from './parts';
+
 export type Group = 'character' | 'vehicle' | 'item' | 'scenery' | 'effect';
 
 /** A change from the base frame, applied in order on the full (mirrored, padded) grid. Rows count in template rows. */
@@ -61,6 +63,10 @@ export interface SpritePreset {
   pad?: [number, number];
   /** Frames drawn by code (an explosion): full rows of fixed materials for each frame. */
   make?: (rand: (x: number, y: number, salt: number) => number, detail: number) => string[][];
+  /** The parts the recipe names (parts.ts), each with its words, the default first. */
+  parts?: PartDefs;
+  /** The template and frames built from the parts. */
+  build?: (parts: Record<string, string>, rand: Rand, detail: number) => Built;
 }
 
 const anim = (frames: number[], fps: number, loop = true): SpriteAnim => ({ frames, fps, loop });
@@ -149,6 +155,18 @@ export const PRESETS: Readonly<Record<string, SpritePreset>> = {
     template: ['......#.....', '.....##+....', '#..##x####..', '##.##x###eo.', '#####x######', '##.##x#####.', '#..+#x###...', '....+#......'],
     frames: [{ rows: { 2: '...##x####..', 3: '.#.##x###eo.', 5: '.#.##x#####.', 6: '...+#x###...' } }],
     anims: { idle: anim([0, 1], 3), swim: anim([0, 1], 6), walk: anim([0, 1], 6) }, idle: 'idle',
+  },
+
+  // ---- built from parts (parts.ts)
+  animal: {
+    about: 'any animal, built from parts', group: 'character',
+    color: '#c68642', color2: '#f3dcb0', size: 3, template: [], parts: ANIMAL_PARTS, build: buildAnimal, detail: 0.4,
+    anims: { idle: anim([0, 1], 2), walk: anim([2, 0, 3, 0], 8), fly: anim([0, 2], 6) }, idle: 'idle',
+  },
+  person: {
+    about: 'any person, built from parts', group: 'character',
+    color: '#3b78d8', color2: '#e8c547', size: 3, template: [], parts: PERSON_PARTS, build: (parts) => buildPerson(parts),
+    anims: walkerAnims(), idle: 'idle',
   },
 
   // ---- vehicles
@@ -284,7 +302,7 @@ export const PRESET_NAMES: readonly string[] = Object.keys(PRESETS);
 
 /** Words a small model writes for a preset without reading the list, each to its preset. */
 export const PRESET_ALIASES: Readonly<Record<string, string>> = Object.fromEntries(Object.entries({
-  hero: 'player man boy girl person adventurer human guy character',
+  hero: 'player man boy girl adventurer human guy character',
   knight: 'soldier warrior paladin guard armor armour',
   robot: 'droid android bot mech cyborg',
   ghost: 'spirit spook phantom',

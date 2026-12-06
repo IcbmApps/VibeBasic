@@ -93,6 +93,8 @@ export const SPRITE_METHODS = new Set(['remove', 'moveto', 'stop', 'pointto', 'a
 export class SpriteObject implements VBObject {
   readonly vbTypeName = 'Sprite';
   readonly defaultMember = 'Name';
+  /** `s.Health = 3` adds a property of the program's own. */
+  readonly expando = true;
   constructor(readonly s: Sprite) {}
 
   hasMember(name: string): boolean { const l = lc(name); return SPRITE_PROPS.has(l) || SPRITE_METHODS.has(l) || this.s.extra.has(l); }

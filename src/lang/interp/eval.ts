@@ -1221,10 +1221,12 @@ function* memberSet(f: Frame, base: VBValue | EnumRef | ModuleRef, name: string,
   if (base instanceof NothingT) throw new VBRuntimeError(91);
   if (base instanceof ClassValue) { yield* classSet(f, base, name, args, value, isSet); return; }
   if (!(base instanceof ModuleRef) && !(base instanceof EnumRef) && isObject(base)) {
-    if (!base.hasMember(name)) throw new VBRuntimeError(438);
+    const added = !base.hasMember(name);   // a new property of an expando object: nothing to read first
+    if (added && !base.expando) throw new VBRuntimeError(438);
     if (classesInUse && !(base instanceof RefContainer)) escape(value);
     let wait: void | Promise<void> = undefined;   // a host may finish a property write later (MMControl1.Command = "Play" with Wait)
     if (isSet) wait = base.setMember(name, args, value);
+    else if (added) wait = base.setMember(name, args, isObjectValue(value) ? value : plain(value));
     else if (base.codeProperty?.(name)) wait = base.setMember(name, args, isObjectValue(value) ? value : plain(value));
     else {
       let current: VBValue | undefined;

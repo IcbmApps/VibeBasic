@@ -2,7 +2,7 @@
 // as written, and the tweaks. It reads a look, changes cells (pencil, mirror, fill), resizes, adds and removes frames, turns a
 // generated sheet into a grid ("Convert to pixels"), and writes the look again. Pure: no DOM.
 
-import { colorText, parseSprite, splitPixels, type Flip } from './recipe';
+import { colorText, mirrorFrame, parseSprite, splitPixels, type Flip } from './recipe';
 import { BUILTIN_PALETTE, MAX_FRAMES, MAX_PIXELS } from './pixels';
 import type { SpriteSheet } from './generate';
 import { parseColor, type Rgb } from './colors';
@@ -17,6 +17,9 @@ export interface PixelModel {
   outline: string | null;
   flip: Flip;
   speed: number | null;
+  /** Light-to-dark shading, 0 for none. */
+  shade: number;
+  clean: boolean;
 }
 
 export const EMPTY = '.';
@@ -29,7 +32,7 @@ export const height = (m: PixelModel): number => m.frames[0]?.length ?? 0;
 
 /** A blank grid. */
 export function blankModel(w = 8, h = 8): PixelModel {
-  return { frames: [Array.from({ length: h }, () => EMPTY.repeat(w))], palette: [], size: 4, outline: null, flip: '', speed: null };
+  return { frames: [Array.from({ length: h }, () => EMPTY.repeat(w))], palette: [], size: 4, outline: null, flip: '', speed: null, shade: 0, clean: false };
 }
 
 /** The model of a `pixels:` look, or null when it is not a valid one. */
@@ -37,10 +40,13 @@ export function readPixels(text: string): PixelModel | null {
   const r = parseSprite(text);
   if (!r.spec || r.spec.kind !== 'pixels') return null;
   const { grid, items } = splitPixels(text.trim().replace(/^pixels\s*:/i, ''));
-  // rows and frames of different sizes are padded with empty pixels, as the parser draws them
-  const { w, h } = r.spec;
+  // rows and frames of different sizes are padded with empty pixels, as the parser draws them; a mirrored grid is written out in full
+  const mirror = mirrorOf(items);
+  const w = mirror.includes('x') ? r.spec.w / 2 : r.spec.w, h = mirror.includes('y') ? r.spec.h / 2 : r.spec.h;
+  const pad = (row: string) => mirror.includes('x') ? row.padStart(w, EMPTY) : row.padEnd(w, EMPTY);
   const frames = grid.trim().split('||').slice(0, MAX_FRAMES)
-    .map(f => { const rows = f.split('|').map(row => row.trim()); return Array.from({ length: h }, (_, y) => (rows[y] ?? '').padEnd(w, EMPTY)); });
+    .map(f => { const rows = f.split('|').map(row => row.trim()); return Array.from({ length: h }, (_, y) => [...pad(rows[y] ?? '')]); })
+    .map(f => mirrorFrame(f, mirror).map(row => row.join('')));
   const palette: [string, string][] = [];
   let outline: string | null = null;
   for (const raw of items.split(/[,;:]/)) {
@@ -50,7 +56,15 @@ export function readPixels(text: string): PixelModel | null {
     if (key.length === 1) palette.push([key, value]);
     else if (/^(outline|border|edge|stroke|outlinecolor)$/i.test(key.replace(/[\s_-]/g, ''))) outline = r.spec.outline ? (parseColor(value) ? value : 'black') : null;   // outline=true: black
   }
-  return { frames, palette, size: r.spec.size, outline, flip: r.spec.flip, speed: r.spec.speed };
+  return { frames, palette, size: r.spec.size, outline, flip: r.spec.flip, speed: r.spec.speed, shade: r.spec.shade, clean: r.spec.clean };
+}
+
+/** The mirror setting of a pixels look's settings text ('' when none). */
+function mirrorOf(items: string): Flip {
+  const m = /(?:^|[,;:])\s*(?:mirror|mirrored|symmetric|symmetry)\s*=\s*([^,;:]*)/i.exec(items);
+  if (!m) return '';
+  const r = parseSprite(`pixels:r:mirror=${m[1].trim()}`).spec;
+  return r?.kind === 'pixels' ? (r.w === 2 ? (r.h === 2 ? 'xy' : 'x') : r.h === 2 ? 'y' : '') : '';
 }
 
 /** The look text of a model. */
@@ -60,6 +74,8 @@ export function writePixels(m: PixelModel): string {
   if (m.outline) items.push(`outline=${m.outline}`);
   if (m.flip) items.push(`flip=${m.flip}`);
   if (m.speed !== null) items.push(`speed=${m.speed}`);
+  if (m.shade > 0) items.push(`shade=${Number(m.shade.toFixed(2))}`);
+  if (m.clean) items.push('clean=true');
   return `pixels:${m.frames.map(f => f.join('|')).join('||')}${items.length ? ':' + items.join(',') : ''}`;
 }
 
@@ -145,7 +161,7 @@ export function modelFromSheet(sheet: SpriteSheet): PixelModel {
     if (seen.size <= FREE_CHARS.length || step >= 128) break;
     step *= 2;
   }
-  let m: PixelModel = { frames: [], palette: [], size: sheet.size, outline: null, flip: '', speed: null };
+  let m: PixelModel = { frames: [], palette: [], size: sheet.size, outline: null, flip: '', speed: null, shade: 0, clean: false };
   const chars = new Map<string, string>();
   for (let f = 0; f < n; f++) {
     const rows: string[] = [];

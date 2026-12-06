@@ -26,7 +26,7 @@ export interface ParsedGrid { frames: PixelFrame[]; w: number; h: number; errors
 const EMPTY = new Set(['.', ' ']);
 
 /** Reads the grid text and the palette entries (one character each); `colorError` explains a palette colour that is not one. */
-export function parseGrid(text: string, palette: ReadonlyMap<string, string>): ParsedGrid {
+export function parseGrid(text: string, palette: ReadonlyMap<string, string>, pad: 'left' | 'right' = 'right'): ParsedGrid {
   const errors: string[] = [], warnings: string[] = [];
   const src = String(text ?? '').trim();
   if (!src) return { frames: [], w: 0, h: 0, errors: ['The pixels are empty. Write rows split by |, such as "pixels:.rr.|rrrr|.rr."'], warnings };
@@ -49,13 +49,13 @@ export function parseGrid(text: string, palette: ReadonlyMap<string, string>): P
     if (rows.length === 1 && rows[0] === '') { errors.push(`Frame ${fi + 1} of the pixels is empty.`); return; }
     const width = mostCommonLength(rows);
     rows.forEach((r, ri) => {
-      if (r.length !== width) warnings.push(`${cap(where(ri))} of the pixels has ${r.length} characters, the others ${width}: the shorter rows get empty pixels on the right. Give every row the same length.`);
+      if (r.length !== width) warnings.push(`${cap(where(ri))} of the pixels has ${r.length} characters, the others ${width}: the shorter rows get empty pixels on the ${pad}. Give every row the same length.`);
     });
     if (fi > 0 && (Math.max(...rows.map(r => r.length)) !== Math.max(...texts[0].map(r => r.length)) || rows.length !== texts[0].length)) {
       warnings.push(`Frame ${fi + 1} of the pixels is ${Math.max(...rows.map(r => r.length))} x ${rows.length}, frame 1 is ${Math.max(...texts[0].map(r => r.length))} x ${texts[0].length}: the smaller frames get empty pixels on the right and at the bottom.`);
     }
     const unknown = new Map<string, number>();
-    const padded = Array.from({ length: h }, (_, ri) => (rows[ri] ?? '').padEnd(w, '.'));
+    const padded = Array.from({ length: h }, (_, ri) => pad === 'left' ? (rows[ri] ?? '').padStart(w, '.') : (rows[ri] ?? '').padEnd(w, '.'));
     const frame: PixelFrame = padded.map((r, ri) => [...r].map(ch => {
       if (EMPTY.has(ch)) return null;
       const c = colours.get(ch) ?? (palette.has(ch) ? null : parseBuiltin(ch));

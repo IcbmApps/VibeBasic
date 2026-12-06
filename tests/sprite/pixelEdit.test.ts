@@ -70,3 +70,10 @@ test('a look with the colours in a row reads into a model, and writes back clean
   expect(m.frames).toEqual([['.r', 'oo']]);
   expect(writePixels(m)).toBe('pixels:.r|oo:r=red,o=orange');
 });
+
+test('a mirrored look reads as the full grid; shade and clean are kept', () => {
+  const m = readPixels('pixels:.r|rk|r:mirror=x,shade=0.4,clean=true')!;
+  expect(m.frames).toEqual([['.rr.', 'rkkr', '.rr.']]);
+  expect([m.shade, m.clean]).toEqual([0.4, true]);
+  expect(writePixels(m)).toBe('pixels:.rr.|rkkr|.rr.:shade=0.4,clean=true');
+});

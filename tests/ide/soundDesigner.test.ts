@@ -112,7 +112,7 @@ test('Describe with AI: a small low-thinking request, a repair round, and ideas 
   expect(aiChat).toHaveBeenCalledTimes(2);
   const call = aiChat.mock.calls[0] as unknown as [string, string, string, { content: string }[], string, { maxTokens: number }];
   expect(call[3][1].content).toContain('a heavy door');
-  expect([call[4], call[5].maxTokens]).toEqual(['low', 8192]);
+  expect([call[4], call[5].maxTokens]).toEqual(['low', 16384]);
   expect(document.querySelector('.sd98-ai-status')!.textContent).toMatch(/^2 ideas/);
   const use = [...document.querySelectorAll<HTMLButtonElement>('.sd98-idea button')].filter(b => b.textContent === 'Use');
   use[0].click(); use[1].click();

@@ -665,3 +665,34 @@ describe('GameView in a program', () => {
     expect(r.out).toEqual(['left']);
   });
 });
+
+describe('GameView: a property of the program\'s own', () => {
+  test('on a Sprite variable, set in a Sub and read in Tick (live qwen, a platform game)', async () => {
+    const errors: string[] = [];
+    const box = vi.spyOn(InlineFormHost.prototype, 'runtimeErrorBox').mockImplementation(async e => { errors.push(`${e.number} ${e.description}`); return 'end'; });
+    try {
+      const r = await run([
+        'Private Sub AddSlime(ByVal x As Single, ByVal lo As Single)',
+        '    Dim s As Sprite',
+        '    Set s = Game1.AddSprite("slime", "sprite:slime:color=lime,seed=" & CStr(3), x, 100)',
+        '    s.PatrolLeft = lo',
+        '    s.Value = 1',
+        '    s.Animate "walk"',
+        'End Sub',
+        'Private Sub Form_Load()',
+        '    AddSlime 50, 20',
+        '    Game1.Start',
+        'End Sub',
+        'Private Sub Game1_Tick(ByVal DeltaTime As Single)',
+        '    Dim s As Sprite',
+        '    For Each s In Game1.Sprites("slime")',
+        '        If s.X < s.PatrolLeft Then s.X = s.PatrolLeft',
+        '    Next',
+        'End Sub',
+      ].join('\n'), 300);
+      expect(errors).toEqual([]);
+      await session!.immediate('Debug.Print Form1.Game1.Sprite("slime").PatrolLeft');
+      expect(r.out.at(-1)).toBe(' 20 ');
+    } finally { box.mockRestore(); }
+  });
+});

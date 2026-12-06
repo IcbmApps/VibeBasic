@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
-import { generateSprite, scaleRgba, type SpriteSheet } from '../../src/sprite/generate';
+import { cleanPixels, generateSprite, scaleRgba, type SpriteSheet } from '../../src/sprite/generate';
 import { PRESET_NAMES, PRESETS } from '../../src/sprite/presets';
+import { parseColor } from '../../src/sprite/colors';
+import { spriteSpec, type PixelsSpec } from '../../src/sprite/recipe';
+
+const spriteFrames = (look: string) => (spriteSpec(look) as PixelsSpec).frames[0];
 
 /** The alpha of each pixel of frame `f`, as rows of 0 / 1. */
 function mask(s: SpriteSheet, f: number): number[][] {
@@ -23,7 +27,7 @@ test('every preset template has rows of one length, and its frames the same size
       if (f.template) expect([f.template.length, f.template[0].length], name).toEqual([p.template.length, p.template[0].length]);
       for (const [i, r] of Object.entries(f.rows ?? {})) expect(r.length, `${name} row ${i}`).toBe(p.template[0].length);
     }
-    for (const a of Object.values(p.anims)) for (const i of a.frames) expect(i, name).toBeLessThanOrEqual((p.frames?.length ?? 0) + (p.make ? 5 : 0));
+    for (const a of Object.values(p.anims)) for (const i of a.frames) expect(i, name).toBeLessThanOrEqual((p.frames?.length ?? 0) + (p.make ? 5 : 0) + (p.build ? 3 : 0));
   }
 });
 
@@ -115,4 +119,21 @@ test('scaleRgba makes every pixel k x k', () => {
 
 test('a bad recipe throws with the fix', () => {
   expect(() => generateSprite('sprite:allien')).toThrow(/Did you mean "alien"/);
+});
+
+test('clean fills a one-pixel hole and drops a lone pixel', () => {
+  const c = cleanPixels(spriteFrames('pixels:rrr..|r.r..|rrr..|.....|....r:clean=true'));
+  const red = parseColor('#e43b44');
+  expect(c[1][1]).toEqual(red);
+  expect(c[4][4]).toBeNull();
+  // a sprite of a few pixels keeps them
+  expect(cleanPixels(spriteFrames('pixels:r.r'))[0]).toEqual([red, null, red]);
+});
+
+test('shade makes the top of a colour area lighter and the bottom darker', () => {
+  const s = generateSprite('pixels:r|r|r:shade=1');
+  const px = (y: number) => [...s.rgba.subarray(y * 4, y * 4 + 3)];
+  expect(px(0)[0]).toBeGreaterThan(px(1)[0]);
+  expect(px(2)[0]).toBeLessThan(px(1)[0]);
+  expect(px(1)).toEqual([0xe4, 0x3b, 0x44]);
 });

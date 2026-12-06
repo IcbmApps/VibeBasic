@@ -141,7 +141,9 @@ function addOutline(g: Grid): void {
 }
 
 /** The material frames of a preset, before colouring. */
-function presetGrids(p: SpritePreset, spec: PresetSpec): { grids: Grid[]; box: Box } {
+function presetGrids(preset: SpritePreset, spec: PresetSpec): { grids: Grid[]; box: Box } {
+  const rand0 = (x: number, y: number, salt: number) => cellRandom(spec.seed, x, y, salt);
+  const p: SpritePreset = preset.build ? { ...preset, ...preset.build(spec.parts, rand0, spec.detail) } : preset;
   const outline = spec.outline !== null;
   const [px, py] = p.pad ?? [0, 0];
   const ox = px + (outline ? 1 : 0), oy = py + (outline ? 1 : 0);
@@ -251,8 +253,43 @@ function presetSheet(spec: PresetSpec): SpriteSheet {
   return sheetOf(frames, spec.size, anims, idle);
 }
 
+const sameRgb = (a: Rgb | null, b: Rgb | null): boolean => !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+
+/** A pixels frame tidied: a one-pixel hole (all four neighbours filled) gets its neighbours' most common colour, and a pixel that
+ * touches nothing, not even at a corner, is dropped. For grids written by a small model, which slips a character here and there. */
+export function cleanPixels(f: PixelFrame): PixelFrame {
+  const at = (x: number, y: number) => f[y]?.[x] ?? null;
+  const filled = f.reduce((n, row) => n + row.filter(Boolean).length, 0);
+  return f.map((row, y) => row.map((c, x) => {
+    if (c) {
+      const lone = filled > 4 && [-1, 0, 1].every(dy => [-1, 0, 1].every(dx => (!dx && !dy) || !at(x + dx, y + dy)));
+      return lone ? null : c;
+    }
+    const around = NEIGHBOURS.map(([dx, dy]) => at(x + dx, y + dy));
+    if (around.some(n => !n)) return null;
+    let best = around[0], most = 0;
+    for (const n of around) { const k = around.filter(m => sameRgb(m, n)).length; if (k > most) { best = n; most = k; } }
+    return best;
+  }));
+}
+
+/** A pixels frame shaded like the presets: the top pixel of each colour area lighter, the bottom one darker. */
+export function shadePixels(f: PixelFrame, shade: number): PixelFrame {
+  if (shade <= 0) return f;
+  return f.map((row, y) => row.map((c, x) => {
+    if (!c) return c;
+    if (!sameRgb(f[y - 1]?.[x] ?? null, c)) return light(c, shade);
+    if (!sameRgb(f[y + 1]?.[x] ?? null, c)) return dark(c, shade);
+    return c;
+  }));
+}
+
 function pixelsSheet(spec: PixelsSpec): SpriteSheet {
-  const frames = spec.frames.map(f => flipFrame(spec.outline ? outlinePixels(f, spec.outline) : f, spec.flip));
+  const frames = spec.frames.map(f0 => {
+    let f = spec.clean ? cleanPixels(f0) : f0;
+    f = shadePixels(f, spec.shade);
+    return flipFrame(spec.outline ? outlinePixels(f, spec.outline) : f, spec.flip);
+  });
   const n = frames.length;
   const base: Record<string, SpriteAnim> = n > 1 ? { play: { frames: frames.map((_, i) => i), fps: 8, loop: true } } : {};
   const [anims, idle] = withSpeed(base, n > 1 ? 'play' : null, spec.speed);

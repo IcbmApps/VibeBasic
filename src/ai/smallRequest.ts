@@ -7,7 +7,9 @@ import type { AiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER } from './sse';
 import type { TextMessage } from './types';
 
-export const SMALL_MAX_TOKENS = 8192;
+// Drawing a pixel grid makes a model think much more than picking a preset (live qwen at Server default: 5,600 to 7,900 thinking
+// tokens for a chest, a trophy and a snowman, against none for a preset), so the budget leaves room for that.
+export const SMALL_MAX_TOKENS = 16384;
 
 /** The thinking level of a small request: the server's default when Thinking is Server default, else low. */
 export const smallLevel = (settings: Pick<AiSettings, 'thinking'>): string | undefined => (settings.thinking === 'server' ? undefined : 'low');

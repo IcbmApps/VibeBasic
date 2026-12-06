@@ -14,7 +14,7 @@ test('a reply in a fence, with thinking, names cleaned and made unique', () => {
   expect(parseSpriteReply(reply)).toEqual({ sprites: [
     { name: 'purplebat', look: 'sprite:bat:color=purple', warnings: [] },
     { name: 'purplebat2', look: 'sprite:bat:color=indigo,seed=4', warnings: [] },
-    { name: 'sprite3', look: 'pixels:.r.|rrr', warnings: [] },
+    { name: 'sprite3', look: 'pixels:.r.|rrr:shade=0.5,clean=true', warnings: [] },
   ], problems: [] });
   expect(parseSpriteReply('{"sprites":[{"name":"a","recipe":"sprite:coin"}]}').sprites.map(s => s.look)).toEqual(['sprite:coin']);
 });
@@ -33,7 +33,7 @@ test('wrong looks become problems for the repair round', () => {
 
 test('a pixels look with rows of different lengths comes back padded, so the code gets a clean look', () => {
   const r = parseSpriteReply('[{"name":"pig","look":"pixels:.p..|pppp.|.pp.:p=pink"}]');
-  expect(r.sprites).toEqual([{ name: 'pig', look: 'pixels:.p...|pppp.|.pp..:p=pink', warnings: [] }]);
+  expect(r.sprites).toEqual([{ name: 'pig', look: 'pixels:.p...|pppp.|.pp..:p=pink,shade=0.5,clean=true', warnings: [] }]);
 });
 
 test('normalizeLook adds sprite: only before a preset', () => {

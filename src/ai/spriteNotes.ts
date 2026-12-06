@@ -2,7 +2,7 @@
 // so it goes only with projects and plans that have a GameView, or with a request that asks for pixel-art sprites (then the GameView
 // notes go along). The preset and setting lists come from sprite/presets.ts and sprite/recipe.ts, so they cannot drift from them.
 import { PRESETS, PRESET_NAMES } from '../sprite/presets';
-import { BUILTIN_LETTERS } from '../sprite/pixels';
+import { GRID_TEXT, PARTS_SHORT } from './spriteText';
 
 const presets = PRESET_NAMES.map(n => `${n} (${PRESETS[n].about})`).join(', ');
 const walkers = PRESET_NAMES.filter(n => 'walk' in PRESETS[n].anims && PRESETS[n].group === 'character');
@@ -16,8 +16,8 @@ export const SPRITE_NOTES = [
     + ' Change only what you need; a different colour or seed tells sprites apart.',
   `- A sprite's own animation plays by itself (a coin spins, a bat flaps). ${walkers.join(', ')} also have s.Animate "walk" while moving and s.Animate "idle" when still`
     + ' (calling it every Tick is fine). "sprite:explosion" and "sprite:spark" play once and remove themselves: add one where something is destroyed.',
-  '- Only when no preset fits, draw a grid: "pixels:" then rows split by |, one letter a pixel, . empty, every row the same length, then a colon and the colours:'
-    + ` "pixels:.rr.|rrrr|.rr.:r=red,size=4". Built-in letters: ${BUILTIN_LETTERS}.`,
+  `- For any animal or person, use "sprite:animal" or "sprite:person" and name its parts. ${PARTS_SHORT}`,
+  `- ${GRID_TEXT}`,
   '- A wrong preset or setting name is run-time error 5 that names the right one.',
 ].join('\n');
 

@@ -11,12 +11,12 @@ const looks = (text: string) => [...text.matchAll(/"((?:sprite|pixels):[^"]+)"/g
 
 test('the sprite notes name every preset and setting, every example look is valid, and they fit a small context', () => {
   for (const n of PRESET_NAMES) expect(SPRITE_NOTES).toContain(`${n} (`);
-  for (const k of KEYS.filter(k => !['shade', 'detail'].includes(k.key))) expect(SPRITE_NOTES).toContain(`${k.key} (`);   // shade and detail: fine-tuning, left out for the budget
+  for (const k of KEYS.filter(k => !k.onlyPixels && !['shade', 'detail'].includes(k.key))) expect(SPRITE_NOTES).toContain(`${k.key} (`);   // shade and detail: fine-tuning, left out for the budget
   const all = [...looks(SPRITE_NOTES), ...looks(SPRITE_INSTRUCTION), ...looks(GAME_NOTES)];
   expect(all.length).toBeGreaterThan(8);
   for (const look of all) expect(parseSprite(look).errors, look).toEqual([]);
-  expect(SPRITE_NOTES).toContain('hero, knight, robot, ghost, slime, alien, bat, fish also have s.Animate "walk"');
-  expect(SPRITE_NOTES.length / 3.5).toBeLessThan(900);
+  expect(SPRITE_NOTES).toContain('hero, knight, robot, ghost, slime, alien, bat, fish, animal, person also have s.Animate "walk"');
+  expect(SPRITE_NOTES.length / 3.5).toBeLessThan(1100);   // 900 before the parts and the mirrored grid
 });
 
 test('the GameView notes hold the sprite notes, and the example game uses sprite looks', () => {

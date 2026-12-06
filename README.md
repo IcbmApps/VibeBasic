@@ -32,7 +32,7 @@ Like the project? All support helps. Thank you in advance!
   - Serial ports: MSComm, for an Arduino or a 3D printer over USB.
   - Databases: Data, ADO Data, DataGrid, DataList and DataCombo, on SQLite files.
   - Sheridan 3D controls and Microsoft Agent, with characters of its own.
-  - **GameView**, VibeBasic's own control for 2D games: sprites that move, collide and animate, keyboard and mouse, and a camera. Sprites can be pixel art made from a short recipe such as `"sprite:alien:color=red,seed=3"` (27 presets: heroes, enemies, ships, coins, trees, tiles, explosions and more, a new variant for every seed), your own pixel grid, shapes, text or emoji, so no picture files are needed. The **sprite designer** (Tools > Sprite Designer, or Edit Sprite... on a look in the code) has variants to pick from and a pixel editor.
+  - **GameView**, VibeBasic's own control for 2D games: sprites that move, collide and animate, keyboard and mouse, and a camera. Sprites can be pixel art made from a short recipe such as `"sprite:alien:color=red,seed=3"` (29 presets: heroes, enemies, ships, coins, trees, tiles, explosions and more, a new variant for every seed, plus any animal or person built from parts such as `"sprite:animal:ears=pointy,snout=yes,tail=curly,color=pink"`), your own pixel grid, shapes, text or emoji, so no picture files are needed. The **sprite designer** (Tools > Sprite Designer, or Edit Sprite... on a look in the code) has variants to pick from and a pixel editor.
   - **SoundFX**, VibeBasic's own sound effects: `Sfx1.Play "coin"` plays a sound made on the spot from a short recipe such as `laser:slide=-24`, so no sound files are needed. 19 presets (coin, jump, laser, explosion, powerup and more), music from notes or five ready-made songs (`Sfx1.PlayNotes "song:arcade", 40, True`), plain words such as `"gameover"` or `"score"` for presets, and a sound designer with sliders, a waveform and Export WAV.
 - **AI assistant:** works with any OpenAI-compatible server: local ones such as Ollama, LM Studio or vLLM, or cloud services such as DeepSeek, OpenRouter or OpenAI:
   - **AI Wizard** builds a whole program from your description.
@@ -61,7 +61,7 @@ The **sound designer** opens from the Sounds property of a SoundFX. Every sound 
 
 <img src="docs/images/sprite-designer.png" width="594" alt="The sprite designer: a large animated preview of a purple alien, the preset, colours, seed, size, detail and shade, a grid of variants, the look text, Copy look, Export PNG and Describe with AI">
 
-The **sprite designer** makes a sprite's look. Every sprite is a one-line recipe too, such as `"sprite:alien:color=mediumpurple,seed=6"`, drawn as sharp pixel art.
+The **sprite designer** makes a sprite's look. Every sprite is a one-line recipe too, such as `"sprite:alien:color=mediumpurple,seed=6"`, drawn as sharp pixel art. A small local model cannot draw a pixel grid, but it can name parts: a pig is `"sprite:animal:ears=pointy,snout=yes,tail=curly,color=pink"` and a wizard `"sprite:person:hat=pointy,beard=yes,clothes=robe,item=staff,color=purple"`. When it must draw, it writes only the left half (`mirror=x`) and the grid is shaded and cleaned up.
 
 ## Download
 

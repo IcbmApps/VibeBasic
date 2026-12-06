@@ -141,3 +141,27 @@ test('colours written as a last row are read as the colours (live qwen), with a 
   expect(parseSprite('pixels:rr|qq:colors=q=gold').errors).toEqual([]);
   expect(parseSprite('pixels:rr|qq|q=gold,size=4').spec).toMatchObject({ size: 4, h: 2 });
 });
+
+test('mirror=x: the rows are the left half, mirrored to the right; a short row is padded towards the edge', () => {
+  const s = pixels('pixels:.r|rk|r:mirror=x');
+  expect([s.w, s.h]).toEqual([4, 3]);
+  const red = parseColor('#e43b44'), black = parseColor('#181425');
+  expect(s.frames[0][1]).toEqual([red, black, black, red]);
+  expect(s.frames[0][2]).toEqual([null, red, red, null]);
+  expect(parseSprite('pixels:.r|rk|r:mirror=x').warnings[0]).toMatch(/empty pixels on the left/);
+  expect(pixels("pixels:rk:mirror=y").frames[0]).toEqual([[red, black], [red, black]]);
+  expect(pixels('pixels:rk:mirror=xy')).toMatchObject({ w: 4, h: 2 });
+  expect(pixels('pixels:rk:mirror=true').w).toBe(4);
+  expect(parseSprite(`pixels:${'r'.repeat(40)}:mirror=x`).errors[0]).toMatch(/mirrored pixels are 80 x 1/);
+});
+
+test('mirror on a preset flips it, as before; clean is for pixels looks only', () => {
+  expect(preset('sprite:car:mirror=x').flip).toBe('x');
+  expect(parseSprite('sprite:car:clean=true').errors[0]).toMatch(/clean is for pixels looks/);
+});
+
+test('a pixels look takes shade and clean', () => {
+  expect(pixels('pixels:rr:shade=0.5,clean=true')).toMatchObject({ shade: 0.5, clean: true });
+  expect(pixels('pixels:rr')).toMatchObject({ shade: 0, clean: false });
+  expect(parseSprite('pixels:rr:clean=maybe').errors[0]).toMatch(/clean needs true or false/);
+});
