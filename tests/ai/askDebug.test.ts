@@ -69,7 +69,7 @@ test('Debug mode is preselected while the request reads as a bug report, until t
   (document.querySelector('.ai-debug-steps') as HTMLTextAreaElement).value = 'click Add twice';
   btn('Ask AI')!.click();
   // no GameView: nothing to run
-  expect((await p)?.debug).toEqual({ run: false, steps: 'click Add twice' });
+  expect((await p)?.debug).toEqual({ run: false, steps: 'click Add twice', probeRounds: 2 });
   expect(lastPower.mode).toBe('debug');
 });
 
@@ -77,7 +77,7 @@ test('a preselected Debug mode is for that request only; a Change request has no
   const p = dialog();
   type('it crashes on start');
   btn('Ask AI')!.click();
-  expect((await p)?.debug).toEqual({ run: false });
+  expect((await p)?.debug).toEqual({ run: false, probeRounds: 2 });
   expect(lastPower.mode).toBe('change');
   const q = dialog();
   type('add a Save button');
@@ -94,7 +94,7 @@ test('the run choice shows only for a form with a GameView, and can be turned of
   expect(run.checked).toBe(true);
   run.click();
   btn('Ask AI')!.click();
-  expect((await p)?.debug).toEqual({ run: false });
+  expect((await p)?.debug).toEqual({ run: false, probeRounds: 2 });
 });
 
 test('Debug mode asks for the earlier attempts as a bug report', async () => {
@@ -168,4 +168,26 @@ test('the same request in Change mode, without mouse words, sends no block and r
   await vi.waitFor(() => expect(btn('Cancel')).toBeTruthy(), { timeout: 8000 });
   btn('Cancel')!.click();
   await p;
+});
+
+test('"Let the AI look first" follows the Effort until picked, is code mode only, and goes with the request', async () => {
+  const p = dialog();
+  type('the total is wrong');
+  const probes = document.querySelector('.ai-probes') as HTMLSelectElement;
+  const effort = document.querySelector('.ai-effort') as HTMLSelectElement;
+  expect(probes.value).toBe('2');
+  effort.value = 'thorough'; effort.dispatchEvent(new Event('change'));
+  expect(probes.value).toBe('4');
+  probes.value = '1'; probes.dispatchEvent(new Event('change'));
+  effort.value = 'max'; effort.dispatchEvent(new Event('change'));
+  expect(probes.value).toBe('1');
+  btn('Ask AI')!.click();
+  expect((await p)?.debug).toEqual({ run: false, probeRounds: 1 });
+
+  const q = showRequestDialog(document, { itemName: 'Form1', form: null, codeMode: false, vision: false, formPictureDefault: false,
+    backend: {} as any, renderFormPicture: async () => null });
+  type('the total is wrong');
+  expect((document.querySelector('.ai-probes-row') as HTMLElement).style.display).toBe('none');
+  btn('Ask AI')!.click();
+  expect((await q)?.debug).toEqual({ run: false });
 });

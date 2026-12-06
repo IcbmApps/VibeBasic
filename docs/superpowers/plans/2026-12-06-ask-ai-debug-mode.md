@@ -105,6 +105,19 @@ END PROBE
 - Probe rounds come before the check-and-fix rounds and do not count against them. They use `compactRounds` like the others.
 - The AI log records each probe and its report.
 
+**Built (branch `ask-ai-debug-mode`):** `src/ai/debugProbe.ts` and the rounds in `converse`. Differences from the above:
+- `print` takes `start:`, `end:` or `before "<code on a line>":` instead of a line number, because the code sent to the model
+  has no line numbers (`codeForPrompt`). The first line in the procedure that contains the code is used; a continued statement
+  gets the print before its first line.
+- `?` reads go through a `Public Function vbProbeReadN()` added to the module the request is about, so private variables are in
+  reach; each read has its own `On Error`, so a bad expression gives "(error n: ...)" and the run goes on. Values go through a
+  `vbProbeText` helper (objects, arrays, strings quoted). An error inside a `print` expression still stops the run, and the
+  report says it was the probe's line.
+- `do` is optional; the input commands of part 3a that are cheap now are in: click, dblclick, type, key (GameView), mouse click /
+  right / drag (GameView), wait. Keys on an ordinary form come with part 3.
+- Code mode only (`ConverseOptions.probe`): a form-mode answer is JSON. The dialog's *Let the AI look first* is hidden on a form.
+- A PROBE answer after the last round is shown as the AI's answer (prose), not run.
+
 **Tests:** parse every line kind, bad lines reported; `print` lands before the right line in the copy and never in the
 project; a probe on a small form reads a variable and prints a traced call; the round stops at `probeRounds`; a reply with
 code and PROBE runs the probe.

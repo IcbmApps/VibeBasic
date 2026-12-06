@@ -32,11 +32,16 @@ export interface AskRequest {
   /** Another model for this request (Options' "Model for hard problems"); undefined: the one in Options. */
   model?: string;
   /** Debug mode ("Find and fix a bug", debugMode.ts): `run` runs the program first (the game probe), `steps` the user's steps to reproduce. */
-  debug?: { run: boolean; steps?: string };
+  debug?: { run: boolean; steps?: string;
+    /** How many times the AI may ask VibeBasic to run a probe before it fixes (code mode; debugProbe.ts). */ probeRounds?: number };
 }
 
 /** What the request dialog is for: a change, or finding and fixing a bug (Debug mode). */
 export type RequestMode = 'change' | 'debug';
+
+/** The probe rounds the Debug fieldset offers, and the one each Effort starts from. */
+export const PROBE_ROUNDS = [0, 1, 2, 4, 6];
+export const PROBES_BY_EFFORT: Record<EffortLevel, number> = { quick: 1, normal: 2, thorough: 4, max: 6 };
 
 /** A request asked about this many times before goes out at Effort Thorough and, if there is one, with the model for hard problems. */
 export const ESCALATE_AFTER = 2;
@@ -113,9 +118,16 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   if (!hasGame) runFirst.el.style.display = 'none';
   const steps = h('textarea', { class: 'ai-debug-steps', rows: 3, 'aria-label': 'Steps to reproduce (optional)',
     placeholder: 'For example: click Add twice, then the total shows 4 instead of 2.' });
+  // code mode: the AI may ask to see values first (a form-mode answer is JSON, which has no room for a probe)
+  const probes = h('select', { class: 'ai-probes', 'aria-label': 'Probe rounds' }, ...PROBE_ROUNDS.map(n => h('option', { value: String(n) }, n ? `Up to ${n}` : 'None')));
+  let probesTouched = false;
+  probes.addEventListener('change', () => { probesTouched = true; });
+  const probesRow = h('label', { class: 'ai-scope-row ai-probes-row', title: 'The AI may ask VibeBasic to run a copy of the program with Debug.Print lines and input of its choice, and see what happened, before it fixes the code.' },
+    'Let the AI look first:', probes);
+  if (!o.codeMode) probesRow.style.display = 'none';
   const debugBox = h('fieldset', { class: 'ai-debug', hidden: true }, h('legend', {}, 'Find and fix a bug'),
     h('div', { class: 'ai-context-note' }, 'The AI works out and checks the cause before it changes the code, and is told about earlier answers that did not work.'),
-    runFirst.el, h('label', { class: 'ai-debug-steps-row' }, 'Steps to reproduce (optional):', steps));
+    probesRow, runFirst.el, h('label', { class: 'ai-debug-steps-row' }, 'Steps to reproduce (optional):', steps));
   const showMode = () => { debugBox.hidden = mode.value !== 'debug'; };
   // asked again: the earlier attempts this request matches, shown as the user types
   const tellEarlier = check('Tell the AI that these did not work', true);
@@ -173,6 +185,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   if (o.contextTokens instanceof Promise) o.contextTokens.then(n => { checkingLimit = false; if (active) { context = n ?? context; fillBudgets(false); } }, () => { checkingLimit = false; if (active) fillBudgets(false); });
   const updatePower = () => {
     const level = effort.value as EffortLevel;
+    if (!probesTouched) probes.value = String(PROBES_BY_EFFORT[level]);
     const byEffort = effortProfile(level).thinking;
     autoThinking.textContent = byEffort ? `As the Effort says (${THINKING_LABELS[byEffort]})` : `As in Options (${optionsThinking})`;
     effortNote.textContent = EFFORT_HINTS[level];
@@ -333,7 +346,8 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     ...(hard && useHard.input.checked ? { model: hard } : {}),
     ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),
     ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}),
-    ...(mode.value === 'debug' ? { debug: { run: hasGame && runFirst.input.checked, ...(steps.value.trim() ? { steps: steps.value.trim() } : {}) } } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
+    ...(mode.value === 'debug' ? { debug: { run: hasGame && runFirst.input.checked, ...(steps.value.trim() ? { steps: steps.value.trim() } : {}),
+      ...(o.codeMode && Number(probes.value) ? { probeRounds: Number(probes.value) } : {}) } } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),
     ...(sprites.input.checked ? { sprites: true } : {}),
