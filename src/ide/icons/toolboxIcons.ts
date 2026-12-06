@@ -95,6 +95,8 @@ export const TOOLBOX_ICONS: Record<ControlType | 'Pointer', string> = {
   Calendar: svg(box(1, 1, 14, 14) + '<rect x="2" y="2" width="12" height="3" fill="#c0c0c0"/><path d="M2 7.500h12M2 10.500h12M5.500 5v9M8.500 5v9M11.500 5v9" stroke="#808080"/><rect x="6" y="8" width="2" height="2" fill="#000080"/>'),
   GameView: svg(box(1, 1, 14, 14, '#202030') + '<rect x="3" y="9" width="3" height="3" fill="#00c000"/><circle cx="11" cy="5" r="2" fill="#ffff00"/>'
     + '<path d="M2 13.500h12" stroke="#808080"/><path d="M8 4l2 4H6z" fill="#ff4040"/>'),
+  Game3DView: svg(box(1, 1, 14, 14, '#202030') + '<path d="M2 13.500h12" stroke="#808080"/><path d="M8 3l4 2v4.500l-4 2-4-2V5z" fill="#4080ff"/>'
+    + '<path d="M8 7.500l4-2.500v4.500l-4 2z" fill="#2050c0"/><path d="M4 5l4 2.500 4-2.500-4-2z" fill="#80b0ff"/>'),
   SoundFX: svg('<path d="M1.500 6h2.500l3.500-3v10l-3.500-3h-2.500z" fill="#c0c0c0" stroke="#000"/>'
     + '<path d="M10 6c.8 1 .8 3 0 4M12 4.500c1.600 2 1.600 5 0 7M14 3c2.300 3 2.300 7 0 10" stroke="#000080" fill="none"/>'),
   Menu: svg('<rect x="0.5" y="1.5" width="15" height="4" fill="#c0c0c0" stroke="#000"/><path d="M2 3.5h3M7 3.5h3" stroke="#000"/>' + box(2, 5, 10, 10) + '<rect x="3" y="6" width="8" height="2" fill="#000080"/><path d="M4 10.5h6M4 12.5h5" stroke="#000"/>'),

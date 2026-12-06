@@ -109,6 +109,28 @@ GameView.Start: Starts the game (Tick events, movement and collisions).
 GameView.Stop: Stops the game.
 GameView.SaveSprite: Writes a sprite look such as "sprite:ship" to a PNG file: every frame, left to right.
 GameView.LoadSprite: Returns one frame of a sprite look such as "sprite:tree" as a Picture, for a PictureBox or an Image.
+Game3DView.AddObject: Adds a 3D object, such as "cube:2:red", "plane:40x40:green" or "sprite:tree", and returns it.
+Game3DView.Object: Returns the first object with this name or tag, or Nothing.
+Game3DView.Objects: Returns an array of the objects with this name or tag (all without one).
+Game3DView.Count: Returns how many objects have this name or tag (all without one).
+Game3DView.Remove: Removes an object, or every object with this name or tag.
+Game3DView.Clear: Removes every object.
+Game3DView.Touching: Returns an object that touches this one (of a name or tag), or Nothing.
+Game3DView.ObjectAt: Returns the nearest object under a point of the screen, or Nothing.
+Game3DView.Nearest: Returns the object of a name or tag nearest to a point, or Nothing.
+Game3DView.KeyDown: Returns whether a key is held down now.
+Game3DView.KeyPressed: Returns whether a key went down since the last Tick.
+Game3DView.KeyReleased: Returns whether a key was let go since the last Tick.
+Game3DView.Follow: Keeps the camera behind an object, looking at it (Nothing: stops).
+Game3DView.LookAt: Turns the camera to look at a point or an object.
+Game3DView.SetLight: Sets the direction the light comes from, its colour and how bright the shadows are (0 to 100).
+Game3DView.DrawText: Draws text on the screen for one frame.
+Game3DView.DrawLine: Draws a line on the screen for one frame.
+Game3DView.DrawRect: Draws a rectangle on the screen for one frame.
+Game3DView.DrawCircle: Draws a circle on the screen for one frame.
+Game3DView.Distance: Returns the distance between two points in 3D.
+Game3DView.Start: Starts the game (Tick events, movement and collisions).
+Game3DView.Stop: Stops the game.
 SoundFX.Play: Plays a sound: a name from Sounds or a recipe such as "coin" or "laser:pitch=1.5".
 SoundFX.PlayLoop: Plays a sound over and over until Stop is called with its name.
 SoundFX.PlayNotes: Plays music written as notes, such as "T140 L8 CDEC"; Loop True repeats it until Stop "music".
@@ -253,6 +275,11 @@ GameView.Collision: Happens when two sprites start to overlap.
 SoundFX.Done: Happens when a sound has finished playing; Name is its name or recipe.
 GameView.Arrived: Happens when a sprite reaches the place MoveTo sent it to.
 GameView.KeyDown: Happens when a key is pressed anywhere in the window.
+Game3DView.Tick: Happens every frame of the game; DeltaTime is the seconds since the last one.
+Game3DView.Collision: Happens when two objects start to overlap.
+Game3DView.Arrived: Happens when an object reaches the place MoveTo sent it to.
+Game3DView.KeyDown: Happens when a key is pressed anywhere in the window.
+Game3DView.KeyUp: Happens when a key is let go anywhere in the window.
 GameView.KeyUp: Happens when a key is let go anywhere in the window.
 `);
 

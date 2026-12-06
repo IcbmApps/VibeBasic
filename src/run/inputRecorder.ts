@@ -2,6 +2,7 @@
 // click cmdAdd / dblclick lstNames / type txtName "Ola" / set chkAll 1 / menu File > Open / key Right / hold Left 1.2s /
 // mouse click 300, 200 / mouse drag 100, 100 to 300, 200 / wait 2. Run > Ask AI About What Just Happened sends the last 30 seconds.
 // Only in memory, only while the program runs from the IDE (RunSession mode 'ide'); nothing is written anywhere.
+import { isGameType } from '../model/game';
 import type { ControlDef, FormDef, PropValue } from '../model/types';
 import type { FromWindow } from './protocol';
 
@@ -73,7 +74,7 @@ export class InputRecorder {
         this.add({ text: `set ${ref(c)} ${c.type === 'OptionButton' ? 1 : Number(s.Value === true ? 1 : s.Value)}`, form: form.name }, at);
         return;
       }
-      if (event === 'Click' && c.type !== 'GameView') this.add({ text: `click ${ref(c)}`, form: form.name }, at);
+      if (event === 'Click' && !isGameType(c.type)) this.add({ text: `click ${ref(c)}`, form: form.name }, at);
       else if (event === 'DblClick') this.add({ text: `dblclick ${ref(c)}`, form: form.name }, at);
       return;
     }
@@ -85,7 +86,7 @@ export class InputRecorder {
     if (props.Text !== undefined && TEXT.test(c.type)) { this.add({ text: `type ${ref(c)} ${quote(String(props.Text))}`, form: form.name, control: ref(c), kind: 'type' }, at); return; }
     if (props.ListIndex !== undefined && LISTS.test(c.type)) { this.add({ text: `set ${ref(c)} ${Number(props.ListIndex)}`, form: form.name }, at); return; }
     if (props.Value !== undefined && (c.type === 'CheckBox' || c.type === 'OptionButton')) { this.add({ text: `set ${ref(c)} ${c.type === 'OptionButton' ? 1 : Number(props.Value === true ? 1 : props.Value)}`, form: form.name }, at); return; }
-    if (typeof props.UserAction !== 'string' || c.type !== 'GameView') return;
+    if (typeof props.UserAction !== 'string' || !isGameType(c.type)) return;
     let a: Record<string, unknown>;
     try { a = JSON.parse(props.UserAction) as Record<string, unknown>; } catch { return; }
     if (a.verb === 'key') this.key(form.name, Number(a.code), at, a.down === true, true);

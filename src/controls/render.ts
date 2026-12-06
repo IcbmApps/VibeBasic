@@ -27,6 +27,7 @@ import { coolBar } from './coolbar';
 import { calendar } from './mscal';
 import { agentControl } from './agent';
 import { gameView } from './gameView';
+import { game3dView } from './game3dView';
 import { soundFxIcon } from './soundFx';
 import { dtPicker, maskedEdit, monthView } from './calendar';
 import { inetIcon, webBrowser, winsockIcon } from './webBrowser';
@@ -1585,6 +1586,7 @@ const RENDERERS: Record<ConcreteType, (c: Ctx) => Renderer> = {
   FlatScrollBar: flatScrollBar,
   Calendar: calendar,
   GameView: gameView,
+  Game3DView: game3dView,
   SoundFX: soundFxIcon,
   Menu: c => ({ build() { c.el.style.display = 'none'; }, patch() { c.el.style.display = 'none'; } }),   // a menu lives in the menu bar
 };
@@ -1668,7 +1670,7 @@ export function renderControl(def: ControlDef, mode: RenderMode, assets: AssetRe
     if (ie) {
       if (mode === 'design') { ie.tabIndex = -1; ie.style.pointerEvents = 'none'; }
       else {
-        ie.tabIndex = props.TabStop === false || def.type === 'StatusBar' || def.type === 'Toolbar' || def.type === 'CoolBar' || def.type === 'Agent' || def.type === 'GameView' || def.type === 'Data' || def.type === 'Adodc' ? -1 : 0;
+        ie.tabIndex = props.TabStop === false || def.type === 'StatusBar' || def.type === 'Toolbar' || def.type === 'CoolBar' || def.type === 'Agent' || def.type === 'GameView' || def.type === 'Game3DView' || def.type === 'Data' || def.type === 'Adodc' ? -1 : 0;
         if ('disabled' in ie) (ie as HTMLButtonElement).disabled = disabled;
         else ie.setAttribute('aria-disabled', String(disabled));
       }

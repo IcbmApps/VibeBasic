@@ -17,6 +17,7 @@ export default defineConfig({
         splash: 'splash.html',
         gallery: 'dev/gallery.html',
         game: 'dev/game.html',
+        game3d: 'dev/game3d.html',
       },
     },
   },

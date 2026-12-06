@@ -1,0 +1,399 @@
+// The Game3DView's renderer: a small software rasterizer with the look of 1990s console 3D (PlayStation 1 style).
+//
+// It draws into a 32-bit pixel buffer of the game's own low resolution (320 x 240 by default), which the window scales up with sharp
+// pixels. What gives the look:
+//   - textures are mapped without perspective correction (affine), so they swim a little on large polygons;
+//   - with Wobble, vertices snap to whole pixels, so models jitter slightly as they move;
+//   - with Dither, colours are cut to 15 bits (5 per channel) through a 4 x 4 ordered dither;
+//   - lighting is per vertex (Gouraud), with one directional light and an ambient level;
+//   - distance fog fades everything into the sky colour, and nothing past the view distance is drawn.
+// Unlike the real hardware it keeps a depth buffer, so objects never show through each other.
+// Pure: no DOM. The window (game3dView.ts) gives it the textures as pixels and puts the buffer on a canvas.
+
+import { ENV, FLAG3D, SHAPE, apply3, focal, mul3, rotation, viewRotation, type FrameObject } from '../model/game3d';
+
+/** A texture: pixels as in an ImageData's 32-bit view (little endian: 0xAABBGGRR). */
+export interface Texture { w: number; h: number; px: Uint32Array }
+
+/** A view of the scene to draw (a frame, maybe between two frames). */
+export interface View3D {
+  cam: readonly number[];
+  env: readonly number[];
+  objects: readonly FrameObject[];
+}
+
+interface Mesh {
+  pos: Float32Array;
+  nrm: Float32Array;
+  uv: Float32Array;
+  tri: Uint16Array;
+  /** Per triangle: the size its u and v run across (0 x, 1 y, 2 z, 3 around: pi * x), for texture tiling. */
+  axes: Uint8Array;
+}
+
+// --- meshes of the unit shapes (a 1 x 1 x 1 box around the origin; a sphere of radius 0.5 ...) -------------------------------
+
+class MeshBuilder {
+  p: number[] = []; n: number[] = []; uv: number[] = []; t: number[] = []; ax: number[] = [];
+  v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number {
+    this.p.push(x, y, z); this.n.push(nx, ny, nz); this.uv.push(u, v);
+    return this.p.length / 3 - 1;
+  }
+  /** A triangle, turned so that it faces the way its vertex normals point (front: counter-clockwise seen from outside). */
+  tri(a: number, b: number, c: number, ua: number, va: number): void {
+    const P = this.p, N = this.n;
+    const ex = P[b * 3] - P[a * 3], ey = P[b * 3 + 1] - P[a * 3 + 1], ez = P[b * 3 + 2] - P[a * 3 + 2];
+    const fx = P[c * 3] - P[a * 3], fy = P[c * 3 + 1] - P[a * 3 + 1], fz = P[c * 3 + 2] - P[a * 3 + 2];
+    const gx = ey * fz - ez * fy, gy = ez * fx - ex * fz, gz = ex * fy - ey * fx;
+    if (Math.abs(gx) + Math.abs(gy) + Math.abs(gz) < 1e-9) return;   // a pole's sliver
+    const nx = N[a * 3] + N[b * 3] + N[c * 3], ny = N[a * 3 + 1] + N[b * 3 + 1] + N[c * 3 + 1], nz = N[a * 3 + 2] + N[b * 3 + 2] + N[c * 3 + 2];
+    if (gx * nx + gy * ny + gz * nz < 0) this.t.push(a, c, b); else this.t.push(a, b, c);
+    this.ax.push(ua, va);
+  }
+  quad(a: number, b: number, c: number, d: number, ua: number, va: number): void { this.tri(a, b, c, ua, va); this.tri(a, c, d, ua, va); }
+  done(): Mesh {
+    return { pos: new Float32Array(this.p), nrm: new Float32Array(this.n), uv: new Float32Array(this.uv), tri: new Uint16Array(this.t), axes: new Uint8Array(this.ax) };
+  }
+}
+
+/** A face of a box: its normal, the directions u and v run (v runs down the texture), the axes they cross. */
+const BOX_FACES: [number[], number[], number[], number, number][] = [
+  [[1, 0, 0], [0, 0, 1], [0, -1, 0], 2, 1],
+  [[-1, 0, 0], [0, 0, -1], [0, -1, 0], 2, 1],
+  [[0, 0, 1], [-1, 0, 0], [0, -1, 0], 0, 1],
+  [[0, 0, -1], [1, 0, 0], [0, -1, 0], 0, 1],
+  [[0, 1, 0], [1, 0, 0], [0, 0, -1], 0, 2],
+  [[0, -1, 0], [1, 0, 0], [0, 0, 1], 0, 2],
+];
+
+function gridFace(m: MeshBuilder, c: number[], n: number[], du: number[], dv: number[], su: number, sv: number, ua: number, va: number): void {
+  const first = m.p.length / 3;
+  for (let j = 0; j <= sv; j++) for (let i = 0; i <= su; i++) {
+    const a = i / su - 0.5, b = j / sv - 0.5;
+    m.v(c[0] + du[0] * a + dv[0] * b, c[1] + du[1] * a + dv[1] * b, c[2] + du[2] * a + dv[2] * b, n[0], n[1], n[2], i / su, j / sv);
+  }
+  for (let j = 0; j < sv; j++) for (let i = 0; i < su; i++) {
+    const k = first + j * (su + 1) + i;
+    m.quad(k, k + 1, k + su + 2, k + su + 1, ua, va);
+  }
+}
+
+function boxMesh(seg: number[]): Mesh {
+  const m = new MeshBuilder();
+  for (const [n, du, dv, ua, va] of BOX_FACES) gridFace(m, n.map(x => x / 2), n, du, dv, seg[ua], seg[va], ua, va);
+  return m.done();
+}
+
+function planeMesh(sx: number, sz: number): Mesh {
+  const m = new MeshBuilder();
+  gridFace(m, [0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, -1], sx, sz, 0, 2);
+  return m.done();
+}
+
+const SEG = 12;
+
+function sphereMesh(): Mesh {
+  const m = new MeshBuilder(), R = 8;
+  for (let j = 0; j <= R; j++) for (let i = 0; i <= SEG; i++) {
+    const th = i / SEG * Math.PI * 2, ph = j / R * Math.PI;
+    const x = Math.sin(ph) * Math.sin(th), y = Math.cos(ph), z = Math.sin(ph) * Math.cos(th);
+    m.v(x / 2, y / 2, z / 2, x, y, z, i / SEG, j / R);
+  }
+  for (let j = 0; j < R; j++) for (let i = 0; i < SEG; i++) {
+    const k = j * (SEG + 1) + i;
+    m.quad(k, k + 1, k + SEG + 2, k + SEG + 1, 3, 1);
+  }
+  return m.done();
+}
+
+function cap(m: MeshBuilder, y: number, ny: number): void {
+  const c = m.v(0, y, 0, 0, ny, 0, 0.5, 0.5);
+  const first = m.p.length / 3;
+  for (let i = 0; i <= SEG; i++) {
+    const th = i / SEG * Math.PI * 2, x = Math.sin(th) / 2, z = Math.cos(th) / 2;
+    m.v(x, y, z, 0, ny, 0, x + 0.5, 0.5 - z);
+  }
+  for (let i = 0; i < SEG; i++) m.tri(c, first + i, first + i + 1, 0, 2);
+}
+
+function cylinderMesh(cone: boolean): Mesh {
+  const m = new MeshBuilder();
+  const first = m.p.length / 3;
+  for (let i = 0; i <= SEG; i++) {
+    const th = i / SEG * Math.PI * 2, s = Math.sin(th), c = Math.cos(th);
+    const k = cone ? 1 / Math.hypot(1, 0.5) : 1;
+    const nx = s * k, ny = cone ? 0.5 * k : 0, nz = c * k;
+    if (cone) { const tm = (i + 0.5) / SEG * Math.PI * 2; m.v(0, 0.5, 0, Math.sin(tm) * k, ny, Math.cos(tm) * k, (i + 0.5) / SEG, 0); }
+    else m.v(s / 2, 0.5, c / 2, nx, ny, nz, i / SEG, 0);
+    m.v(s / 2, -0.5, c / 2, nx, ny, nz, i / SEG, 1);
+  }
+  for (let i = 0; i < SEG; i++) {
+    const k = first + i * 2;
+    if (cone) m.tri(k, k + 1, k + 3, 3, 1);
+    else m.quad(k, k + 1, k + 3, k + 2, 3, 1);
+  }
+  if (!cone) cap(m, 0.5, 1);
+  cap(m, -0.5, -1);
+  return m.done();
+}
+
+function pyramidMesh(): Mesh {
+  const m = new MeshBuilder();
+  const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];   // x, z
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4];
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2, l = Math.hypot(mx * 2, 0.5, mz * 2);   // the face's normal: out, and half as much up
+    const nx = mx * 2 / l, ny = 0.5 / l, nz = mz * 2 / l;
+    const a = m.v(ax, -0.5, az, nx, ny, nz, 0, 1), b = m.v(bx, -0.5, bz, nx, ny, nz, 1, 1), t = m.v(0, 0.5, 0, nx, ny, nz, 0.5, 0);
+    m.tri(a, b, t, mx !== 0 ? 2 : 0, 1);
+  }
+  const b = corners.map(([x, z]) => m.v(x, -0.5, z, 0, -1, 0, x + 0.5, z + 0.5));
+  m.quad(b[0], b[1], b[2], b[3], 0, 2);
+  return m.done();
+}
+
+const meshes = new Map<string, Mesh>();
+/** Pieces of about 2 units (as console games cut big polygons): textures swim less and near-plane clipping stays small. */
+const segs = (size: number): number => Math.max(1, Math.min(40, Math.ceil(size / 2)));
+
+/** The mesh of an object's shape; boxes and planes are cut into pieces (segs). */
+export function meshOf(kind: number, w: number, h: number, d: number): Mesh | null {
+  let key: string;
+  let make: () => Mesh;
+  switch (kind) {
+    case SHAPE.box: { const s = [segs(w), segs(h), segs(d)]; key = `b${s}`; make = () => boxMesh(s); break; }
+    case SHAPE.plane: { const sx = segs(w), sz = segs(d); key = `p${sx},${sz}`; make = () => planeMesh(sx, sz); break; }
+    case SHAPE.sphere: key = 's'; make = sphereMesh; break;
+    case SHAPE.cylinder: key = 'c'; make = () => cylinderMesh(false); break;
+    case SHAPE.cone: key = 'k'; make = () => cylinderMesh(true); break;
+    case SHAPE.pyramid: key = 'y'; make = pyramidMesh; break;
+    default: return null;
+  }
+  let m = meshes.get(key);
+  if (!m) { m = make(); meshes.set(key, m); }
+  return m;
+}
+
+// --- drawing -------------------------------------------------------------------------------------------------------------------
+
+/** A vertex ready to clip and draw: view position, texture position, lit colour (0-1, may be over 1), fog (0-1). */
+interface Vtx { x: number; y: number; z: number; u: number; v: number; r: number; g: number; b: number; f: number }
+
+/** The texture of a triangle: its pixels, and the part used (a sprite sheet's frame). */
+interface TexRef { px: Uint32Array; tw: number; x0: number; y0: number; rw: number; rh: number }
+
+const NEAR = 0.05;
+/** The 4 x 4 ordered dither, as offsets of -4 to 3 (the steps of a 5-bit channel are 8). */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(b => (b >> 1) - 4);
+
+const lerpV = (a: Vtx, b: Vtx, k: number): Vtx => ({
+  x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, u: a.u + (b.u - a.u) * k, v: a.v + (b.v - a.v) * k,
+  r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k, f: a.f + (b.f - a.f) * k,
+});
+
+/** The part of a polygon in front of the near plane (Sutherland-Hodgman). */
+function clipNear(poly: Vtx[]): Vtx[] {
+  const out: Vtx[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const ain = a.z >= NEAR, bin = b.z >= NEAR;
+    if (ain) out.push(a);
+    if (ain !== bin) out.push(lerpV(a, b, (NEAR - a.z) / (b.z - a.z)));
+  }
+  return out;
+}
+
+export class Raster3D {
+  readonly color: Uint32Array;
+  readonly depth: Float32Array;
+  /** Triangles drawn in the last render (for tests). */
+  drawn = 0;
+  private f = 1;
+  private dither = true;
+  private wobble = true;
+  private fog: [number, number, number] = [0, 0, 0];
+  private alpha = 1;
+
+  /** `buffer`: where to draw (an ImageData's 32-bit view); a new one when absent. */
+  constructor(readonly w: number, readonly h: number, buffer?: Uint32Array) {
+    this.color = buffer ?? new Uint32Array(w * h);
+    this.depth = new Float32Array(w * h);
+  }
+
+  /** Draws the scene; `texture(i)` gives texture i, or null while it is not loaded (the object is drawn without it). */
+  render(view: View3D, texture: (i: number) => Texture | null): void {
+    const { h } = this;
+    const [cx, cy, cz, cyaw, cpitch, fov] = view.cam;
+    const [ambient, lx, ly, lz, lightRgb, fogStart, far, sky, flags] = view.env;
+    this.f = focal(h, fov);
+    this.dither = (flags & ENV.dither) !== 0;
+    this.wobble = (flags & ENV.wobble) !== 0;
+    this.fog = [(sky >> 16) & 255, (sky >> 8) & 255, sky & 255];
+    this.drawn = 0;
+    const back = 0xff000000 | (this.fog[2] << 16) | (this.fog[1] << 8) | this.fog[0];
+    this.color.fill(back);
+    this.depth.fill(0);
+    const V = viewRotation(cyaw, cpitch);
+    const ll = Math.hypot(lx, ly, lz) || 1;
+    const L = [lx / ll, ly / ll, lz / ll];
+    const lc = [((lightRgb >> 16) & 255) / 255, ((lightRgb >> 8) & 255) / 255, (lightRgb & 255) / 255];
+    const fogSpan = far - fogStart;
+    const fogAt = (z: number): number => (fogSpan <= 0 || z <= fogStart ? 0 : Math.min(1, (z - fogStart) / fogSpan));
+
+    // see-through objects last, the farthest first
+    const depthOf = (o: FrameObject): number => apply3(V, o[2] - cx, o[3] - cy, o[4] - cz)[2];
+    const solid = view.objects.filter(o => o[16] >= 1);
+    const clear = view.objects.filter(o => o[16] < 1 && o[16] > 0).sort((a, b) => depthOf(b) - depthOf(a));
+    for (const o of [...solid, ...clear]) {
+      this.alpha = Math.min(1, o[16]);
+      const [, kind, ox, oy, oz, yaw, pitch, roll, ow, oh, od, rgb, texI, sheet, tile, oflags] = o;
+      const base = [((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255];
+      const tex = texI >= 0 ? texture(texI) : null;
+      const ref: TexRef | null = tex ? texRef(tex, sheet) : null;
+      const tx = ox - cx, ty = oy - cy, tz = oz - cz;
+      const [vx, vy, vz] = apply3(V, tx, ty, tz);
+      const reach = Math.hypot(ow, oh, od) / 2;
+      if (vz + reach < NEAR || vz - reach > far) continue;   // behind the camera, or too far
+      if (kind === SHAPE.billboard) {
+        this.billboard(V, cyaw, [vx, vy, vz], ow, oh, base, ref, (oflags & FLAG3D.flipX) !== 0, fogAt(vz), far);
+        continue;
+      }
+      const mesh = meshOf(kind, ow, oh, od);
+      if (!mesh) continue;
+      const R = rotation(yaw, pitch, roll);
+      const M = mul3(mul3(V, R), [ow, 0, 0, 0, kind === SHAPE.plane ? 1 : oh, 0, 0, 0, od]);
+      // normals: R * S^-1 (a flattened box keeps its sides' normals)
+      const sx = ow || 1, sy = kind === SHAPE.plane ? 1 : oh || 1, sz = od || 1;
+      const NR = mul3(R, [1 / sx, 0, 0, 0, 1 / sy, 0, 0, 0, 1 / sz]);
+      const glow = (oflags & FLAG3D.glow) !== 0;
+      const twoSided = kind === SHAPE.plane;
+      const nv = mesh.pos.length / 3;
+      const verts: Vtx[] = new Array(nv);
+      for (let i = 0; i < nv; i++) {
+        const px = mesh.pos[i * 3], py = mesh.pos[i * 3 + 1], pz = mesh.pos[i * 3 + 2];
+        const x = M[0] * px + M[1] * py + M[2] * pz + vx, y = M[3] * px + M[4] * py + M[5] * pz + vy, z = M[6] * px + M[7] * py + M[8] * pz + vz;
+        let light = 1;
+        if (!glow) {
+          const [nx, ny, nz] = apply3(NR, mesh.nrm[i * 3], mesh.nrm[i * 3 + 1], mesh.nrm[i * 3 + 2]);
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          const dot = (nx * L[0] + ny * L[1] + nz * L[2]) / nl;
+          light = ambient + (1 - ambient) * Math.max(0, twoSided ? Math.abs(dot) : dot);
+        }
+        verts[i] = {
+          x, y, z, u: mesh.uv[i * 2], v: mesh.uv[i * 2 + 1],
+          r: base[0] * (glow ? 1 : light * lc[0]), g: base[1] * (glow ? 1 : light * lc[1]), b: base[2] * (glow ? 1 : light * lc[2]),
+          f: fogAt(z),
+        };
+      }
+      const around = [ow, oh, od, Math.PI * ow];
+      for (let t = 0; t < mesh.tri.length / 3; t++) {
+        const a = verts[mesh.tri[t * 3]], b = verts[mesh.tri[t * 3 + 1]], c = verts[mesh.tri[t * 3 + 2]];
+        if (a.z > far && b.z > far && c.z > far) continue;
+        if (!twoSided) {   // back faces: the face's normal points away from the camera
+          const ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z, fx = c.x - a.x, fy = c.y - a.y, fz = c.z - a.z;
+          const gx = ey * fz - ez * fy, gy = ez * fx - ex * fz, gz = ex * fy - ey * fx;
+          if (gx * a.x + gy * a.y + gz * a.z >= 0) continue;
+        }
+        let ru = 1, rv = 1;
+        if (tile > 0) { ru = Math.max(1, Math.round(around[mesh.axes[t * 2]] / tile)); rv = Math.max(1, Math.round(around[mesh.axes[t * 2 + 1]] / tile)); }
+        const poly = [a, b, c].map(p => (ru === 1 && rv === 1 ? p : { ...p, u: p.u * ru, v: p.v * rv }));
+        this.polygon(poly, ref);
+      }
+    }
+  }
+
+  /** A picture that stands upright and turns to face the camera. */
+  private billboard(V: number[], camYaw: number, c: number[], w: number, h: number, base: number[], ref: TexRef | null, flip: boolean, fog: number, far: number): void {
+    if (c[2] - Math.max(w, h) > far) return;
+    // its right: the camera's right on the ground; its up: the world's up, both in view space
+    const ry = camYaw * Math.PI / 180;
+    const right = apply3(V, Math.cos(ry), 0, -Math.sin(ry)), up = apply3(V, 0, 1, 0);
+    const corner = (sx: number, sy: number, u: number, v: number): Vtx => ({
+      x: c[0] + right[0] * sx * w / 2 + up[0] * sy * h / 2, y: c[1] + right[1] * sx * w / 2 + up[1] * sy * h / 2,
+      z: c[2] + right[2] * sx * w / 2 + up[2] * sy * h / 2, u: flip ? 1 - u : u, v, r: base[0], g: base[1], b: base[2], f: fog,
+    });
+    this.polygon([corner(-1, -1, 0, 1), corner(1, -1, 1, 1), corner(1, 1, 1, 0), corner(-1, 1, 0, 0)], ref);
+  }
+
+  /** Clips a polygon (view space) to the near plane, projects it and fills it as a fan of triangles. */
+  private polygon(poly: Vtx[], ref: TexRef | null): void {
+    const pts = poly.some(p => p.z < NEAR) ? clipNear(poly) : poly;
+    if (pts.length < 3) return;
+    const { w, h, f } = this;
+    const s = pts.map(p => {
+      const iz = 1 / p.z;
+      let x = w / 2 + p.x * f * iz, y = h / 2 - p.y * f * iz;
+      if (this.wobble) { x = Math.round(x); y = Math.round(y); }
+      return { ...p, x, y, z: iz };
+    });
+    for (let i = 1; i + 1 < s.length; i++) this.triangle(s[0], s[i], s[i + 1], ref);
+  }
+
+  /** Fills a screen triangle (x, y in px; z holds 1/z): attributes interpolated across the screen, without perspective. */
+  private triangle(a: Vtx, b: Vtx, c: Vtx, ref: TexRef | null): void {
+    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (area === 0 || !Number.isFinite(area)) return;
+    if (area < 0) { const t = b; b = c; c = t; area = -area; }
+    const { w, h, color, depth, fog, alpha } = this;
+    const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x))), maxX = Math.min(w - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
+    const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y))), maxY = Math.min(h - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
+    if (minX > maxX || minY > maxY) return;
+    this.drawn++;
+    const inv = 1 / area;
+    // edge functions: w0 is the weight of a (edge b-c), w1 of b (edge c-a), w2 of c (edge a-b)
+    const e0y = c.x - b.x, e1y = a.x - c.x, e2y = b.x - a.x;
+    const px0 = minX + 0.5, py0 = minY + 0.5;
+    let r0 = (c.x - b.x) * (py0 - b.y) - (c.y - b.y) * (px0 - b.x);
+    let r1 = (a.x - c.x) * (py0 - c.y) - (a.y - c.y) * (px0 - c.x);
+    let r2 = (b.x - a.x) * (py0 - a.y) - (b.y - a.y) * (px0 - a.x);
+    // edge(p, q, x) grows by -(q.y - p.y) for each step right, by (q.x - p.x) for each step down
+    const d0x = -(c.y - b.y), d1x = -(a.y - c.y), d2x = -(b.y - a.y);
+    const dither = this.dither, opaque = alpha >= 1;
+    const [fr, fg, fb] = fog;
+    for (let y = minY; y <= maxY; y++, r0 += e0y, r1 += e1y, r2 += e2y) {
+      let w0 = r0, w1 = r1, w2 = r2;
+      let i = y * w + minX;
+      for (let x = minX; x <= maxX; x++, i++, w0 += d0x, w1 += d1x, w2 += d2x) {
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+        const l0 = w0 * inv, l1 = w1 * inv, l2 = w2 * inv;
+        const iz = l0 * a.z + l1 * b.z + l2 * c.z;
+        if (iz <= depth[i]) continue;
+        let tr = 255, tg = 255, tb = 255;
+        if (ref) {
+          const u = l0 * a.u + l1 * b.u + l2 * c.u, v = l0 * a.v + l1 * b.v + l2 * c.v;
+          let tu = Math.floor(u * ref.rw) % ref.rw, tv = Math.floor(v * ref.rh) % ref.rh;
+          if (tu < 0) tu += ref.rw;
+          if (tv < 0) tv += ref.rh;
+          const t = ref.px[(ref.y0 + tv) * ref.tw + ref.x0 + tu];
+          if ((t >>> 24) < 128) continue;   // see-through pixel of a sprite
+          tr = t & 255; tg = (t >>> 8) & 255; tb = (t >>> 16) & 255;
+        }
+        const fo = l0 * a.f + l1 * b.f + l2 * c.f;
+        let R = tr * (l0 * a.r + l1 * b.r + l2 * c.r), G = tg * (l0 * a.g + l1 * b.g + l2 * c.g), B = tb * (l0 * a.b + l1 * b.b + l2 * c.b);
+        R += (fr - R) * fo; G += (fg - G) * fo; B += (fb - B) * fo;
+        if (!opaque) {
+          const d = color[i];
+          R = R * alpha + (d & 255) * (1 - alpha); G = G * alpha + ((d >>> 8) & 255) * (1 - alpha); B = B * alpha + ((d >>> 16) & 255) * (1 - alpha);
+        }
+        if (dither) {
+          const o = BAYER[((y & 3) << 2) | (x & 3)];
+          R = (Math.max(0, Math.min(255, R + o + 0.5)) | 0) & 0xf8; G = (Math.max(0, Math.min(255, G + o + 0.5)) | 0) & 0xf8; B = (Math.max(0, Math.min(255, B + o + 0.5)) | 0) & 0xf8;
+        } else {
+          R = Math.max(0, Math.min(255, R + 0.5)) | 0; G = Math.max(0, Math.min(255, G + 0.5)) | 0; B = Math.max(0, Math.min(255, B + 0.5)) | 0;
+        }
+        color[i] = 0xff000000 | (B << 16) | (G << 8) | R;
+        if (opaque) depth[i] = iz;
+      }
+    }
+  }
+}
+
+function texRef(t: Texture, sheet: number[] | 0): TexRef {
+  if (sheet && sheet[1] > 0 && sheet[2] > 0) {
+    const [frame, fw, fh] = sheet;
+    const cols = Math.max(1, Math.floor(t.w / fw));
+    const x0 = (frame % cols) * fw, y0 = Math.floor(frame / cols) * fh;
+    if (x0 + fw <= t.w && y0 + fh <= t.h) return { px: t.px, tw: t.w, x0, y0, rw: fw, rh: fh };
+  }
+  return { px: t.px, tw: t.w, x0: 0, y0: 0, rw: t.w, rh: t.h };
+}

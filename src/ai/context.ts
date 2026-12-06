@@ -159,9 +159,86 @@ export const GAME_NOTES = [
   GAME_EXAMPLE,
 ].join('\n');
 
+/** A whole small Game3DView program, the shape a model should copy (a test runs it). */
+export const GAME3D_EXAMPLE = `Option Explicit
+Dim player As Object3D
+Dim score As Long, coinWait As Single
+
+Private Sub Form_Load()
+    Dim i As Integer, t As Object3D
+    Game3D1.AddObject "ground", "plane:60x60:white", 0, 0, 0
+    Game3D1.Object("ground").Texture = "grass"
+    Game3D1.Object("ground").TextureSize = 4
+    For i = 1 To 12
+        Set t = Game3D1.AddObject("tree", "cone:1x3:darkgreen", Rnd * 50 - 25, 1.5, Rnd * 50 - 25)
+        t.Tag = "wall"
+    Next
+    Set player = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)
+    player.Texture = "crate"
+    Game3D1.Follow player, 6, 3
+    coinWait = 1
+End Sub
+
+Private Sub Game3D1_Tick(ByVal DeltaTime As Single)
+    Dim c As Object3D
+    player.Speed = 0
+    If Game3D1.KeyDown(vbKeyLeft) Then player.Turn -120 * DeltaTime
+    If Game3D1.KeyDown(vbKeyRight) Then player.Turn 120 * DeltaTime
+    If Game3D1.KeyDown(vbKeyUp) Then player.Speed = 8
+    If Game3D1.KeyDown(vbKeyDown) Then player.Speed = -4
+    If Game3D1.KeyPressed(vbKeySpace) And player.Bottom <= 0.01 Then player.VY = 6: player.AY = -15
+    If player.Bottom < 0 Then player.Bottom = 0: player.VY = 0: player.AY = 0
+    coinWait = coinWait - DeltaTime
+    If coinWait <= 0 Then
+        Set c = Game3D1.AddObject("coin", "sprite:coin", Rnd * 40 - 20, 1, Rnd * 40 - 20)
+        c.Tag = "coin"
+        coinWait = 2
+    End If
+    Game3D1.DrawText 8, 8, "Score: " & score, "white", 14
+End Sub
+
+Private Sub Game3D1_Collision(ByVal A As Object, ByVal B As Object)
+    Dim coin As Object
+    If A.Tag = "coin" And B = "player" Then Set coin = A
+    If B.Tag = "coin" And A = "player" Then Set coin = B
+    If Not coin Is Nothing Then
+        coin.Remove
+        score = score + 1
+    End If
+End Sub`;
+
+/** How to program a Game3DView: sent with the project context when a form has one (not in the system prompt: its budget). */
+export const GAME3D_NOTES = [
+  'A Game3DView is VibeBasic\'s 3D game control, drawn like a 1990s console game (low resolution, chunky pixels, fog). Use it for any 3D game.',
+  '- Space is in world units (think metres): X to the right, Y up, Z forward. Angles are degrees: Yaw turns right (0 faces +Z, 90 faces +X), Pitch looks up, Roll banks.'
+    + ' Never twips. ScreenWidth x ScreenHeight (320 x 240) is the drawing resolution; DrawText and the mouse use those px.',
+  '- The control keeps the objects, moves them by VX, VY, VZ, AX, AY, AZ and draws them. Never use Cls, Line, PSet, a Timer or a loop for the game.',
+  '- It raises Game3D1_Tick(ByVal DeltaTime As Single) about 60 times a second from the start. Form_Load creates the objects the other procedures use.',
+  'Objects:',
+  '- Set o = Game3D1.AddObject("name", shape, x, y, z) returns an Object3D (Dim o As Object3D). X, Y, Z is the centre; without Y it stands on the ground (Y = 0).'
+    + ' Shapes: "cube:2:red", "box:4x1x2:gray" (W x H x D), "sphere:1:yellow" (radius), "cylinder:0.5x2:blue" (radius x height), "cone:1x3:green",'
+    + ' "pyramid:2:orange", "plane:40x40:green" (flat: the ground, a floor, water), and pictures that always face the camera: "sprite:tree", "sprite:coin" (pixel art, see the sprite notes if given), "@name", "tree.png".',
+  '- o.Texture = "grass" (also "checker", "bricks", "stone", "wood", "water", "sand", "dirt", "metal", "tiles", "lava", "crate"; "bricks:gray" tints it; or "sprite:..." or a picture file).'
+    + ' o.TextureSize = 4 repeats it every 4 units (0: once per face).',
+  '- Properties: X, Y, Z, VX, VY, VZ, AX, AY, AZ (gravity: AY = -15), Speed (forward along Yaw), Yaw, Pitch, Roll, Spin (degrees per second of Yaw), Scale,'
+    + ' Width, Height, Depth, Bottom, Top, Color, Alpha (0-1), Visible, Glow (not shaded), FlipX, Parent (o.Parent = car: it moves and turns with car; X, Y, Z are then on car),'
+    + ' Name, Tag, Value. Any other property you assign is kept (o.Health = 3).',
+  '- Methods: o.Remove, o.Move 2 (forward), o.Strafe 1 (right), o.Turn 90, o.PointTo x, y, z (or an object), o.MoveTo x, y, z, [speed] (then Game3D1_Arrived(ByVal O As Object)),'
+    + ' o.Stop, o.DistanceTo(x, y, z) (or an object), o.Overlaps(other), o.Touching("nameOrTag"), o.Animate "walk" (a sprite).',
+  'Game3D1:',
+  '- Object("name"), Objects("nameOrTag") (For Each o In Game3D1.Objects("coin")), Count, Remove "nameOrTag", Clear, Touching(o, "tag"), Nearest("tag", x, y, z), ObjectAt(mouseX, mouseY).',
+  '- Camera: Follow o, [distance], [height] (behind o, looking at it; the usual choice), or CameraX, CameraY, CameraZ, CameraYaw, CameraPitch, LookAt x, y, z.'
+    + ' FieldOfView, ViewDistance, FogStart; BackColor is the sky and fog. SetLight x, y, z, [color], [ambient] (where the light comes from).',
+  '- Keys: KeyDown(vbKeyLeft), KeyPressed(vbKeySpace), KeyReleased. Mouse: MouseX, MouseY (screen px), Click, MouseDown(Button, Shift, X, Y).',
+  '- Drawing on the screen lasts one frame, so call it in Tick: DrawText x, y, text, [color], [size], DrawRect, DrawLine, DrawCircle (screen px).',
+  '- Game3D1_Collision(ByVal A As Object, ByVal B As Object) is raised once when two objects start to overlap (boxes; rotation other than Yaw is ignored). Check both orders.',
+  'Example (drive a crate, collect coins; keep its shape):',
+  GAME3D_EXAMPLE,
+].join('\n');
+
 /** Control types left out of the system prompt (its budget): their members come with their notes, sent only with a project
  *  or request that uses them (SoundFX: the sound notes). */
-const NOTES_ONLY: ReadonlySet<ControlType> = new Set<ControlType>(['SoundFX']);
+const NOTES_ONLY: ReadonlySet<ControlType> = new Set<ControlType>(['SoundFX', 'Game3DView']);
 
 /** One line per control type, e.g. "CommandButton: Caption, Default, … | events: Click, … | methods: …". */
 export function describeControlTypes(): string {
@@ -217,7 +294,7 @@ export function describeControlTypes(): string {
     + ' Notify = True before a command raises Done(NotifyCode) when it finishes). A MediaPlayer plays FileName; PlayStateChange(OldState, NewState); CurrentPosition and Duration are seconds.'
     + ' An Agent is invisible: Agent1.Characters.Load "Robby" (or "Wizard"), then Set c = Agent1.Characters("Robby"): c.Show, c.Speak "Hi", c.Play "Wave" (Greet, Think, Explain, Congratulate, Surprised, Idle),'
     + ' c.MoveTo x, y and c.GestureAt x, y queue one after the other (pixels in the form); each returns a Request and raises Agent1_RequestComplete(Request).'
-    + ' A GameView (VBGAME.OCX) is VibeBasic\'s 2D game control: use it for games or animations (sprites in pixels, a Tick event; its notes come with a project that has one).'
+    + ' A GameView (VBGAME.OCX) is VibeBasic\'s 2D game control: use it for games or animations (sprites in pixels, a Tick event; its notes come with a project that has one); a Game3DView (VBGAME3D.OCX) is the retro 3D one.'
     + ' A SoundFX (VBSOUND.OCX, invisible) makes sound effects without files, e.g. Sfx1.Play "coin" (its notes come when it is used).'
     + ' CheckBox.Value: 0/1/2, not True; OptionButton.Value: True/False.'
     + ' A Data control (DAO) or an Adodc (ADO) opens a SQLite database file (relative to App.Path, made when missing; no .mdb): Data1.DatabaseName = "people.db",'
@@ -526,8 +603,12 @@ function projectContext(p: Project, itemId: string, form: FormDef | undefined, m
   const head = form ? `Form description:\n${describeForm(form, { map })}` : `Forms in the project:\n${describeProjectForms(p)}`;
   const symbols = describeProjectSymbols(p, itemId, !!form);
   const game = gameAsked || p.forms.some(f => f.controls.some(c => c.type === 'GameView')) ? `\n\nGameView notes:\n${GAME_NOTES}` : '';
+  const game3d = p.forms.some(f => f.controls.some(c => c.type === 'Game3DView')) ? `
+
+Game3DView notes:
+${GAME3D_NOTES}` : '';
   const notes = sound || projectHasSound(p) ? `\n\nSoundFX notes:\n${SOUND_NOTES}` : '';
-  return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + spritesText(p) + notes;
+  return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + game3d + spritesText(p) + notes;
 }
 
 /** The project's named sprites for the request (none: nothing). */

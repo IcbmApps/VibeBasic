@@ -1192,6 +1192,42 @@ export const CONTROL_TYPES: Record<ControlType, ControlTypeDef> = {
     ],
   }),
 
+  // VBGAME3D.OCX: VibeBasic's own 3D game control in the style of 1990s console games (no VB6 counterpart; see
+  // run/objects/game3dControl.ts, model/game3d.ts and controls/raster3d.ts). Objects live in a 3D world of units (X right, Y up,
+  // Z forward); the scene is drawn at ScreenWidth x ScreenHeight (320 x 240: chunky pixels) and scaled to the control. Tick(DeltaTime)
+  // runs FrameRate times a second while Running. BackColor is the sky and the fog. GameFrame / GameImages are what the window gets.
+  Game3DView: def({
+    type: 'Game3DView', component: 'VBGAME3D.OCX', namePrefix: 'Game3D', defaultWidth: 7200, defaultHeight: 5400, toolboxTooltip: 'Game3DView',
+    defaultEvent: 'Tick', defaultMember: null,
+    props: [
+      ...common(),
+      color('BackColor', 0x704828), bool('Running', true), int('FrameRate', 60, { min: 1, max: 240 }),
+      int('ScreenWidth', 320, { min: 0, max: 1280 }), int('ScreenHeight', 240, { min: 0, max: 960 }),
+      int('FieldOfView', 60, { min: 10, max: 170 }), int('ViewDistance', 100, { min: 1 }), int('FogStart', 40, { min: 0 }),
+      int('Ambient', 40, { min: 0, max: 100 }), bool('Dither', true), bool('Wobble', true),
+      rt('CameraX', 'int', 0), rt('CameraY', 'int', 3), rt('CameraZ', 'int', -10), rt('CameraYaw', 'int', 0), rt('CameraPitch', 'int', -10),
+      rt('MouseX', 'int', 0, 'ro'), rt('MouseY', 'int', 0, 'ro'), rt('MouseButton', 'int', 0, 'ro'),
+      rt('FPS', 'int', 0, 'ro'), rt('Time', 'int', 0, 'ro'), rt('ObjectCount', 'int', 0, 'ro'),
+      p('GameFrame', 'string', '', { designTime: false, runtime: 'none' }), p('GameImages', 'list', [], { designTime: false, runtime: 'none' }),
+    ],
+    events: [
+      ev('Tick', 'ByVal DeltaTime As Single'), ev('Collision', 'ByVal A As Object, ByVal B As Object'), ev('Arrived', 'ByVal O As Object'),
+      evClick(), ...evMouse(), ev('KeyDown', KEYS), ev('KeyUp', KEYS), ...evFocus(),
+    ],
+    methods: [...baseMethods(),
+      { name: 'AddObject', params: 'Name As String, [Shape], [X], [Y], [Z]' }, { name: 'Object', params: 'NameOrTag' },
+      { name: 'Objects', params: '[NameOrTag]' }, { name: 'Count', params: '[NameOrTag]' }, { name: 'Remove', params: 'NameOrTagOrObject' },
+      { name: 'Clear', params: '' }, { name: 'Touching', params: 'Object, [NameOrTag]' }, { name: 'ObjectAt', params: 'X, Y, [NameOrTag]' },
+      { name: 'Nearest', params: 'NameOrTag, X, Y, Z, [MaxDistance]' },
+      { name: 'KeyDown', params: 'KeyCode' }, { name: 'KeyPressed', params: 'KeyCode' }, { name: 'KeyReleased', params: 'KeyCode' },
+      { name: 'Follow', params: '[Object], [Distance], [Height]' }, { name: 'LookAt', params: 'X, Y, Z' },
+      { name: 'SetLight', params: 'X, Y, Z, [Color], [Ambient]' },
+      { name: 'DrawText', params: 'X, Y, Text, [Color], [Size]' }, { name: 'DrawLine', params: 'X1, Y1, X2, Y2, [Color], [Width]' },
+      { name: 'DrawRect', params: 'X, Y, Width, Height, [Color], [Filled]' }, { name: 'DrawCircle', params: 'X, Y, Radius, [Color], [Filled]' },
+      { name: 'Distance', params: 'X1, Y1, Z1, X2, Y2, Z2' }, { name: 'Start', params: '' }, { name: 'Stop', params: '' },
+    ],
+  }),
+
   // VBSOUND.OCX: VibeBasic's own sound generator (no VB6 counterpart; see src/audio/ and run/objects/soundControl.ts). Invisible at
   // run time. Sounds are recipes ("coin", "laser:pitch=1.4", see audio/recipe.ts) made by a synthesizer, so no sound files are
   // needed; Sounds holds the named ones, one "name|recipe" per line. Volume is 0 to 100.
@@ -1237,7 +1273,7 @@ export const TOOLBOX_ORDER: (ControlType | 'Pointer')[] = [
   'ComboBox', 'ListBox', 'HScrollBar', 'VScrollBar', 'Timer', 'DriveListBox', 'DirListBox', 'FileListBox', 'Shape', 'Line', 'Image', 'Data', 'ProgressBar', 'Slider', 'UpDown', 'StatusBar', 'TabStrip', 'Toolbar',
   'TreeView', 'ListView', 'ImageList', 'ImageCombo', 'CoolBar', 'MSFlexGrid', 'CommonDialog', 'RichTextBox', 'SSTab', 'DTPicker', 'MonthView', 'FlatScrollBar', 'Animation', 'MaskedEdit', 'Calendar',
   'WebBrowser', 'Inet', 'Winsock', 'MSComm', 'SysInfo', 'MSChart', 'MMControl', 'MediaPlayer', 'Agent', 'Adodc', 'DataGrid', 'DataList', 'DataCombo',
-  'SSPanel', 'SSCommand', 'SSCheck', 'SSOption', 'SSFrame', 'SSRibbon', 'GameView', 'SoundFX',
+  'SSPanel', 'SSCommand', 'SSCheck', 'SSOption', 'SSFrame', 'SSRibbon', 'GameView', 'Game3DView', 'SoundFX',
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

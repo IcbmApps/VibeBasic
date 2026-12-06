@@ -6,6 +6,7 @@
 
 import { renderFormSurface, type ControlView, type FormSurface } from '../controls/render';
 import type { MenuBarHost } from '../controls/menuBar';
+import { isGameType } from '../model/game';
 import { isMenu } from '../model/menus';
 import { keyLetter } from '../model/menuShortcuts';
 import { createMdiWorkspace, type MdiWorkspace } from './mdiWorkspace';
@@ -322,7 +323,7 @@ export function mountFormWindow(root: HTMLElement, s: FormSnapshot, post: (m: Fr
     return [Math.round((x - box.left) * 15), Math.round((y - box.top) * 15)];
   }
   function mouseTo(id: string, event: string, e: MouseEvent): void {
-    if (defs.get(id)?.type === 'GameView') return;   // its own mouse events, in the game's pixels (gameView.ts / gameControl.ts)
+    if (isGameType(defs.get(id)?.type)) return;   // its own mouse events, in the game's pixels (gameView.ts / gameControl.ts)
     const p = posIn(id, e.clientX, e.clientY);
     if (!p) return;
     const button = event === 'MouseMove' ? e.buttons & 7 : e.button === 0 ? 1 : e.button === 2 ? 2 : e.button === 1 ? 4 : 0;
@@ -519,7 +520,7 @@ export function mountFormWindow(root: HTMLElement, s: FormSnapshot, post: (m: Fr
   on<CustomEvent>('vbuseraction', e => {
     const tg = targetOf(e.target);
     if (!tg?.def || e.target !== viewOf(tg.id)?.inputEl) return;
-    const release = tg.def.type === 'GameView' && e.detail?.verb === 'blur';
+    const release = isGameType(tg.def.type) && e.detail?.verb === 'blur';
     if (!release && (blocked || !usable(tg.id))) return;
     send({ t: 'state', id: tg.id, props: { UserAction: JSON.stringify(e.detail) } });
   });
@@ -667,7 +668,7 @@ export function mountFormWindow(root: HTMLElement, s: FormSnapshot, post: (m: Fr
   const gameInputBlocked = (): boolean => blocked || surface.el.style.display === 'none';
   function syncGameInput(): void {
     const GameInputBlocked = gameInputBlocked();
-    for (const [id, def] of defs) if (def.type === 'GameView') viewOf(id)?.update({ GameInputBlocked });
+    for (const [id, def] of defs) if (isGameType(def.type)) viewOf(id)?.update({ GameInputBlocked });
   }
 
   function setBlocked(b: boolean): void {
@@ -746,7 +747,7 @@ export function mountFormWindow(root: HTMLElement, s: FormSnapshot, post: (m: Fr
           state.set(m.def.id, { ...m.def.props });
           s.handled[m.def.id] = m.handled;
           surface.addControl(m.def);
-          if (m.def.type === 'GameView' && gameInputBlocked()) viewOf(m.def.id)?.update({ GameInputBlocked: true });
+          if (isGameType(m.def.type) && gameInputBlocked()) viewOf(m.def.id)?.update({ GameInputBlocked: true });
           tabsChanged();
           break;
         case 'handled': s.handled = m.handled; break;

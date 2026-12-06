@@ -22,6 +22,9 @@ import { isSpriteLook, parseSprite } from '../sprite/recipe';
  *  x, y: the centre, in world px (in screen px when FIXED). extra: the text (TEXT), or [image, frame, frameW, frameH] (IMAGE). */
 export type FrameSprite = [number, number, number, number, number, number, number, number, number, string, string | number[] | 0];
 
+/** A game control (GameView or Game3DView): it reports its own keys and mouse, in the game's pixels. */
+export const isGameType = (type: string | undefined): boolean => type === 'GameView' || type === 'Game3DView';
+
 export const KIND = { rect: 0, ellipse: 1, text: 2, image: 3 } as const;
 /** pixel: drawn with smoothing off (a generated sprite), whatever PixelArt says. */
 export const FLAG = { flipX: 1, flipY: 2, fixed: 4, outline: 8, pixel: 16 } as const;
