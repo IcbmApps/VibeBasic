@@ -5,8 +5,12 @@ import { IdeState } from '../../src/ide/ideState';
 import { startIde } from '../../src/ide/main';
 import { BrowserBackend } from '../../src/backend/browserBackend';
 import type { MenuItem } from '../../src/ui98/menubar';
+import { newProject } from '../../src/model/controls';
+import { serializeProject } from '../../src/model/serialize';
 
 afterEach(() => { document.body.innerHTML = ''; });
+const pressButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].reverse().find(b => b.textContent === label)!.click();
+const mouse = (el: Element, type: string) => el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
 const find = (label: string, menu: string, ...r: Parameters<typeof buildMenus>) =>
   buildMenus(...r).find(m => m.label === menu)!.items.find(i => i.label === label)!;
 
@@ -94,6 +98,46 @@ test('startIde builds shell: toolbox, toolbar, designer window, immediate hidden
   expect((root.querySelector('[data-tool="Label"]') as HTMLElement).title).toBe('Label');
   (root.querySelector('[data-tool="Pointer"]') as HTMLElement).click();
   expect(ide.state.currentTool).toBe('Pointer');
+});
+
+test('File > Recent Projects lists the saved projects and opens the chosen one, asking about unsaved changes first', async () => {
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const backend = new BrowserBackend();
+  vi.spyOn(backend, 'loadSettings').mockImplementation(async <T,>(k: string) => (k === 'recent' ? ['/p/Kalk.vbb', '/p/Gone.vbb'] : null) as T | null);
+  const saves = vi.spyOn(backend, 'saveSettings').mockResolvedValue();
+  const read = vi.spyOn(backend, 'readTextFile').mockImplementation(async p => {
+    if (p.includes('Gone')) throw new Error(`${p}: No such file`);
+    return serializeProject({ ...newProject(), name: 'Kalk' });
+  });
+  const ide = startIde(backend, root);
+  const file = ide.menus.find(m => m.label === 'File')!;
+  const item = file.items.find(i => i.label === 'Recent Projects...')!;
+  expect(file.items.indexOf(item)).toBe(file.items.findIndex(i => i.label === 'Open Project...') + 1);
+  expect(item.enabled!()).toBe(true);
+  ide.state.setMode('run');
+  expect(item.enabled!()).toBe(false);
+  ide.state.setMode('design');
+
+  // an unsaved change: "Save changes?" comes first, as with Open Project
+  ide.state.stack.markDirtyExternal();
+  item.action!();
+  await vi.waitFor(() => expect(document.querySelectorAll('.np-row').length).toBe(2));
+  expect([...document.querySelectorAll('.np-row .np-name')].map(e => e.textContent)).toEqual(['Kalk', 'Gone']);
+  pressButton('Open');
+  await vi.waitFor(() => expect(document.querySelector('.dlg98')!.textContent).toContain('Save changes'));
+  pressButton('No');
+  await vi.waitFor(() => expect(ide.state.project.name).toBe('Kalk'));
+  expect(read).toHaveBeenCalledWith('/p/Kalk.vbb');
+
+  // a project whose file is gone: the error, and it leaves the list
+  item.action!();
+  await vi.waitFor(() => expect(document.querySelectorAll('.np-row').length).toBe(2));
+  mouse(document.querySelectorAll('.np-row')[1], 'mousedown');
+  pressButton('Open');
+  await vi.waitFor(() => expect(document.querySelector('.dlg98')?.textContent).toContain('No such file'));
+  pressButton('OK');
+  await vi.waitFor(() => expect(saves).toHaveBeenCalledWith('recent', ['/p/Kalk.vbb']));
 });
 
 test('Tools AI Wizard opens its dialog without AI setup, and Cancel sends no request', async () => {

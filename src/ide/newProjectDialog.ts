@@ -1,5 +1,6 @@
 // The New Project dialog (VB6's): when VibeBasic starts (Options > General, Prompt for project) with the New, Existing and Recent
-// tabs, and from File > New Project with the New tab only. Opening a project is the caller's (FileController); this only chooses.
+// tabs, from File > New Project with the New tab only, and from File > Recent Projects as Open Project with the Existing and
+// Recent tabs (on Recent). Opening a project is the caller's (FileController); this only chooses.
 import { TEMPLATES, type ProjectTemplate } from '../model/templates';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
@@ -13,6 +14,8 @@ export type NewProjectChoice = { kind: 'new'; template: ProjectTemplate } | { ki
 export interface NewProjectOptions {
   /** At start: the Existing and Recent tabs and "Don't show this dialog in the future". */
   startup: boolean;
+  /** File > Recent Projects: the Open Project dialog, with the Existing and Recent tabs only and Recent showing. */
+  open?: boolean;
   /** The Recent tab's projects, newest first. */
   recent: readonly string[];
 }
@@ -60,14 +63,18 @@ function fromMarkup(doc: Document, markup: string): Element {
 const icon = (doc: Document, body: string): Element => fromMarkup(doc, `<svg class="np-icon" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`);
 
 const HELP = 'New: pick the kind of project and click Open.\n\nExisting: open a project from a file, a VibeBasic project (.vbb) or a Visual Basic 6 project (.vbp).\n\n'
-  + 'Recent: the projects you opened or saved last.\n\nThe dialog shows when VibeBasic starts; turn that off and on again under Tools > Options > General.';
+  + 'Recent: the projects you opened or saved last. File > Recent Projects shows them at any time.\n\nThe dialog shows when VibeBasic starts; turn that off and on again under Tools > Options > General.';
+
+type TabKind = 'new' | 'existing' | 'recent';
 
 export async function showNewProjectDialog(doc: Document, o: NewProjectOptions): Promise<NewProjectResult> {
-  let tab = 0, template: ProjectTemplate = 'standard', recentIndex = o.recent.length ? 0 : -1, dontShow = false;
+  const kinds: TabKind[] = o.open ? ['existing', 'recent'] : o.startup ? ['new', 'existing', 'recent'] : ['new'];
+  const title = o.open ? 'Open Project' : 'New Project';
+  let tab = o.open ? kinds.indexOf('recent') : 0, template: ProjectTemplate = 'standard', recentIndex = o.recent.length ? 0 : -1, dontShow = false;
   for (;;) {   // Help shows its text and comes back to the dialog as it was
     const r = await once();
     if (r !== 'help') return r;
-    await messageBox98(doc, { prompt: HELP, title: 'New Project', buttons: 64 });
+    await messageBox98(doc, { prompt: HELP, title, buttons: 64 });
   }
 
   function once(): Promise<NewProjectResult | 'help'> {
@@ -118,7 +125,7 @@ export async function showNewProjectDialog(doc: Document, o: NewProjectOptions):
     });
     const pickRecent = (i: number) => { recentIndex = i; rows.forEach((r, k) => r.classList.toggle('sel', k === i)); };
     if (recentIndex >= 0) pickRecent(recentIndex);
-    const recentList = h('div', { class: 'np-list np-recent', role: 'listbox', tabindex: '0', 'aria-label': 'Recent projects' },
+    const recentList = h('div', { class: 'np-list np-recent', role: 'listbox', tabindex: '0', 'aria-label': 'Recent projects', ...(o.open ? { 'data-autofocus': '' } : {}) },
       ...(rows.length ? rows : [h('div', { class: 'np-empty' }, 'No recent projects yet. The projects you open or save show here.')]));
     recentList.addEventListener('keydown', e => {
       if (!rows.length || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
@@ -127,23 +134,25 @@ export async function showNewProjectDialog(doc: Document, o: NewProjectOptions):
     });
     const recentTab = h('div', { class: 'np-pane' }, recentList);
 
-    const tabs = createTabs(o.startup
-      ? [{ label: 'New', content: newTab }, { label: 'Existing', content: existingTab }, { label: 'Recent', content: recentTab }]
-      : [{ label: 'New', content: newTab }], { selected: tab, onSelect: i => { tab = i; } });
+    const panes: Record<TabKind, { label: string; content: HTMLElement }> = {
+      new: { label: 'New', content: newTab }, existing: { label: 'Existing', content: existingTab }, recent: { label: 'Recent', content: recentTab },
+    };
+    const tabs = createTabs(kinds.map(k => panes[k]), { selected: tab, onSelect: i => { tab = i; } });
 
     const dont = check("Don't show this dialog in the future", dontShow);
     dont.input.addEventListener('change', () => { dontShow = dont.input.checked; });
     dont.el.classList.add('np-dont');
-    const content = h('div', { class: 'np' }, tabs.el, ...(o.startup ? [dont.el] : []));
+    const startup = o.startup && !o.open;
+    const content = h('div', { class: 'np' }, tabs.el, ...(startup ? [dont.el] : []));
 
     return showDialog98(doc, {
-      title: 'New Project', content, buttonsSide: true, header: h('div', { class: 'np-banner' }, fromMarkup(doc, BANNER)),
+      title, content, buttonsSide: true, header: h('div', { class: 'np-banner' }, fromMarkup(doc, BANNER)),
       buttons: [{ label: 'Open', value: 'open', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }, { label: 'Help', value: 'help' }],
     }).then((v): NewProjectResult | 'help' => {
       if (v === 'help') return 'help';
       if (v !== 'open') return { choice: null, dontShow };
-      if (tab === 1) return { choice: { kind: 'existing' }, dontShow };
-      if (tab === 2) return { choice: recentIndex >= 0 ? { kind: 'recent', path: o.recent[recentIndex] } : null, dontShow };
+      if (kinds[tab] === 'existing') return { choice: { kind: 'existing' }, dontShow };
+      if (kinds[tab] === 'recent') return { choice: recentIndex >= 0 ? { kind: 'recent', path: o.recent[recentIndex] } : null, dontShow };
       return { choice: { kind: 'new', template }, dontShow };
     });
   }

@@ -10,7 +10,7 @@ export interface IdeActions { [name: string]: IdeAction }
 
 /** Every action name the shell knows. Later tasks register handlers under these names. */
 export const ACTION_NAMES = [
-  'newProject', 'openProject', 'saveProject', 'saveProjectAs', 'makeApp', 'exit',
+  'newProject', 'openProject', 'recentProjects', 'saveProject', 'saveProjectAs', 'makeApp', 'exit',
   'undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'find', 'listMembers', 'quickInfo', 'parameterInfo', 'completeWord',
   'toggleOutlining', 'toggleAllOutlining', 'collapseToDefinitions',
   'viewCode', 'viewObject', 'viewImmediate', 'viewLocals', 'viewWatch', 'viewCallStack', 'viewProjectExplorer', 'viewProperties', 'viewToolbox',
@@ -92,6 +92,7 @@ export function buildMenus(ide: IdeActions, state?: IdeState, o: { breakOnError?
     { label: 'File', items: [
       mk('New Project', 'newProject', 'Ctrl+N', design),
       mk('Open Project...', 'openProject', 'Ctrl+O', design),
+      mk('Recent Projects...', 'recentProjects', undefined, design),
       sep(),
       mk('Save Project', 'saveProject', 'Ctrl+S'),
       mk('Save Project As...', 'saveProjectAs'),
