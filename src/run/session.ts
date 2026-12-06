@@ -9,6 +9,7 @@ import type { EditResult } from '../lang/interp/editContinue';
 import { Program, type SourceModule } from '../lang/interp/program';
 import { Nothing, type VBRef, type VBValue } from '../lang/values';
 import { moduleKind, type PictureRef, type Project } from '../model/types';
+import { formEventParams } from '../model/mdi';
 import type { FormHost } from './formHost';
 import { NetSession } from './net';
 import { DbSession } from './data/dbSession';
@@ -143,7 +144,7 @@ export class RunSession implements Host, FormSession {
     const log = mode === 'app' ? (line: string) => this.system()?.logEvent?.(line) ?? Promise.resolve() : undefined;
     this.app = new AppObject({ title: this.title, path: cb.appPath, exeName: cb.appName || project.name, version: project.versionInfo, log });
     const modules: SourceModule[] = [
-      ...project.forms.map(f => ({ name: f.name, kind: 'form' as const, source: f.code })),
+      ...project.forms.map(f => ({ name: f.name, kind: 'form' as const, source: f.code, eventParams: formEventParams(f) })),
       ...project.modules.map(m => ({ name: m.name, kind: moduleKind(m), source: m.code })),
     ];
     this.program = new Program(modules, this, {

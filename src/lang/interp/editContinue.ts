@@ -213,7 +213,7 @@ export function planEdits(rt: Runtime, changes: SourceModule[], breakLine?: numb
   if (edits.length === 0) return { edits, breakLine };
 
   const problem = compileProblems(sourceModules(rt).map(m => ({
-    name: m.name, kind: m.kind, ast: edits.find(e => e.module === m)?.ast ?? m.ast,
+    name: m.name, kind: m.kind, ast: edits.find(e => e.module === m)?.ast ?? m.ast, eventParams: rt.eventParams.get(m.key),
   })))[0];
   if (problem) return { kind: 'compileError', module: problem.module, line: problem.line, message: problem.message };
 
