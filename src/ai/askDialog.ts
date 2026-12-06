@@ -135,6 +135,9 @@ export function wrapUpMessages(messages: ChatMessage[], unfinished: string): Cha
   const kept = text.length > WRAP_UP_KEEP ? `${text.slice(0, WRAP_UP_KEEP)}\n[... the rest of the unfinished answer is left out ...]` : text;
   return [...messages, { role: 'assistant', content: kept }, { role: 'user', content: WRAP_UP_ANSWER }];
 }
+/** A label on one line: the whole text is its tooltip, in case it is cut off. */
+const setText = (el: HTMLElement, text: string) => { el.textContent = text; el.title = text; };
+
 /** The parts of an open waiting dialog. */
 interface WaitUi {
   content: HTMLElement; labelEl: HTMLElement; anim: ReturnType<typeof createAiAnimation>; panel: ReturnType<typeof statsPanel>;
@@ -184,7 +187,7 @@ export class WaitWindow {
     try {
       request = start({ signal: ctrl.signal, onDelta: (kind, text) => { ui.anim.setPhase(kind === 'content' ? 'writing' : 'thinking'); log.add(kind, text); this.stats.add(kind, Date.now()); },
         onUsage: u => { usage = u; this.stats.usage = u; } },
-        { setLabel: t => { ui.labelEl.textContent = t; }, wrapUp: wrapUp.signal });
+        { setLabel: t => { setText(ui.labelEl, t); }, wrapUp: wrapUp.signal });
     }
     catch (e) { request = Promise.reject(e); }
     const answered = request.then<Waited, Waited>(text => ({ kind: 'reply', text, metrics: formatMetrics(usage, Date.now() - t0) }), e => ({ kind: 'error', message: e instanceof Error ? e.message : String(e) }));
@@ -204,7 +207,7 @@ export class WaitWindow {
     ui.panel.update([['Now:', 'VibeBasic is working'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
     this.wrapButton(true);
     const stop = new AbortController();
-    const done = work(stop.signal, t => { ui.labelEl.textContent = t; }).then(v => ({ v }));
+    const done = work(stop.signal, t => { setText(ui.labelEl, t); }).then(v => ({ v }));
     const res = await Promise.race([done, ui.gone.then(() => null)]);
     if (res === null) { stop.abort(); return 'cancel'; }
     return res.v;
@@ -218,7 +221,7 @@ export class WaitWindow {
 
   private open(log: StreamLog, label: string, hold?: Hold | null): WaitUi {
     if (this.ui) {
-      this.ui.labelEl.textContent = label;
+      setText(this.ui.labelEl, label);
       if (this.log !== log) { this.log?.detach(); this.log = log; log.attach(this.ui.box); }
       return this.ui;
     }
@@ -235,11 +238,12 @@ export class WaitWindow {
     anim.el.style.margin = '0';
     const panel = statsPanel();
     if (!this.pinged) { this.pinged = true; void this.info?.ping?.().then(ms => { this.ping = ms; }, () => {}); }
-    const labelEl = h('div', { class: 'ai-wait-label' }, label);
+    const labelEl = h('div', { class: 'ai-wait-label', title: label }, label);
     // the animation is as tall as the numbers beside it
-    const top = h('div', { style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px' }, panel.el, anim.el);
-    // the box takes the room the dialog gets when it is made bigger (it keeps its place and size for the next request)
-    const content = h('div', { style: 'min-width:520px;display:flex;flex-direction:column' }, top, this.steps.el, labelEl, bar, box);
+    const top = h('div', { style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px;min-width:0' }, panel.el, anim.el);
+    // A fixed width (waitSteps.css), so the dialog does not grow with a long label, step or number: the size grip makes it
+    // bigger, and the box takes the room it gets (it keeps its place and size for the next request)
+    const content = h('div', { class: 'ai-wait' }, top, this.steps.el, labelEl, bar, box);
     this.log = log;
     log.attach(box);
     let pos = 0, dir = 1, ticks = 0;
