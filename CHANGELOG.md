@@ -4,6 +4,10 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-06
+
+**First-person 3D games.** Game3DView gets 25 ready-made models, Solid objects, a first-person camera and mouse look, and the AI Wizard and Ask AI now make 3D games, first-person shooters included.
+
 ### Added
 - **Ready-made 3D models** for Game3DView: `Game3D1.AddObject("e1", "model:soldier", 5, 0, 10)` adds a soldier built from parts, as one object. There are 25: soldier, person, tree, pine, bush, rock, house, barracks, tent, tower, bunker, wall, fence, barrel, crate, sandbags, lamp, flag, car, truck, tank, plane, gun, medkit and ammo. `"model:tank:color=olive,size=2"` sets the colour, a second colour (color2=) and the size, and Color recolours a model later.
 - **Solid objects**: `o.Solid = True` makes walls, houses and crates block other objects, which stop against them or stand on them (OnGround), and the Collision event still fires.
