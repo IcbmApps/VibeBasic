@@ -1,6 +1,7 @@
 import { loadedComponents } from './components';
 import { CONTROL_TYPES } from './controls';
 import type { Project } from './types';
+import { validSprites } from '../sprite/library';
 
 export const PROJECT_FORMAT = 'vibebasic-project';
 export const PROJECT_VERSION = 1;
@@ -106,5 +107,9 @@ export function parseProject(text: string): Project {
   const notes = Array.isArray(raw.aiNotes) ? raw.aiNotes.filter(isAiNote) as Project['aiNotes'] : [];
   if (notes?.length) project.aiNotes = notes;
   else delete project.aiNotes;
+  // named sprites (0.18): the well-formed ones are kept
+  const sprites = validSprites(raw.sprites);
+  if (sprites && Object.keys(sprites).length) project.sprites = sprites;
+  else delete project.sprites;
   return project;
 }

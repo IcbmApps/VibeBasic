@@ -8,6 +8,8 @@ import { popupMenu, type PopupItem } from '../ui98/popup';
 import type { IdeState } from './ideState';
 import type { PaneName } from './layout';
 import type { IdeActionName, IdeActions } from './menus';
+import { spriteOfItem } from './projectExplorer';
+import { namedLook } from '../sprite/library';
 
 export interface ContextMenuEnv {
   menus: MenuDef[];
@@ -17,6 +19,8 @@ export interface ContextMenuEnv {
   toolbox?: { isDocked(): boolean; setDocked(docked: boolean): void };
   /** The Hide entry of the tool windows. */
   hidePane?: (name: PaneName) => void;
+  /** Puts text on the clipboard (a project sprite's Copy "@name"). */
+  copyText?: (text: string) => void;
 }
 
 const SEP: PopupItem = { separator: true };
@@ -73,6 +77,17 @@ const addSubmenu = (menus: MenuDef[]): MenuItem => ({
 export function explorerMenu(env: ContextMenuEnv, itemId: string | null): PopupItem[] {
   const { menus, state, actions, hidePane } = env;
   const hide: MenuItem = { label: 'Hide', enabled: () => !!hidePane, action: () => hidePane?.('project') };
+  const sprite = spriteOfItem(itemId);
+  if (sprite !== null && namedLook(state.project.sprites, sprite) !== undefined) {
+    const id = itemId!;
+    return [
+      { label: 'Edit Sprite...', enabled: () => state.mode === 'design' && !!actions.editSprite, action: () => actions.editSprite?.(sprite) },
+      { label: `Copy "@${sprite}"`, enabled: () => !!env.copyText, action: () => env.copyText?.(`"@${sprite}"`) },
+      SEP, addSubmenu(menus),
+      SEP, { label: `Remove @${sprite}`, enabled: () => state.mode === 'design' && !!actions.removeItem, action: () => actions.removeItem?.(id) },
+      SEP, hide,
+    ];
+  }
   const item = itemId ? [...state.project.forms, ...state.project.modules].find(i => i.id === itemId) : undefined;
   if (!item) {
     return [

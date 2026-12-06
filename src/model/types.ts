@@ -65,11 +65,13 @@ export function sameVersion(a: VersionInfo | undefined, b: VersionInfo | undefin
  * `versionInfo`: absent is DEFAULT_VERSION (not `version`: the file format number). `fileTypes`: extensions a made app opens from Finder (`kalk`, `txt`).
  * `watches`: the Watch window's watches (absent when there are none).
  * `aiNotes`: the Ask AI requests whose answers were applied, newest last (ai/askMemory.ts; absent when there are none).
+ * `sprites`: the named sprites, name -> pixel-art look, used in code as "@name" (sprite/library.ts; absent when there are none).
  * The fields after `components` are optional: older projects have none.
  */
 export interface Project { name: string; title: string; startupForm: string; forms: FormDef[]; modules: ModuleDef[];
   assets: Record<string, Asset>; iconAsset: string | null; components: string[]; condComp?: string;
-  subMain?: boolean; commandLine?: string; versionInfo?: VersionInfo; fileTypes?: string[]; watches?: WatchDef[]; aiNotes?: AiNote[] }
+  subMain?: boolean; commandLine?: string; versionInfo?: VersionInfo; fileTypes?: string[]; watches?: WatchDef[]; aiNotes?: AiNote[];
+  sprites?: Record<string, string> }
 
 /** One applied Ask AI answer: when, about which form or module, what was asked, and which procedures the answer changed. */
 export interface AiNote { time: string; itemId: string; request: string; changed: string[];

@@ -571,3 +571,24 @@ export function setProjectIconCmd(id: string | null): Command {
     undo(p) { p.iconAsset = old; },
   };
 }
+
+/**
+ * A named sprite (sprite/library.ts): saves `look` under `name` (null removes it). `from`: the sprite's name before, when it is
+ * renamed (its entry goes). An empty list leaves no `sprites` field, as a project without sprites has none.
+ */
+export function setSpriteCmd(name: string, look: string | null, from?: string, label = look === null ? `Remove sprite ${name}` : `Save sprite ${name}`): Command {
+  let old: Record<string, string> | undefined;
+  const put = (p: Project, v: Record<string, string> | undefined) => { if (v && Object.keys(v).length) p.sprites = v; else delete p.sprites; };
+  return {
+    label,
+    do(p) {
+      old = p.sprites ? { ...p.sprites } : undefined;
+      const next = { ...(p.sprites ?? {}) };
+      // names are not case-sensitive: the old spelling (and a renamed sprite) goes
+      for (const k of Object.keys(next)) if (k.toLowerCase() === name.toLowerCase() || (from !== undefined && k.toLowerCase() === from.toLowerCase())) delete next[k];
+      if (look !== null) next[name] = look;
+      put(p, next);
+    },
+    undo(p) { put(p, old); },
+  };
+}

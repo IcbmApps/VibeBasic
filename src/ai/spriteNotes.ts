@@ -19,6 +19,7 @@ export const SPRITE_NOTES = [
   `- For any animal or person, use "sprite:animal" or "sprite:person" and name its parts. ${PARTS_SHORT}`,
   `- ${GRID_TEXT}`,
   '- A wrong preset or setting name is run-time error 5 that names the right one.',
+  '- "@name" as the look is one of the project\'s own sprites (listed under Project sprites when the project has any); use only names on that list.',
 ].join('\n');
 
 /** The instruction an Ask AI request or the wizard adds when pixel-art sprites are wanted. */

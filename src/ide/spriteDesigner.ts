@@ -25,6 +25,8 @@ import {
   type PixelModel,
 } from '../sprite/pixelEdit';
 import { PRESETS, PRESET_NAMES, type Group } from '../sprite/presets';
+import { lookName, namedLook, spriteKey, spriteNameProblem } from '../sprite/library';
+import { setSpriteCmd } from '../model/commands';
 import { autoOutline, isSpriteLook, parseSprite, partsAccent, writePreset, type Flip, type PresetSpec } from '../sprite/recipe';
 import { showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
@@ -101,11 +103,27 @@ export interface SpriteDesignerOptions {
   look?: string;
   /** The OK button's label ("Insert", "Replace", "Copy"). */
   okLabel?: string;
+  /** The project's named sprites (sprite/library.ts): the list to open one from, and the names a new one must not take. */
+  sprites?: () => Readonly<Record<string, string>>;
+  /** A named sprite to edit ("@player" at the cursor, a row of the Project Explorer): its look is the start, unless `look` is given. */
+  name?: string;
+  /** Saves `look` under `name` in the project (`from`: its name before, when renamed), as one undo step. Without it the
+   *  designer has no Project sprite box. */
+  save?: (name: string, look: string, from?: string) => void;
+  /** Use in Ask AI...: the sprite was saved under `name` and the designer closed; opens Ask AI about it. */
+  askAi?: (name: string) => void;
 }
 
-/** Opens the designer; resolves with the look on OK, or null. */
+/**
+ * Opens the designer; resolves with the look on OK, or null. With a named sprite open (its name in the Name box), OK saves
+ * the look to it and resolves with "@name", the look to use in code.
+ */
 export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promise<string | null> {
-  const start = o.look && parseSprite(o.look).spec ? o.look.trim() : DEFAULT_LOOK;
+  const projectSprites = () => o.sprites?.() ?? {};
+  /** The named sprite open in the designer (saved, chosen in the list, or the one asked for). */
+  let editing = o.name !== undefined ? spriteKey(projectSprites(), o.name) : undefined;
+  const given = o.look ?? (editing !== undefined ? projectSprites()[editing] : undefined);
+  const start = given && parseSprite(given).spec ? given.trim() : DEFAULT_LOOK;
   let look = start;
   let lastPreset = parseSprite(start).spec?.kind === 'preset' ? start : DEFAULT_LOOK;
   let shown: SpriteSheet | null = sheetOf(start);
@@ -442,6 +460,61 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     } catch (e) { message.textContent = `Could not save the file: ${e instanceof Error ? e.message : String(e)}`; }
   })(); });
 
+  // ---- Project sprite: a name for the look, saved in the project and used in code as "@name"
+  const savedSel = h('select', { 'aria-label': 'Project sprites' }) as HTMLSelectElement;
+  const nameBox = h('input', { type: 'text', class: 'spd98-name', spellcheck: false, maxlength: '40', placeholder: 'player', 'aria-label': 'Sprite name' }) as HTMLInputElement;
+  nameBox.value = editing ?? o.name ?? '';
+  const saveBtn = h('button', { type: 'button', title: 'Save this look in the project under the name; code uses it as "@name"' }, 'Save to project');
+  const askAiBtn = h('button', { type: 'button', title: 'Save it, close the designer and open Ask AI about this sprite' }, 'Use in Ask AI...');
+  const nameNote = h('div', { class: 'spd98-name-note', role: 'status' });
+  let askAiName: string | null = null;
+  const fillSaved = () => {
+    const list = Object.keys(projectSprites()).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+    savedSel.replaceChildren(h('option', { value: '' }, list.length ? '(new sprite)' : '(none saved yet)'), ...list.map(n => h('option', { value: n }, `@${n}`)));
+    savedSel.value = editing ?? '';
+  };
+  const showName = () => {
+    const name = nameBox.value.trim();
+    nameNote.classList.remove('spd98-error');
+    nameNote.textContent = editing !== undefined && name.toLowerCase() === editing.toLowerCase()
+      ? `Editing @${editing}: OK saves it; code uses "@${editing}" as the look.`
+      : name ? `Save to project keeps it as @${name}.` : 'Name the sprite to keep it in the project and use it as "@name" in code and in Ask AI.';
+  };
+  /** Saves the look under the name in the box; false (and why, in the note) when it cannot. */
+  const saveNamed = (): string | null => {
+    const name = nameBox.value.trim();
+    const problem = !parseSprite(look).spec ? 'The look has a mistake: fix it first.' : spriteNameProblem(projectSprites(), name, editing);
+    if (problem) { nameNote.textContent = problem; nameNote.classList.add('spd98-error'); nameBox.focus(); return null; }
+    o.save!(name, look, editing !== undefined && editing.toLowerCase() !== name.toLowerCase() ? editing : undefined);
+    editing = name;
+    fillSaved();
+    showName();
+    nameNote.textContent = `Saved as @${name}. Use "@${name}" as the look in code, or name @${name} in Ask AI.`;
+    return name;
+  };
+  savedSel.addEventListener('change', () => {
+    const name = savedSel.value;
+    editing = name || undefined;
+    nameBox.value = name;
+    const saved = name ? projectSprites()[name] : undefined;
+    if (saved) { anim = ''; editFrame = 0; variantBase = 1; setLook(saved); }
+    showName();
+  });
+  nameBox.addEventListener('input', showName);
+  nameBox.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); saveNamed(); } });
+  saveBtn.addEventListener('click', () => { saveNamed(); });
+  askAiBtn.addEventListener('click', () => {
+    const name = saveNamed();
+    if (name === null) return;
+    askAiName = name;
+    content.closest('.dlg98-overlay')?.dispatchEvent(new Event('dlg98-abort'));
+  });
+  fillSaved();
+  showName();
+  const projectBox = o.save ? [h('fieldset', { class: 'spd98-project' }, h('legend', {}, 'Project sprite'),
+    h('div', { class: 'spd98-row' }, h('label', {}, 'Open: ', savedSel), h('label', {}, 'Name: ', nameBox)),
+    h('div', { class: 'spd98-row' }, saveBtn, ...(o.askAi ? [askAiBtn] : [])), nameNote)] : [];
+
   // ---- Describe with AI
   const showIdeas = (found: SpriteIdea[]) => {
     ideas.replaceChildren(...found.map(idea => {
@@ -533,6 +606,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       presetPanel, pixelPanel,
       h('label', { class: 'spd98-row' }, 'Look:', lookText), message,
       h('div', { class: 'spd98-row' }, copy, exportPng),
+      ...projectBox,
       h('fieldset', { class: 'spd98-ai' }, h('legend', {}, 'Describe with AI'),
         h('div', { class: 'spd98-row' }, describe, ask),
         h('div', { class: 'spd98-row' }, h('label', { title: 'How the game is seen' }, 'View: ', viewSel), h('label', { title: 'How hard the AI works on the design' }, 'Effort: ', effortSel)),
@@ -541,7 +615,13 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   try {
     const r = await showDialog98(doc, { title: 'Sprite Designer', content, placeKey: 'spriteDesigner', buttons: [
       { label: o.okLabel ?? 'OK', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
+    if (askAiName !== null) { o.askAi?.(askAiName); return null; }
     if (r !== 'ok' || !parseSprite(look).spec) return null;
+    // a named sprite open: OK keeps the look in it, and the code gets its name
+    if (o.save && editing !== undefined && nameBox.value.trim().toLowerCase() === editing.toLowerCase()) {
+      if (projectSprites()[editing] !== look) o.save(editing, look);
+      return `@${editing}`;
+    }
     return look;
   } finally {
     clearInterval(timer);
@@ -559,20 +639,38 @@ const presetSpecOutline = (s: PresetSpec) => PRESETS[s.preset].outline === false
  * Opens the designer for the active code window: a string at the cursor is edited (a sprite look starts the designer from it)
  * and replaced in one undo step; elsewhere the look is inserted at the cursor in quotes. Without a code window, OK copies it.
  */
-export async function spriteDesignerAction(state: IdeState, backend: Backend, doc: Document): Promise<void> {
+export async function spriteDesignerAction(state: IdeState, backend: Backend, doc: Document, o: { askAi?: (name: string) => void } = {}): Promise<void> {
   const v = state.activeView;
   const cw = v.kind === 'code' ? getCodeWindow(state, v.itemId) : null;
   const at = cw?.getCursor ? cw.getCursor() : null;
   const str = cw && at !== null ? stringAt(cw.getSource(), at) : null;
+  // "@player" at the cursor: that project sprite
+  const name = str ? lookName(str.text) ?? undefined : undefined;
   const look = await editSprite(doc, {
-    backend, look: str && isSpriteLook(str.text) ? str.text : undefined,
+    backend, look: str && isSpriteLook(str.text) ? str.text : undefined, name,
     okLabel: !cw || at === null ? 'Copy' : str ? 'Replace' : 'Insert',
+    ...projectSpriteOptions(state, o),
   });
   if (look === null) return;
   const quoted = look.replace(/"/g, '""');
   if (cw && at !== null && state.mode === 'design') {
     if (str) cw.applyChange(str.from, str.to, quoted); else cw.applyChange(at, at, `"${quoted}"`);
   } else await backend.clipboardSetText(`"${quoted}"`).catch(() => {});
+}
+
+/** The designer's project sprite options: the project's list, saving as one undo step, and Use in Ask AI. */
+function projectSpriteOptions(state: IdeState, o: { askAi?: (name: string) => void }): Pick<SpriteDesignerOptions, 'sprites' | 'save' | 'askAi'> {
+  return {
+    sprites: () => state.project.sprites ?? {},
+    save: (name, look, from) => { if (state.mode === 'design') state.stack.execute(setSpriteCmd(name, look, from)); },
+    ...(o.askAi ? { askAi: o.askAi } : {}),
+  };
+}
+
+/** Project Explorer: opens a project sprite in the designer; OK saves it (the designer does), Use in Ask AI... too. */
+export async function editProjectSprite(state: IdeState, backend: Backend, doc: Document, name: string, o: { askAi?: (name: string) => void } = {}): Promise<void> {
+  if (state.mode !== 'design' || namedLook(state.project.sprites, name) === undefined) return;
+  await editSprite(doc, { backend, name, okLabel: 'OK', ...projectSpriteOptions(state, o) });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

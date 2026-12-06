@@ -1,6 +1,7 @@
 // RunSession: the Host of a running VibeBasic program. Owns the Program, the forms (default instances), timers,
 // the patch queue and the modal stack, and talks to the windows through a FormHost.
 
+import { namedLook } from '../sprite/library';
 import type { BreakInfo, CodeLocation, Host, VBObject } from '../lang/host';
 import { VBRuntimeError, VBSyntaxError } from '../lang/errors';
 import { fsError } from '../lang/fileio/fsApi';
@@ -333,6 +334,9 @@ export class RunSession implements Host, FormSession {
 
   /** SysInfo: the OS version, work area and power state (null: none here, the values are unknown). */
   system(): SystemApi | null { return this.formHost.system?.() ?? null; }
+
+  /** The look of the project's sprite `name` ("@name" in code; sprite/library.ts), or undefined. */
+  spriteLook(name: string): string | undefined { return namedLook(this.project.sprites, name); }
 
   resolveAsset(ref: PictureRef): string | null {
     return this.assets[ref.asset] ?? (ref.asset.startsWith('data:') ? ref.asset : null);

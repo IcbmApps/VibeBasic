@@ -62,6 +62,8 @@ interface RequestDialogOptions {
   earlierFor?(text: string, debug?: boolean): AiNote[];
   /** Run > Ask AI About What Just Happened: Debug mode, the recorded input as the steps, and a note of what goes along. */
   fromRun?: { steps: string; note: string };
+  /** The request text to start from (the Sprite Designer's Use in Ask AI...: "Use @player for "); the cursor goes to its end. */
+  initialText?: string;
 }
 export const requestDialogImages = { load: loadReferenceImage };
 
@@ -79,6 +81,11 @@ export function budgetChoices(context: number | undefined): { value: string; lab
 
 export async function showRequestDialog(doc: Document, o: RequestDialogOptions): Promise<AskRequest | null> {
   const box = h('textarea', { class: 'ai-prompt', rows: 7, 'aria-label': 'What should the AI do?', 'data-autofocus': '' });
+  if (o.initialText) {
+    box.value = o.initialText;
+    // the dialog focuses the box when it opens; the cursor then goes to the end, to finish the sentence
+    box.addEventListener('focus', () => { box.selectionStart = box.selectionEnd = box.value.length; }, { once: true });
+  }
   const requestStatus = h('div', { class: 'ai-request-status', role: 'status', 'aria-live': 'polite' });
   box.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;

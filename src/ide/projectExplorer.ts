@@ -1,6 +1,7 @@
 // Project Explorer: tree of the project's forms and modules, plus Add / Remove commands.
 // Selection lives in `ide.explorerItemId` so the Project menu ("Remove <name>") can follow it.
-import { addFormCmd, addModuleCmd, removeItemCmd } from '../model/commands';
+import { addFormCmd, addModuleCmd, removeItemCmd, setSpriteCmd } from '../model/commands';
+import { namedLook, projectSprites } from '../sprite/library';
 import { newForm, newId } from '../model/controls';
 import { newMdiForm } from '../model/mdi';
 import type { ModuleDef } from '../model/types';
@@ -12,6 +13,11 @@ import { OPTION_EXPLICIT, type IdeState } from './ideState';
 import type { IdeActions } from './menus';
 
 const VB_OK_EXCL = 48;
+
+/** The Project Explorer's id of a project sprite (its row under Sprites): "sprite:player". */
+export const spriteItemId = (name: string): string => `sprite:${name}`;
+/** The sprite name of a Project Explorer id, or null for a form or module. */
+export const spriteOfItem = (id: string | null | undefined): string | null => (id?.startsWith('sprite:') ? id.slice(7) : null);
 
 export interface ProjectExplorer {
   el: HTMLElement;
@@ -57,6 +63,14 @@ export function addModule(ide: IdeState, env?: DesignerEnv, kind?: 'class'): voi
 export function removeItem(ide: IdeState, id: string): void {
   if (ide.mode !== 'design') return;
   const p = ide.project;
+  const sprite = spriteOfItem(id);
+  if (sprite !== null) {   // a project sprite: code that uses "@name" gets error 5 until one has that name again
+    if (namedLook(p.sprites, sprite) === undefined) return;
+    ide.stack.execute(setSpriteCmd(sprite, null));
+    if (ide.explorerItemId === id) ide.explorerItemId = null;
+    ide.emit('selection');
+    return;
+  }
   const form = p.forms.find(f => f.id === id);
   if (!form && !p.modules.some(m => m.id === id)) return;
   if (form && p.forms.length === 1) {
@@ -88,9 +102,15 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
   const treeId = `pe98-${newId()}`;
 
   const isForm = (id: string | null) => !!id && ide.project.forms.some(f => f.id === id);
+  const exists = (id: string | null) => !!id && (ide.project.forms.some(f => f.id === id) || ide.project.modules.some(m => m.id === id)
+    || (spriteOfItem(id) !== null && namedLook(ide.project.sprites, spriteOfItem(id)!) !== undefined));
   const viewCode = (id: string | null) => { if (id && (isForm(id) || ide.project.modules.some(m => m.id === id))) openCodeWindow(ide, id, designerEnv); };
   const viewObject = (id: string | null) => { if (id && isForm(id)) openDesigner(ide, id, designerEnv); };
-  const openItem = (id: string) => isForm(id) ? viewObject(id) : viewCode(id);
+  const openItem = (id: string) => {
+    const sprite = spriteOfItem(id);
+    if (sprite !== null) designerEnv.actions?.editSprite?.(sprite);
+    else if (isForm(id)) viewObject(id); else viewCode(id);
+  };
   const select = (id: string | null) => {
     ide.explorerItemId = id;
     // a module: no form selection, so the Properties window shows the module ((Name), VB6)
@@ -115,7 +135,7 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
     return `${ide.project.name} (${base || `${ide.project.name}.vbb`})`;
   };
 
-  function row(text: string, level: number, kind: 'project' | 'folder' | 'form' | 'module' | 'class', id?: string): HTMLElement {
+  function row(text: string, level: number, kind: 'project' | 'folder' | 'form' | 'module' | 'class' | 'sprite', id?: string): HTMLElement {
     const r = h('div', { class: `pe98-row pe98-${kind}${id && id === ide.explorerItemId ? ' selected' : ''}`, dataset: { kind, ...(id ? { id } : {}) }, style: `padding-left:${4 + level * 14}px` }, text);
     if (id) {
       r.id = `${treeId}-${id}`;
@@ -129,7 +149,7 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
 
   // what the tree shows: a command that changes none of it (most of them) keeps the rows
   const shownKey = () => JSON.stringify([fileLabel(), flat, ide.project.forms.map(f => [f.id, f.name]),
-    ide.project.modules.map(m => [m.id, m.name, m.kind])]);
+    ide.project.modules.map(m => [m.id, m.name, m.kind]), projectSprites(ide.project).map(([n]) => n)]);
   let lastKey = '';
   function render(): void {
     lastKey = shownKey();
@@ -138,11 +158,19 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
     const forms = p.forms.map(f => row(`${f.name} (${f.name})`, flat ? 1 : 2, 'form', f.id));
     const mods = p.modules.filter(m => m.kind !== 'class').map(m => row(`${m.name} (${m.name})`, flat ? 1 : 2, 'module', m.id));
     const classes = p.modules.filter(m => m.kind === 'class').map(m => row(`${m.name} (${m.name})`, flat ? 1 : 2, 'class', m.id));
-    if (flat) rows.push(...forms, ...mods, ...classes);
+    // the project's named sprites: double-click edits one in the Sprite Designer
+    const sprites = projectSprites(p).map(([n, look]) => {
+      const r = row(`@${n}`, flat ? 1 : 2, 'sprite', spriteItemId(n));
+      r.title = `${look}
+Use "@${n}" as the look in code (Game1.AddSprite("${n}", "@${n}", x, y)). Double-click to edit it.`;
+      return r;
+    });
+    if (flat) rows.push(...forms, ...mods, ...classes, ...sprites);
     else {
       rows.push(row('Forms', 1, 'folder'), ...forms);
       if (mods.length) rows.push(row('Modules', 1, 'folder'), ...mods);
       if (classes.length) rows.push(row('Class Modules', 1, 'folder'), ...classes);
+      if (sprites.length) rows.push(row('Sprites', 1, 'folder'), ...sprites);
     }
     tree.replaceChildren(...rows);
     markSelected();
@@ -181,7 +209,7 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
     rows[next].scrollIntoView?.({ block: 'nearest' });
   });
   ide.on('project', () => {
-    if (ide.explorerItemId && !ide.project.forms.some(f => f.id === ide.explorerItemId) && !ide.project.modules.some(m => m.id === ide.explorerItemId)) ide.explorerItemId = null;
+    if (ide.explorerItemId && !exists(ide.explorerItemId)) ide.explorerItemId = null;
     if (shownKey() === lastKey) markSelected(); else render();
   });
   ide.on('selection', markSelected);

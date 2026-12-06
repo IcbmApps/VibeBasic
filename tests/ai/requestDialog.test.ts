@@ -184,3 +184,14 @@ test('budget choices stay below the model limit and end with Max', async () => {
   expect(budgetChoices(32768).at(-1)!.label).toBe('Max for this model (32K tokens)');
   expect(budgetChoices(undefined).map(c => c.value)).toEqual(['4096', '16384', '32768', '65536', '131072', '262144']);
 });
+
+test('initialText starts the request (Use in Ask AI... of the Sprite Designer), with the cursor at its end', async () => {
+  const p = showRequestDialog(document, { ...options(), initialText: 'Use @bat as the look of ' });
+  const box = document.querySelector('.ai-prompt') as HTMLTextAreaElement;
+  expect(box.value).toBe('Use @bat as the look of ');
+  expect(document.activeElement).toBe(box);
+  expect(box.selectionStart).toBe(box.value.length);
+  box.value += 'the enemies';
+  button('Ask AI').click();
+  expect(await p).toMatchObject({ prompt: 'Use @bat as the look of the enemies' });
+});

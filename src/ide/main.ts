@@ -23,7 +23,7 @@ import { createProjectExplorer, registerProjectActions, type ProjectExplorer } f
 import { showComponents, showProjectProperties } from './projectDialogs';
 import { showOptions } from './optionsDialog';
 import { showMenuEditor } from './menuEditor';
-import { spriteDesignerAction } from './spriteDesigner';
+import { editProjectSprite, spriteDesignerAction } from './spriteDesigner';
 import { makeAppFlow } from '../build/makeApp';
 import { FileController } from './fileController';
 import { showNewProjectDialog } from './newProjectDialog';
@@ -77,7 +77,20 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     const v = state.activeView;
     if (state.mode === 'design' && v.kind === 'designer') afterCommit(() => showMenuEditor(state, v.formId, doc));
   };
-  actions.spriteDesigner = () => { if (state.mode === 'design') void spriteDesignerAction(state, backend, doc); };
+  // Use in Ask AI... of the Sprite Designer: Ask AI on the form open (else the form with a GameView, else the startup form),
+  // the request started with the sprite's name
+  const askAboutSprite = (name: string) => {
+    if (state.mode !== 'design') return;
+    const v = state.activeView;
+    if (v.kind !== 'designer' && v.kind !== 'code') {
+      const p = state.project;
+      const f = p.forms.find(x => x.controls.some(c => c.type === 'GameView')) ?? p.forms.find(x => x.name === p.startupForm) ?? p.forms[0];
+      if (f) openDesigner(state, f.id, env);
+    }
+    void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc, { initialText: `Use @${name} as the look of ` });
+  };
+  actions.spriteDesigner = () => { if (state.mode === 'design') void spriteDesignerAction(state, backend, doc, { askAi: askAboutSprite }); };
+  actions.editSprite = (name?: string) => { if (name) void editProjectSprite(state, backend, doc, name, { askAi: askAboutSprite }); };
   actions.askAi = () => { void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc); };
   // the AI Wizard of the New Project dialog: Ask AI on the new Form1 with the wizard's own dialog (description and improvements)
   const runWizard = () => {
@@ -221,6 +234,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   // VB6's right-click menus instead of the WebView's (Toolbox, Project Explorer, designer, code window)
   attachContextMenus(doc, {
     menus, state, actions, hidePane: n => layout.setPaneVisible(n, false),
+    copyText: t => { void backend.clipboardSetText(t).catch(() => {}); },
     toolbox: { isDocked: () => toolboxWin.getLayout().docked, setDocked: d => toolboxWin.setLayout({ docked: d }, true) },
   });
 

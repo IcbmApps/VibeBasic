@@ -60,6 +60,8 @@ import type { PrinterDialogRequest, PrinterDialogResult } from '../printing';
 
 export interface RunContext {
   resolveAsset(ref: PictureRef): string | null;
+  /** The look of the project's sprite `name` ("@name"), or undefined. */
+  spriteLook?(name: string): string | undefined;
   loadPicture(path: string): Promise<VBValue>;
   /** A Timer's Enabled or Interval changed. */
   timerChanged(ctrl: ControlObject): void;
@@ -289,6 +291,7 @@ export class ControlObject implements VBObject, DataConsumer {
         ...this.richHost(),
         loadPicture: path => this.ctx.loadPicture(path),
         resolveAsset: r => this.ctx.resolveAsset(r),
+        spriteLook: n => this.ctx.spriteLook?.(n),
         imageSize: async url => { await images.load(url); const d = images.get(url); return d ? [d.w, d.h] : null; },
         saveBytes: (path, bytes) => (this.ctx.saveBytes ? this.ctx.saveBytes(path, bytes) : Promise.reject(new VBRuntimeError(75))),
         sizePx: () => ({ w: Math.max(1, twipsToPx(Number(this.props.Width) || 0)), h: Math.max(1, twipsToPx(Number(this.props.Height) || 0)) }),

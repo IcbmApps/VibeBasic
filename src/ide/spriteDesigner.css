@@ -43,3 +43,6 @@
 .spd98-stream { box-sizing: border-box; height: 96px; margin-top: 2px; padding: 2px 4px; overflow-y: auto; background: #fff; color: #000;
   font: 11px/13px 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
+.spd98-project .spd98-name { width: 120px; font-family: 'Courier New', monospace; }
+.spd98-name-note { min-height: 14px; color: #000080; overflow-wrap: anywhere; }
+.spd98-name-note.spd98-error { color: #c00000; }

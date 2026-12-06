@@ -15,6 +15,7 @@ import type { PictureRef, PropValue } from '../../model/types';
 import { generateSprite, sheetDataUrl, sheetRgba, type SpriteSheet } from '../../sprite/generate';
 import type { SpriteAnim } from '../../sprite/presets';
 import { SpriteError } from '../../sprite/recipe';
+import { lookName, unknownSpriteText } from '../../sprite/library';
 import { encodePng } from '../../sprite/png';
 import { PictureObject } from './appObjects';
 import { userAction, type RichControl, type RichHost } from './richControl';
@@ -23,6 +24,8 @@ export interface GameHost extends RichHost {
   /** A picture file of the program (relative to App.Path) as a Picture object (LoadPicture). */
   loadPicture(path: string): Promise<VBValue>;
   resolveAsset(ref: PictureRef): string | null;
+  /** The look of the project's sprite `name` ("@name" as a look; sprite/library.ts), or undefined. */
+  spriteLook?(name: string): string | undefined;
   /** The size of a picture (px); null when it cannot be decoded here. */
   imageSize(url: string): Promise<[number, number] | null>;
   /** Writes a file of the program (SaveSprite); without it SaveSprite gives error 75. */
@@ -602,7 +605,7 @@ export class GameControl implements RichControl {
       if (!ref) throw new VBRuntimeError(481);
       await this.useImage(s, this.h.resolveAsset(ref));
     } else {
-      const l = parseLook(look === undefined ? 'box:32:white' : toStr(look));
+      const l = parseLook(look === undefined ? 'box:32:white' : this.named(toStr(look)));
       s.kind = l.kind; s.w = l.w; s.h = l.h; s.color = l.color; s.text = l.text; s.size = l.size || 32;
       if (l.recipe) this.useSprite(s, l.recipe);
       else if (l.file) {
@@ -627,6 +630,15 @@ export class GameControl implements RichControl {
     this.p.GameImages = this.images.slice();
     this.h.send({ GameImages: this.images.slice() });
     return i;
+  }
+
+  /** A look that names a project sprite ("@player") as the look it has; error 5 when the project has none by that name. */
+  private named(look: string): string {
+    const name = lookName(look);
+    if (name === null) return look;
+    const found = this.h.spriteLook?.(name);
+    if (found === undefined) throw new VBRuntimeError(5, `Invalid procedure call or argument: ${unknownSpriteText(name)}`);
+    return found;
   }
 
   /** A sprite made from a sprite recipe: the generated sheet (one picture per recipe), its frames, and its own animation started. */

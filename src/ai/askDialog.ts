@@ -44,6 +44,7 @@ import { effortProfile, isReviewOk, REVIEW_LAYOUT_CHECKED, REVIEW_LAYOUT_LINE, R
 import { buildPlanRequest, parsePlan, withPlan, type WizardPlan } from './wizardPlan';
 import { hostKind, hostLabel, pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
 import { planSteps, StepList } from './waitSteps';
+import { namesSprite } from './context';
 import { answerProgress, workKind, type AnswerProgress } from './progress';
 import { sessionLog } from '../ide/sessionLog';
 
@@ -324,7 +325,9 @@ export interface AskAiOptions { prompt?: () => Promise<string | null>;
   /** The AI Wizard: plan the program before building it when the Effort says so (EffortProfile.plan). */
   plan?: boolean;
   /** The Effort when `prompt` (the AI Wizard) replaces the request dialog, asked once the prompt is given. */
-  effort?: () => EffortLevel | undefined }
+  effort?: () => EffortLevel | undefined;
+  /** The request dialog's text to start from (the Sprite Designer's Use in Ask AI...). */
+  initialText?: string }
 export function askAi(ide: IdeState, backend: Backend, ui: { codeWindowFor(itemId: string): CodeWindow | null }, doc: Document = document,
   o: AskAiOptions = {}): Promise<void> {
   if (ide.mode !== 'design') return Promise.resolve();
@@ -395,6 +398,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     formPictureDefault: stored.formPicture !== 'off', backend,
     earlierFor: (text, debug) => earlierAttempts(project, itemId, text, proc?.name, debug),
     renderFormPicture: async () => { try { return form ? await formPictures.render(form) : null; } catch { return null; } },
+    ...(o.initialText ? { initialText: o.initialText } : {}),
     ...(run ? { fromRun: { steps: run.steps.join('\n'), note: `The program is paused. The steps below are your input of the last 30 seconds; ${run.values.length ? `${run.values.length} values` : 'the values'} and ${run.printed.length} Debug.Print lines go along.` } } : {}),
   }) : undefined;
   const prompt = customPrompt ?? request?.prompt;
@@ -440,7 +444,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   // sound effects asked for (Ask AI's box, or the wizard's option): the SoundFX notes go along, unless a plan already carries them
   const sound = (!!request?.sound || prompt.includes(SOUND_INSTRUCTION)) && !prompt.includes('SoundFX notes:');
   // pixel-art sprites asked for: the GameView notes (they hold the sprite looks) go along, unless the plan already carries them
-  const game = (!!request?.sprites || prompt.includes(SPRITE_INSTRUCTION)) && !prompt.includes('GameView notes:');
+  const game = (!!request?.sprites || prompt.includes(SPRITE_INSTRUCTION) || namesSprite(project, prompt)) && !prompt.includes('GameView notes:');
   const opts = { contextTokens: settings.contextTokens, selection: selection?.text, sound, game };
   const first = (() => { try { return codeMode ? buildCodeRequest(project, itemId, codeWin!.getCursorLine(), prompt, opts) : buildFormRequest(project, itemId, prompt, opts); } catch { return null; } })();
   if (!first) { await warn(doc, 'Could not build the request.'); return false; }
@@ -1443,7 +1447,7 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
     } };
     if (!applied) return none;
     const problems = validateCode(code, { moduleName, form, project });
-    problems.push(...soundProblems(form, code, applied.source), ...gameProblems(form, code, applied.source));
+    problems.push(...soundProblems(form, code, applied.source), ...gameProblems(form, code, applied.source, project.sprites));
     if (applied.skipped) problems.push(skippedProblem(applied.skipped));   // the retry asks for the changed procedures only
     return { result: { applied, notes, problems }, jsonReason: null };
   };
@@ -1538,7 +1542,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
       try { proposed = applyFormOpsToClone(form, parsed); } catch { proposed = null; }
     }
     // sounds: the Sounds lines of the proposed form and the names and recipes the code plays; the GameView code
-    if (proposed) problems.push(...soundProblems(proposed, parsed.code ?? form.code), ...gameProblems(proposed, parsed.code ?? form.code));
+    if (proposed) problems.push(...soundProblems(proposed, parsed.code ?? form.code), ...gameProblems(proposed, parsed.code ?? form.code, undefined, project.sprites));
     const found = proposed ? layoutProblems(proposed, touchedNames(parsed.ops, proposed)).filter(p => !before.has(p.key)).slice(0, MAX_LAYOUT_PROBLEMS) : [];
     // uneven gaps alone are taste (a title or a section break makes them uneven on purpose): a note, unless a round runs anyway
     const taste = found.filter(p => p.key.startsWith('gaps-')).map(p => p.text);

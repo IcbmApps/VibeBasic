@@ -215,3 +215,81 @@ test('Describe with AI: View and Effort shape the request, are remembered, and t
   await again;
   localStorage.clear();
 });
+
+// ---- project sprites
+
+const projectOpts = (sprites: Record<string, string>) => {
+  const saved: [string, string, string | undefined][] = [];
+  return { saved, o: {
+    sprites: () => sprites,
+    save: (name: string, l: string, from?: string) => {
+      saved.push([name, l, from]);
+      if (from) delete sprites[from];
+      for (const k of Object.keys(sprites)) if (k.toLowerCase() === name.toLowerCase()) delete sprites[k];
+      sprites[name] = l;
+    },
+  } };
+};
+const note = () => document.querySelector('.spd98-name-note')!.textContent;
+
+test('Save to project keeps the look under a name; OK then gives "@name"', async () => {
+  const sprites: Record<string, string> = { coin: 'sprite:coin' };
+  const { saved, o } = projectOpts(sprites);
+  const done = editSprite(document, { backend: {} as never, look: 'sprite:alien:color=green', ...o });
+  const name = el('Sprite name');
+  setValue(name, 'coin', 'input');
+  button('Save to project')[0].click();
+  expect(note()).toBe('The project already has a sprite named coin.');
+  expect(saved).toEqual([]);
+  setValue(name, 'enemy', 'input');
+  button('Save to project')[0].click();
+  expect(saved).toEqual([['enemy', 'sprite:alien:color=green', undefined]]);
+  expect(note()).toContain('Saved as @enemy');
+  expect([...el<HTMLSelectElement>('Project sprites').options].map(x => x.textContent)).toEqual(['(new sprite)', '@coin', '@enemy']);
+  // a change after saving: OK keeps it in the sprite, and the code gets the name
+  button('Next')[0].click();
+  button('OK')[0].click();
+  expect(await done).toBe('@enemy');
+  expect(sprites.enemy).toBe('sprite:alien:color=green,seed=2');
+});
+
+test('opened on "@name": the saved look; renaming saves it under the new name; Open picks another', async () => {
+  const sprites: Record<string, string> = { player: 'sprite:knight:color=navy', coin: 'sprite:coin' };
+  const { saved, o } = projectOpts(sprites);
+  const done = editSprite(document, { backend: {} as never, name: 'Player', ...o });
+  expect(look()).toBe('sprite:knight:color=navy');
+  expect(el('Sprite name').value).toBe('player');
+  expect(note()).toContain('Editing @player');
+  setValue(el('Sprite name'), 'hero', 'input');
+  button('Save to project')[0].click();
+  expect(saved.at(-1)).toEqual(['hero', 'sprite:knight:color=navy', 'player']);
+  setValue(el<HTMLSelectElement>('Project sprites'), 'coin');
+  expect(look()).toBe('sprite:coin');
+  // a name that is not the open sprite's: OK gives the look itself
+  setValue(el('Sprite name'), '', 'input');
+  button('OK')[0].click();
+  expect(await done).toBe('sprite:coin');
+});
+
+test('Use in Ask AI... saves the sprite, closes the designer and asks about it', async () => {
+  const sprites: Record<string, string> = {};
+  const { saved, o } = projectOpts(sprites);
+  const askAi = vi.fn();
+  const done = editSprite(document, { backend: {} as never, look: 'sprite:bat', ...o, askAi });
+  button('Use in Ask AI...')[0].click();
+  expect(note()).toBe('Give the sprite a name.');
+  expect(askAi).not.toHaveBeenCalled();
+  setValue(el('Sprite name'), 'bat', 'input');
+  button('Use in Ask AI...')[0].click();
+  expect(await done).toBeNull();
+  expect(saved).toEqual([['bat', 'sprite:bat', undefined]]);
+  expect(askAi).toHaveBeenCalledWith('bat');
+  expect(document.querySelector('.dlg98')).toBeNull();
+});
+
+test('without a project to save in, there is no Project sprite box', async () => {
+  const done = editSprite(document, { backend: {} as never });
+  expect(document.querySelector('.spd98-project')).toBeNull();
+  button('Cancel')[0].click();
+  expect(await done).toBeNull();
+});

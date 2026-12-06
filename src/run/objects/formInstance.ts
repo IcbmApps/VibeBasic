@@ -45,6 +45,8 @@ export interface FormSession {
   /** The IDE's run: the user's input is recorded (inputRecorder.ts). */
   readonly recorder?: InputRecorder;
   resolveAsset(ref: PictureRef): string | null;
+  /** The look of the project's sprite `name` ("@name"), or undefined. */
+  spriteLook?(name: string): string | undefined;
   loadPicture(path: string): Promise<VBValue>;
   /** Runs `proc` of `moduleName` if it exists (then flushes and checks for the end of the program). */
   fire(moduleName: string, proc: string, args: VBRef[]): Promise<void>;
@@ -176,6 +178,7 @@ export class FormInstance implements VBObject {
     if (this.st) return this.st;
     const ctx: RunContext = {
       resolveAsset: r => this.s.resolveAsset(r),
+      spriteLook: n => this.s.spriteLook?.(n),
       loadPicture: p => this.s.loadPicture(p),
       timerChanged: c => this.s.syncTimer(this, c),
       propChanged: (c, p, old) => this.propChanged(c, p, old),

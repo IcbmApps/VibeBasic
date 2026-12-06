@@ -557,8 +557,9 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(() => { if (session && session.state !== 'ended') session.end(); session = undefined; document.body.innerHTML = ''; });
 const wait = (ms = 0) => new Promise(r => setTimeout(r, ms));
 
-async function run(code: string, ms: number, props: Record<string, PropValue> = {}, picture = false) {
+async function run(code: string, ms: number, props: Record<string, PropValue> = {}, picture = false, sprites?: Record<string, string>) {
   const p: Project = newProject();
+  if (sprites) p.sprites = sprites;
   p.forms = [newForm('Form1', code)];
   p.startupForm = 'Form1';
   const c = newControl(p.forms[0], 'GameView', { left: 0, top: 0, width: 4800, height: 3600 }, null);
@@ -581,6 +582,24 @@ async function run(code: string, ms: number, props: Record<string, PropValue> = 
 }
 
 describe('GameView in a program', () => {
+  test('a look "@name" is the project sprite of that name; an unknown name is error 5', async () => {
+    const errors: string[] = [];
+    const box = vi.spyOn(InlineFormHost.prototype, 'runtimeErrorBox').mockImplementation(async e => { errors.push(`${e.number} ${e.description}`); return 'end'; });
+    try {
+      const r = await run([
+        'Private Sub Form_Load()',
+        '    Dim a As Sprite, b As Sprite',
+        '    Set a = Game1.AddSprite("p", "@Player", 100, 100)',
+        '    Set b = Game1.AddSprite("q", "sprite:coin:size=2", 100, 100)',
+        '    Debug.Print a.Width = b.Width; a.Height = b.Height',
+        '    Game1.AddSprite "x", "@nobody", 0, 0',
+        'End Sub'].join('\n'), 50, {}, false, { player: 'sprite:coin:size=2' });
+      expect(r.out[0]).toBe('TrueTrue');
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/^5 .*no sprite named @nobody/);
+    } finally { box.mockRestore(); }
+  });
+
   test('the example in the AI notes runs: a player, a coin each second, no run-time error', async () => {
     const errors: string[] = [];
     const box = vi.spyOn(InlineFormHost.prototype, 'runtimeErrorBox').mockImplementation(async e => { errors.push(`${e.number} ${e.description}`); return 'end'; });

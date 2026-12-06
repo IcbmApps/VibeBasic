@@ -9,6 +9,7 @@
 import { closest } from '../audio/recipe';
 import { cameraMouseProblems } from './cameraCheck';
 import { gameScreen, lookProblem } from '../model/game';
+import { lookName, namedLook, unknownSpriteText } from '../sprite/library';
 import { twipsToPx } from '../model/twips';
 import type { ControlDef, FormDef } from '../model/types';
 import { codeLines } from './soundCheck';
@@ -60,7 +61,8 @@ const twipsHint = (c: ControlDef): string => {
 
 /** The problems of the GameView code of `form` (null: a module) in `code`; `allCode` (default `code`) is where declarations,
  *  assignments and Set statements are looked for, so that the rest of the file counts. */
-export function gameProblems(form: FormDef | null, code: string, allCode = code): string[] {
+/** `named`: the project's sprites, so that a look "@name" the project has no sprite by is a problem. */
+export function gameProblems(form: FormDef | null, code: string, allCode = code, named?: Readonly<Record<string, string>>): string[] {
   const games = new Map((form?.controls ?? []).filter(c => c.type === 'GameView').map(c => [c.name.toLowerCase(), c]));
   if (!games.size) return [];
   const out: string[] = [];
@@ -111,7 +113,10 @@ export function gameProblems(form: FormDef | null, code: string, allCode = code)
     for (const m of line.matchAll(/\b([A-Za-z]\w*)\s*\.\s*AddSprite\b/gi)) {
       if (!games.has(m[1].toLowerCase())) continue;
       const look = literal(callArgs(line.slice(m.index! + m[0].length))[1]);
-      const problem = look === null ? null : lookProblem(look);
+      const name = look === null ? null : lookName(look);
+      const problem = look === null ? null : name !== null
+        ? (namedLook(named, name) === undefined ? `${unknownSpriteText(name)} The project's sprites: ${Object.keys(named ?? {}).map(n => `@${n}`).join(', ') || 'none'}.` : null)
+        : lookProblem(look);
       if (problem) report(`${m[1]}.AddSprite: ${problem}`);
     }
     // members of Sprite variables

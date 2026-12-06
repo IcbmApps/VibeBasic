@@ -1,5 +1,6 @@
 // Builds the text the AI sees: control type reference, form descriptions and chat messages.
 import { SPRITE_NOTES } from './spriteNotes';
+import { namedLook, projectSprites } from '../sprite/library';
 import { projectHasSound, SOUND_NOTES } from './soundNotes';
 import type { Expr, ModuleAst, Param, ProcDecl, VarDecl, VBTypeName } from '../lang/ast';
 import { fileManagerName, isMac, osName, winPaths } from '../platform';
@@ -526,7 +527,22 @@ function projectContext(p: Project, itemId: string, form: FormDef | undefined, m
   const symbols = describeProjectSymbols(p, itemId, !!form);
   const game = gameAsked || p.forms.some(f => f.controls.some(c => c.type === 'GameView')) ? `\n\nGameView notes:\n${GAME_NOTES}` : '';
   const notes = sound || projectHasSound(p) ? `\n\nSoundFX notes:\n${SOUND_NOTES}` : '';
-  return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + notes;
+  return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + spritesText(p) + notes;
+}
+
+/** The project's named sprites for the request (none: nothing). */
+export function spritesText(p: Project): string {
+  const list = projectSprites(p);
+  if (!list.length) return '';
+  return '\n\nProject sprites (made in the Sprite Designer and kept in the project). Use one by giving "@name" as the look, such as'
+    + ` Game1.AddSprite("${list[0][0]}", "@${list[0][0]}", 400, 300). When the request names one (@name), use exactly that look. Never write out`
+    + ' its look instead: the user edits it in the designer.\n'
+    + list.map(([n, look]) => `- @${n}: ${look}`).join('\n');
+}
+
+/** Whether a request names one of the project's sprites ("use @player for the hero"). */
+export function namesSprite(p: Project, request: string): boolean {
+  return [...request.matchAll(/@([A-Za-z][A-Za-z0-9_]*)/g)].some(m => namedLook(p.sprites, m[1]) !== undefined);
 }
 
 export function buildCodeRequest(p: Project, itemId: string, cursorLine: number, userPrompt: string, opts: RequestOptions = {}): TextMessage[] {
