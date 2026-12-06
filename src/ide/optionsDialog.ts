@@ -3,6 +3,7 @@ import { getBackend, type Backend } from '../backend/backend';
 import { h } from '../ui98/dom';
 import { check, field, runTabbedDialog, type DialogTab, type DialogTabBuilder } from './projectDialogs';
 import type { IdeState } from './ideState';
+import { SESSION_LOGS, sessionLog } from './sessionLog';
 
 export const optionsTabs: DialogTabBuilder[] = [];
 
@@ -22,6 +23,10 @@ export async function showOptions(ide: IdeState, backend: Pick<Backend, 'saveSet
   const hh = h('input', { type: 'text', value: String(o.gridHeight), class: 'dlgform98-num' });
   const align = check('Align Controls to Grid', o.alignToGrid);
   const prompt = check('Prompt for project at startup', o.promptForProject);
+  const keepLog = check('Keep a log of each session', o.sessionLog);
+  const logNote = h('div', { class: 'dlgform98-note', style: 'margin-left:20px;max-width:340px;font-size:11px;user-select:text' },
+    h('div', {}, `For troubleshooting: runs, errors, your Ask AI requests and Debug logs (not the code sent or the AI's whole answers). The newest ${SESSION_LOGS} sessions are kept.`),
+    ...(sessionLog.path ? [h('div', { style: 'margin-top:4px;word-break:break-all' }, `This session: ${sessionLog.path}`)] : []));
   const procSep = check('Procedure Separator', o.procedureSeparator);
   const palette = h('select', { class: 'dlgform98-select' },
     h('option', { value: 'vs' }, 'Visual Studio (default)'), h('option', { value: 'vb6' }, 'Classic VB6'));
@@ -33,7 +38,7 @@ export async function showOptions(ide: IdeState, backend: Pick<Backend, 'saveSet
   const format: DialogTab = { label: 'Editor Format', content: h('div', { class: 'dlgform98' }, field('Colors:', palette), field('Size:', size)) };
   const general: DialogTab = {
     label: 'General',
-    content: h('div', { class: 'dlgform98' }, grid.el, field('Grid Width (twips):', w), field('Grid Height (twips):', hh), align.el, prompt.el),
+    content: h('div', { class: 'dlgform98' }, grid.el, field('Grid Width (twips):', w), field('Grid Height (twips):', hh), align.el, prompt.el, keepLog.el, logNote),
     validate: () => (positiveInt(w.value) && positiveInt(hh.value) ? null : 'Invalid property value'),
   };
   const tabs = [editor, format, general, ...optionsTabs.map(b => b(ide, doc))];
@@ -43,7 +48,7 @@ export async function showOptions(ide: IdeState, backend: Pick<Backend, 'saveSet
       autoQuickInfo: autoQuick.input.checked,
       showGrid: grid.input.checked, gridWidth: Number(w.value), gridHeight: Number(hh.value), alignToGrid: align.input.checked,
       procedureSeparator: procSep.input.checked, codePalette: palette.value === 'vb6' ? 'vb6' : 'vs', codeFontSize: Number(size.value),
-      promptForProject: prompt.input.checked,
+      promptForProject: prompt.input.checked, sessionLog: keepLog.input.checked,
     });
     void backend.saveSettings('ide', ide.options);
   }, Math.max(0, tabs.findIndex(t => t.label === initialTab)));

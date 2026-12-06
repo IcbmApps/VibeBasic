@@ -17,13 +17,15 @@ export interface IdeOptions {
   autoQuickInfo: boolean;
   /** The New Project dialog when VibeBasic starts (Options > General, Prompt for project), else a Standard EXE. */
   promptForProject: boolean;
+  /** A log of each session in the app's log folder, for troubleshooting (Options > General; sessionLog.ts). */
+  sessionLog: boolean;
 }
 /** Code a new form/module starts with when "Require Variable Declaration" is on. */
 export const OPTION_EXPLICIT = 'Option Explicit\n';
 export const DEFAULT_OPTIONS: IdeOptions = {
   autoSyntaxCheck: true, requireVariableDeclaration: false, showGrid: true, gridWidth: 120, gridHeight: 120, alignToGrid: true,
   procedureSeparator: true, codePalette: 'vs', codeFontSize: 13, promptForProject: true, autoListMembers: true,
-  autoQuickInfo: true,
+  autoQuickInfo: true, sessionLog: true,
 };
 
 export class IdeState {

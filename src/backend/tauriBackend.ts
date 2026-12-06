@@ -242,6 +242,9 @@ export class TauriBackend implements Backend {
   commandLine(): Promise<string> { return call('get_command_line', {}); }
   prevInstance(): Promise<boolean> { return call('app_prev_instance', {}); }
   logEvent(line: string): Promise<void> { return call('app_log_event', { line }); }
+  sessionLogStart(stamp: string, keep: number): Promise<string> { return call('session_log_start', { stamp, keep }); }
+  sessionLogAppend(text: string): Promise<void> { return call('session_log_append', { text }); }
+  sessionLogStop(): Promise<void> { return call('session_log_stop', {}); }
 
   printerList(): Promise<PrinterInfo[]> { return call<PrinterInfo[]>('printer_list', {}); }
   printWindow(label: string): Promise<void> { return call<void>('print_window', { label }); }

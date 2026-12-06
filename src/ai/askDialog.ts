@@ -44,6 +44,7 @@ import { effortProfile, isReviewOk, REVIEW_LAYOUT_CHECKED, REVIEW_LAYOUT_LINE, R
 import { buildPlanRequest, parsePlan, withPlan, type WizardPlan } from './wizardPlan';
 import { pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
 import { answerProgress, workKind, type AnswerProgress } from './progress';
+import { sessionLog } from '../ide/sessionLog';
 
 const VB_EXCLAMATION = 48;
 const TITLE = 'VibeBasic';
@@ -327,8 +328,12 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
       if (planned === 'cancel' || ide.project !== project) return false;
       plan = planned ?? undefined;
     }
+    const itemName = (project.forms.find(f => f.id === itemId) ?? project.modules.find(m => m.id === itemId))?.name ?? itemId;
+    sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
+      prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined,
       ...(run ? { runText: runContextText(run) } : {}) });
+    sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
     if (applied && !codeMode && o.afterApply && ide.project === project) await o.afterApply(itemId, settings, plan);
     return applied;
   } finally { hold.close(); }
@@ -503,7 +508,9 @@ async function askAboutErrorNow(ide: IdeState, backend: Backend, fix: ErrorToFix
     const first = (() => { try { return buildFixRequest(ide.project, fix.itemId, fix.error, fix.error.compile ? [] : fix.vars, { contextTokens: settings.contextTokens, lineValues: fix.lineValues }); } catch { return null; } })();
     if (!first) { hold.close(); await warn(doc, 'Could not build the request.'); return; }
     const carryOn = ide.mode === 'break' && !!ui.continueAfterFix;   // the program keeps its place and variables
+    sessionLog.write('Ask AI', `Fix request for error ${fix.error.number} (${fix.error.description}) at line ${fix.error.line}, ${settings.model}`);
     const applied = await runCodeConversation({ ide, backend, settings, doc, hold }, { first, itemId: fix.itemId, codeWin: win, beforeApply: carryOn ? undefined : ui.end, mode: 'fix' });
+    sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
     if (applied) ui.openCode(fix.itemId).gotoLine(fix.error.line);
     if (applied && carryOn && ide.mode === 'break') await ui.continueAfterFix!();
   } finally { hold.close(); }
@@ -823,7 +830,11 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   let probesLeft = co.probe?.rounds ?? 0;
   /** Debug mode: what happened, in order, for the preview's Debug log (null outside Debug mode). */
   const debugLog: string[] | null = s.request?.debug ? [] : null;
-  const logged = (title: string, text: string) => { if (text.trim()) debugLog?.push(`${title}\n${text.trim()}`); };
+  const logged = (title: string, text: string) => {
+    if (!debugLog || !text.trim()) return;
+    debugLog.push(`${title}\n${text.trim()}`);
+    sessionLog.write('Debug', `${title}\n${text.trim()}`);
+  };
   /** The reply whose cause is in the Debug log last, so a reply is logged once. */
   let causeLogged = '';
   const logCause = (a: A | null, reply: string) => {

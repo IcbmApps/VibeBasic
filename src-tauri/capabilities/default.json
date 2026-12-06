@@ -89,6 +89,9 @@
     "allow-get-environment",
     "allow-app-prev-instance",
     "allow-app-log-event",
+    "allow-session-log-start",
+    "allow-session-log-append",
+    "allow-session-log-stop",
     "allow-printer-list",
     "allow-print-window",
     "allow-platform"

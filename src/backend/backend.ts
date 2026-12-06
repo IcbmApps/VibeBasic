@@ -173,6 +173,10 @@ export interface Backend extends NetApi, FileSystemApi, DatabaseApi, SerialApi, 
   printerList?(): Promise<PrinterInfo[]>;
   /** The system's print dialog for a print window (label vbdialog-print-<n>), as a sheet on it. */
   printWindow?(label: string): Promise<void>;
+  /** The IDE's session log (sessionLog.ts): starts a new file (stamp: local time, digits and dashes), keeping `keep` files with it; returns its path. */
+  sessionLogStart?(stamp: string, keep: number): Promise<string>;
+  sessionLogAppend?(text: string): Promise<void>;
+  sessionLogStop?(): Promise<void>;
   /** Small JSON settings (IDE options ...) kept in localStorage under `vibebasic.settings:<key>`. Null when absent. In the
    *  desktop app the 'ai' settings (with the API key) are kept by the Rust side instead, out of reach of the form windows,
    *  which share the localStorage (src/backend/aiSettingsStore.ts). */
