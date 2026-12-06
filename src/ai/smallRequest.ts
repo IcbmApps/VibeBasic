@@ -5,7 +5,8 @@
 import type { Backend } from '../backend/backend';
 import type { AiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER } from './sse';
-import type { TextMessage } from './types';
+import type { AiChatOptions } from './sse';
+import type { TextMessage, Thinking } from './types';
 
 // Drawing a pixel grid makes a model think much more than picking a preset (live qwen at Server default: 5,600 to 7,900 thinking
 // tokens for a chest, a trophy and a snowman, against none for a preset), so the budget leaves room for that.
@@ -19,10 +20,23 @@ export const isCutOff = (e: unknown): boolean => { const m = e instanceof Error 
 
 export const THOUGHT_TOO_LONG = 'The AI thought too long without answering. Describe it more briefly, or set Thinking to Server default in Tools > Options > AI.';
 
+/** What a designer may change about a small request: the thinking level and budget (its Effort), and live progress. */
+export interface SmallTune extends Pick<AiChatOptions, 'onDelta' | 'onUsage'> {
+  /** The thinking level ('server': the server's default); undefined: smallLevel. */
+  thinking?: Thinking;
+  /** The output budget; undefined: SMALL_MAX_TOKENS. Never more than the one in Options. */
+  maxTokens?: number;
+}
+
+/** The output budget a small request is sent with. */
+export const smallBudget = (settings: Pick<AiSettings, 'maxTokens'>, tune?: SmallTune): number =>
+  Math.min(settings.maxTokens ?? 65536, tune?.maxTokens ?? SMALL_MAX_TOKENS);
+
 /** Sends a small request; a cut-off at a set level is asked again at the server's default level (`onRetry` says so first). */
-export async function askSmall(backend: Backend, settings: AiSettings, messages: TextMessage[], signal: AbortSignal, onRetry?: () => void): Promise<string> {
-  const level = smallLevel(settings);
-  const opts = { maxTokens: Math.min(settings.maxTokens ?? 65536, SMALL_MAX_TOKENS), signal };
+export async function askSmall(backend: Backend, settings: AiSettings, messages: TextMessage[], signal: AbortSignal, onRetry?: () => void, tune?: SmallTune): Promise<string> {
+  const level = tune?.thinking === undefined ? smallLevel(settings) : tune.thinking === 'server' ? undefined : tune.thinking;
+  const opts: AiChatOptions = { maxTokens: smallBudget(settings, tune), signal,
+    ...(tune?.onDelta ? { onDelta: tune.onDelta } : {}), ...(tune?.onUsage ? { onUsage: tune.onUsage } : {}) };
   try {
     return await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, messages, level, opts);
   } catch (e) {

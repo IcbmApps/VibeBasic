@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buildSpriteRequest, normalizeLook, parseSpriteReply, repairSpriteRequest } from '../../src/ai/spritePrompt';
+import { buildSpriteRequest, normalizeLook, parseSpriteReply, repairSpriteRequest, SPRITE_EFFORT } from '../../src/ai/spritePrompt';
 
 test('the request lists presets and settings, and asks for the description', () => {
   const r = buildSpriteRequest('a small purple bat', 3);
@@ -40,4 +40,26 @@ test('normalizeLook adds sprite: only before a preset', () => {
   expect(normalizeLook(' alien:color=red ')).toBe('sprite:alien:color=red');
   expect(normalizeLook('Pixels:rr')).toBe('Pixels:rr');
   expect(normalizeLook('banana:color=red')).toBe('banana:color=red');
+});
+
+test('a view and an Effort add their lines to the request; Normal and Any add none', () => {
+  expect(buildSpriteRequest('a car', 3, { view: 'any', effort: 'normal' })[1].content).toBe('Make 3 variants of this sprite: a car.');
+  const top = buildSpriteRequest('a car.', 4, { view: 'topdown', effort: 'max' })[1].content;
+  expect(top.split('\n')[0]).toBe('Make 4 variants of this sprite: a car.');
+  expect(top).toMatch(/straight ABOVE/);
+  expect(top).toMatch(/16 to 24 rows/);
+  expect(buildSpriteRequest('a cat', 3, { view: 'side' })[1].content).toMatch(/SIDE \(a platformer\)/);
+  expect(SPRITE_EFFORT.thorough).toMatchObject({ thinking: 'medium', maxTokens: 32768, variants: 4 });
+  expect(SPRITE_EFFORT.normal.thinking).toBeUndefined();
+});
+
+test('every preset a view names is a real preset', async () => {
+  const { VIEW_TEXT } = await import('../../src/ai/spritePrompt');
+  const { PRESETS } = await import('../../src/sprite/presets');
+  const groups = new Set(['the', 'characters', 'and', 'person', 'items', 'coin', 'gem', 'heart', 'star', 'key', 'potion']);
+  for (const text of Object.values(VIEW_TEXT).filter(Boolean)) {
+    const list = /Presets that fit: ([^.]+)\./.exec(text)![1];
+    for (const w of list.replace(/[(),]/g, ' ').split(/\s+/).filter(Boolean)) if (!groups.has(w)) expect(PRESETS[w], w).toBeDefined();
+    for (const w of groups) if (!['the', 'characters', 'and', 'items'].includes(w)) expect(PRESETS[w], w).toBeDefined();
+  }
 });

@@ -167,3 +167,51 @@ test('an animal or person shows a list for each part, which writes the look', as
   button('Cancel')[0].click();
   expect(await done).toBeNull();
 });
+
+test('Describe with AI: View and Effort shape the request, are remembered, and the AI\'s work shows live', async () => {
+  localStorage.clear();
+  let finish!: (v: string) => void;
+  const aiChat = vi.fn((_u: string, _k: string, _m: string, _msgs: unknown, _lvl: unknown, opts: { onDelta(k: string, t: string): void; onUsage(u: unknown): void }) => {
+    opts.onDelta('reasoning', 'a car from above');
+    opts.onDelta('content', '[{"name":"car","look":"sprite:ship:color=red"}');
+    return new Promise<string>(r => { finish = v => { opts.onUsage({ promptTokens: 900, completionTokens: 120, reasoningTokens: 80 }); r(v); }; });
+  });
+  const loadSettings = vi.fn(async () => ({ model: 'qwen', baseUrl: 'http://192.168.1.5:8000/v1', thinking: 'high', maxTokens: 65536 }));
+  const done = editSprite(document, { backend: { aiChat, loadSettings, aiListModels: async () => [] } as never });
+  expect(el<HTMLSelectElement>('View').value).toBe('any');
+  expect(el<HTMLSelectElement>('Effort').value).toBe('normal');
+  setValue(el<HTMLSelectElement>('View'), 'topdown');
+  setValue(el<HTMLSelectElement>('Effort'), 'thorough');
+  expect(document.querySelector('.spd98-ai-note')!.textContent).toMatch(/from straight above.*4 ideas/);
+  setValue(el('Describe the sprite'), 'a red race car', 'input');
+  button('Ask AI')[0].click();
+  await vi.waitFor(() => expect(aiChat).toHaveBeenCalledTimes(1));
+  const call = aiChat.mock.calls[0] as unknown as [string, string, string, { content: string }[], string, { maxTokens: number }];
+  expect(call[3][1].content).toMatch(/^Make 4 variants of this sprite: a red race car\.\n.*ABOVE/);
+  expect([call[4], call[5].maxTokens]).toEqual(['medium', 32768]);
+  // while it works: the bar, the numbers, and the text it writes
+  await vi.waitFor(() => expect(document.querySelector('.spd98-ai-status')!.textContent).toBe('Asking qwen (Thorough, Top-down)...'));
+  expect((document.querySelector('.spd98-live') as HTMLElement).hidden).toBe(false);
+  expect((document.querySelector('.spd98-busy') as HTMLElement).hidden).toBe(false);
+  const panelText = () => document.querySelector('.ai-wait-stats')!.textContent!;
+  await vi.waitFor(() => expect(panelText()).toMatch(/Writing the answer/));
+  expect(panelText()).toMatch(/≈ 1 thinking, 1 answer/);
+  expect(panelText()).toMatch(/192\.168\.1\.5:8000 \(LAN\)/);
+  expect(button('Stop')).toHaveLength(1);
+  finish('[{"name":"car","look":"sprite:ship:color=red"}]');
+  await vi.waitFor(() => expect(document.querySelectorAll('.spd98-idea')).toHaveLength(1));
+  expect(document.querySelector('.spd98-ai-status')!.textContent).toMatch(/^1 idea \(\d+\.\d s, 120 tokens\): Use one/);
+  expect(panelText()).toMatch(/120 \(80 thinking\)/);
+  expect(panelText()).toMatch(/^Now:DoneAnswer:1 idea/);
+  expect(panelText()).not.toMatch(/At:/);
+  expect(panelText()).toMatch(/Prompt:900 tokens/);
+  expect((document.querySelector('.spd98-busy') as HTMLElement).hidden).toBe(true);
+  button('Cancel')[0].click();
+  await done;
+  // the next designer starts from the same choices
+  const again = editSprite(document, { backend: {} as never });
+  expect([el<HTMLSelectElement>('View').value, el<HTMLSelectElement>('Effort').value]).toEqual(['topdown', 'thorough']);
+  button('Cancel')[0].click();
+  await again;
+  localStorage.clear();
+});

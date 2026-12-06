@@ -6,9 +6,55 @@ import { PRESETS, presetOf } from '../sprite/presets';
 import { GRID_TEXT, PARTS_TEXT } from './spriteText';
 import { readPixels, writePixels } from '../sprite/pixelEdit';
 import { stripThinking } from './clean';
-import type { TextMessage } from './types';
+import type { EffortLevel, TextMessage, Thinking } from './types';
 
 export const SPRITE_VARIANTS = 3;
+
+/** How the game is seen: the AI draws (or picks presets) for that camera. 'any' says nothing about it. */
+export type SpriteView = 'any' | 'side' | 'topdown' | 'front';
+export const SPRITE_VIEWS: SpriteView[] = ['any', 'side', 'topdown', 'front'];
+export const SPRITE_VIEW_LABELS: Record<SpriteView, string> = { any: 'Any', side: 'Side view', topdown: 'Top-down', front: 'Front view' };
+export const SPRITE_VIEW_HINTS: Record<SpriteView, string> = {
+  any: 'The AI picks the angle that suits the sprite.',
+  side: 'A platformer or side-scroller: seen from the side, facing right, standing on the ground.',
+  topdown: 'Seen from straight above, pointing up (the game turns it): shooters, racing, top-down RPGs.',
+  front: 'Facing the viewer: menus, card and puzzle games, portraits.',
+};
+// what each view tells the AI; the presets' own angles are in their "about" text (presets.ts)
+export const VIEW_TEXT: Record<SpriteView, string> = {
+  any: '',
+  side: 'The game is seen from the SIDE (a platformer): draw each sprite in side view, facing right, standing on the bottom row.'
+    + ' Presets that fit: animal, fish, car, ufo, rocket, bat, ghost, slime, the characters and person, the items, tree, rock, crate, cloud, brick, grass.'
+    + ' ship and bullet are seen from above: for a side-view vehicle or shot, draw a grid instead.',
+  topdown: 'The game is seen from straight ABOVE (top-down): draw each sprite as seen from above, pointing UP (the game turns it).'
+    + ' Presets that fit: ship, bullet, the items (coin, gem, heart, star, key, potion), rock, crate, slime, explosion, spark.'
+    + ' animal, fish, car and the characters are seen from the side or front: for those draw a grid seen from above instead'
+    + ' (a person is a head with shoulders and arms, a car is a roof with windows and four wheels at the corners, an animal is its back and head).',
+  front: 'Draw each sprite seen from the FRONT, facing the viewer. Presets that fit: the characters and person, the items, robot, ghost, slime, alien.'
+    + ' animal, fish and car are seen from the side: for a front view, draw a grid instead.',
+};
+
+/** What an Effort level changes about the request: thinking, budget, how many ideas, and how much drawing is asked for. */
+export interface SpriteEffort { thinking?: Thinking; maxTokens: number; variants: number; text: string }
+export const SPRITE_EFFORT: Record<EffortLevel, SpriteEffort> = {
+  quick: { maxTokens: 8192, variants: 3,
+    text: 'Be quick: use a preset (change its colours, seed and size); draw a grid only when nothing at all is close.' },
+  normal: { maxTokens: 16384, variants: 3, text: '' },
+  thorough: { thinking: 'medium', maxTokens: 32768, variants: 4,
+    text: 'Take care with the design. When a preset is only roughly right, draw a grid instead; for this request a grid may have 14 to 20 rows of'
+      + ' 8 to 12 letters (each row the same length), with a darker colour for shadows, a lighter one for highlights and clear eyes and details;'
+      + ' give it size=2 so it is not too big in the game.' },
+  max: { thinking: 'high', maxTokens: 65536, variants: 4,
+    text: 'Make it as good as you can: draw a detailed grid for each variant (a preset only when it matches exactly); for this request a grid'
+      + ' may have 16 to 24 rows of 10 to 14 letters, with 4 to 6 colours for shadows, highlights and details, and size=2.'
+      + ' Before you answer, count the letters of every row: all rows must be the same length.' },
+};
+export const SPRITE_EFFORT_HINTS: Record<EffortLevel, string> = {
+  quick: 'Presets only, so the AI hardly needs to think: the fastest.',
+  normal: 'Presets where they fit, a simple grid otherwise.',
+  thorough: 'Thinks more and draws bigger grids with shading. Slower.',
+  max: 'Thinks the most and draws large detailed grids. The slowest.',
+};
 
 const SYSTEM = [
   'You design small pixel-art sprites for a 2D game. Each sprite is a look: "sprite:" and a preset, then optionally a colon and settings separated by commas.',
@@ -22,9 +68,11 @@ const SYSTEM = [
   'name: one short lower-case word (letters and digits). Make each variant clearly different.',
 ].join('\n');
 
-/** The request for `count` variants of the sprite `description`. */
-export function buildSpriteRequest(description: string, count = SPRITE_VARIANTS): TextMessage[] {
-  return [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Make ${count} variants of this sprite: ${description.trim()}.` }];
+/** The request for `count` variants of the sprite `description`; a view and an Effort add a line each to the user's message. */
+export function buildSpriteRequest(description: string, count = SPRITE_VARIANTS, o: { view?: SpriteView; effort?: EffortLevel } = {}): TextMessage[] {
+  const lines = [`Make ${count} variants of this sprite: ${description.trim().replace(/\.+$/, '')}.`,
+    VIEW_TEXT[o.view ?? 'any'], SPRITE_EFFORT[o.effort ?? 'normal'].text].filter(Boolean);
+  return [{ role: 'system', content: SYSTEM }, { role: 'user', content: lines.join('\n') }];
 }
 
 export interface SpriteIdea { name: string; look: string; warnings: string[] }

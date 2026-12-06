@@ -38,3 +38,14 @@ test('other errors and Stop are not retried', async () => {
   await expect(askSmall({ aiChat: cut } as never, settings('high'), msgs, ctrl.signal)).rejects.toThrow(AI_CUT_OFF);
   expect(cut).toHaveBeenCalledOnce();
 });
+
+test('a tune sets the thinking level and budget (never above Options) and streams', async () => {
+  const aiChat = vi.fn(async (..._a: unknown[]) => '[]');
+  const onDelta = () => {};
+  await askSmall({ aiChat } as never, settings('high'), msgs, new AbortController().signal, undefined, { thinking: 'medium', maxTokens: 32768, onDelta });
+  expect(aiChat.mock.calls[0][4]).toBe('medium');
+  expect((aiChat.mock.calls[0][5] as unknown as { maxTokens: number; onDelta: unknown })).toMatchObject({ maxTokens: 32768, onDelta });
+  await askSmall({ aiChat } as never, { ...settings('high'), maxTokens: 8192 }, msgs, new AbortController().signal, undefined, { thinking: 'server', maxTokens: 65536 });
+  expect(aiChat.mock.calls[1][4]).toBeUndefined();
+  expect((aiChat.mock.calls[1][5] as unknown as { maxTokens: number }).maxTokens).toBe(8192);
+});
