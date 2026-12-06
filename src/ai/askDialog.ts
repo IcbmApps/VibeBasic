@@ -197,9 +197,8 @@ async function waitForReply(doc: Document, model: string, start: Start, log: Str
  * do, making the form picture), so the IDE cannot be used meanwhile. `close` takes it away; `result` says how it went. `extra` goes
  * below the label (the AI Wizard's run and fix shows its progress there).
  */
-export interface Hold { result: Promise<'cancel' | 'closed'>; cancelled(): boolean; close(): void;
-  /** Changes the label (what it waits for now). */ say?(label: string): void }
-export function holdDialog(doc: Document, label: string, extra: HTMLElement[] = []): Hold {
+export interface Hold { result: Promise<'cancel' | 'closed'>; cancelled(): boolean; close(): void }
+export function holdDialog(doc: Document, label: string, extra: HTMLElement[] = []): Hold & { say(label: string): void } {
   let closing = false, wasCancelled = false;
   const labelEl = h('div', { class: 'ai-wait-label' }, label);
   const content = h('div', { style: 'min-width:420px' }, labelEl, ...extra);
@@ -322,16 +321,17 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   // a GameView game and a request about the mouse (or asked before): run a copy and play the mouse, so the model sees what happens
   const gameForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
   let before: ProbeResult | null = null;
-  if (gameForm && wantsProbe(gameForm, prompt, !!request?.earlier?.length)) {
-    hold.say?.('Running the game to see what the mouse does...');
-    const stop = new AbortController();
-    void hold.result.then(r => { if (r === 'cancel') stop.abort(); });
-    before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: stop.signal }).catch(() => null);
-    if (hold.cancelled() || ide.project !== project) return false;
-    if (before) first[first.length - 1].content += `\n\n${probeText(before)}`;
-    hold.say?.(`Connecting to ${settings.model}...`);
-  }
-  const session: AiSession = { ide, backend, settings, doc, hold, request };
+  // it runs in the first waiting dialog: its label names each mouse action, its text box shows the report
+  const prepare = gameForm && wantsProbe(gameForm, prompt, !!request?.earlier?.length) ? async (ui: PrepareUi) => {
+    ui.setLabel('Running the game to see what the mouse does...');
+    before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: ui.signal,
+      onStep: what => ui.setLabel(`Running the game: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
+    if (!before) return null;
+    const report = probeText(before);
+    ui.note(report);
+    return report;
+  } : undefined;
+  const session: AiSession = { ide, backend, settings, doc, hold, request, prepare };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
   const remember = (changed: string[]) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed); };
   const applied = codeMode
@@ -348,8 +348,13 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
  */
 async function probeAgain(ide: IdeState, backend: Backend, doc: Document, project: IdeState['project'], formName: string, prompt: string,
   before: ProbeResult): Promise<void> {
-  const after = await probeGame(project, backend, doc, prompt, { formName }).catch(() => null);
-  if (!after || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) return;
+  const hold = holdDialog(doc, 'Running the game again to check the fix...');
+  const stop = new AbortController();
+  void hold.result.then(r => { if (r === 'cancel') stop.abort(); });
+  const after = await probeGame(project, backend, doc, prompt, { formName, signal: stop.signal,
+    onStep: what => hold.say(`Checking the fix: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
+  hold.close();
+  if (!after || hold.cancelled() || ide.project !== project || probeOutcome(after) !== probeOutcome(before)) return;
   const note = project.aiNotes?.[project.aiNotes.length - 1];
   if (note) note.stillSame = true;
   const did = after.actions.map(a => `${a.what}: ${a.changed.length ? a.changed.join('; ') : 'no variable changed'}${a.error ? ` (${a.error})` : ''}`);
@@ -422,7 +427,19 @@ async function askAboutErrorNow(ide: IdeState, backend: Backend, fix: ErrorToFix
 }
 
 /** `hold`: the dialog that covers the time until the first waiting dialog is up (it closes it). */
-export interface AiSession { ide: IdeState; backend: Backend; settings: AiSettings; doc: Document; hold?: Hold | null; request?: AskRequest }
+export interface AiSession { ide: IdeState; backend: Backend; settings: AiSettings; doc: Document; hold?: Hold | null; request?: AskRequest;
+  /**
+   * VibeBasic's own step before the first request, run once inside the first waiting dialog (Ask AI's game probe). `ui.note`
+   * writes into the dialog's text box; what it returns is added to the request.
+   */
+  prepare?: (ui: PrepareUi) => Promise<string | null | undefined> }
+export interface PrepareUi { setLabel(text: string): void; note(text: string): void; signal?: AbortSignal }
+
+/** `text` added to the end of the last message (a message with pictures gets it as one more text part). */
+function appendText(messages: ChatMessage[], text: string): void {
+  const m = messages[messages.length - 1];
+  m.content = typeof m.content === 'string' ? `${m.content}\n\n${text}` : [...m.content, { type: 'text', text }];
+}
 
 /** How form pictures are made (tests replace it: jsdom has no canvas). */
 export const formPictures = { render: (form: FormDef): Promise<string> => renderFormImage(form) };
@@ -697,6 +714,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   /** The log entry of the request that gave the latest reply (marked "not understood" when it was). */
   let lastEntry: AiLogEntry | null = null;
   const imageWarnings = new Set<string>();
+  /** Run before the first request only (AiSession.prepare). */
+  let prepare = s.prepare;
 
   /** One request to the server, logged. `partial` gets the answer text that streamed in, also when the request fails. */
   const attempt = async (messages: ChatMessage[], level: string | undefined, x: AiChatOptions, mode: AiLogMode, partial: { content: string; reasoning?: string }): Promise<string> => {
@@ -942,9 +961,22 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   const round = async (messages: ChatMessage[], later: boolean, mode: AiLogMode, question: Question = false): Promise<Round<A>> => {
     const many = !later && !question && !co.auto && profile.candidates > 1;
     let bestOf: string | null = null;
-    const res = await waitForReply(doc, settings.model,
-      many ? sendBest(messages, mode, profile.candidates, note => { bestOf = note; }) : send(messages, later, mode), log,
-      many ? `Writing ${profile.candidates} answers at once with ${settings.model}...` : later ? undefined : co.waitLabel, s.hold, waitInfo);
+    const label = many ? `Writing ${profile.candidates} answers at once with ${settings.model}...` : later ? undefined : co.waitLabel;
+    let start: Start = many ? sendBest(messages, mode, profile.candidates, note => { bestOf = note; }) : send(messages, later, mode);
+    const prep = prepare;
+    if (prep) {
+      // in the same waiting dialog: VibeBasic's own step first, then the request with what it found
+      prepare = undefined;
+      const go = start;
+      start = async (o, ui) => {
+        const extra = await prep({ setLabel: ui.setLabel, note: text => log.note(text), signal: o.signal });
+        if (o.signal?.aborted) throw new Error('cancelled');
+        if (extra) appendText(messages, extra);
+        ui.setLabel(label ?? `Waiting for ${settings.model}...`);
+        return go(o, ui);
+      };
+    }
+    const res = await waitForReply(doc, settings.model, start, log, label, s.hold, waitInfo);
     if (res.kind !== 'reply') return res;
     if (ide.project !== project) return { kind: 'cancel' };   // a different project was opened meanwhile
     let reply = res.text, metrics = res.metrics;

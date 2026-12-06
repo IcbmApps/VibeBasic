@@ -49,6 +49,14 @@ export class StreamLog {
     this.schedule();
   }
 
+  /** A block of VibeBasic's own text before the answer (what the game probe saw); the answer starts after it. */
+  note(text: string): void {
+    this.segs.push({ kind: 'sep', text: `${text.trimEnd()}
+
+`, shown: 0 });
+    this.schedule();
+  }
+
   /** Draws into `box` (a fresh element per dialog) and keeps it up to date until `detach`. */
   attach(box: HTMLElement): void {
     this.box = box;

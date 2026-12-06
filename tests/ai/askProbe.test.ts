@@ -43,10 +43,11 @@ function game() {
   const w = { getSource: () => f.code, getCursorLine: () => 8, applyChange: vi.fn((a: number, b: number, t: string) => { f.code = f.code.slice(0, a) + t + f.code.slice(b); }) };
   return { s, f, w };
 }
-const backend = (answer: string) => ({
+/** `gate`: the answer comes once it resolves (to look at the waiting dialog meanwhile). */
+const backend = (answer: string, gate?: Promise<void>) => ({
   loadSettings: async () => ({ baseUrl: 'http://x/v1', model: 'm', apiKey: '' }),
   saveSettings: async () => {}, aiListModels: async () => [],
-  aiChat: vi.fn(async () => `\`\`\`vb\n${answer}\n\`\`\``),
+  aiChat: vi.fn(async () => { await gate; return `\`\`\`vb\n${answer}\n\`\`\``; }),
 }) as unknown as Backend & { aiChat: ReturnType<typeof vi.fn> };
 
 const btn = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === label);
@@ -61,9 +62,16 @@ const sent = (b: { aiChat: ReturnType<typeof vi.fn> }) => (b.aiChat.mock.calls[0
 
 test('the request says what a click did; a fix that changes nothing is reported after it is applied', async () => {
   const { s, f, w } = game();
-  const b = backend(mouseUp('units', "' select the unit under the mouse"));
+  let release!: () => void;
+  const b = backend(mouseUp('units', "' select the unit under the mouse"), new Promise<void>(r => { release = r; }));
   const p = askAi(s, b, { codeWindowFor: () => w as any });
   await ask('clicking a unit does not select it');
+  // the probe runs in the AI's waiting dialog: the report is in its text box, then the request goes out
+  await vi.waitFor(() => expect(b.aiChat).toHaveBeenCalled(), wait);
+  await vi.waitFor(() => expect(document.querySelector('.ai-stream')!.textContent).toContain('Left click at screen (300, 240) on sprite "tank1"'));
+  expect(document.querySelector('.ai-wait-label')!.textContent).toBe('Waiting for m...');
+  expect(document.querySelectorAll('.dlg98').length).toBe(1);   // the Connecting dialog went when the waiting dialog came
+  release();
   await vi.waitFor(() => expect(text()).toContain('AI Suggestion'), wait);
   const req = sent(b);
   expect(req).toContain('What happened when VibeBasic ran a copy of the game for a moment and used the mouse itself (Form1.Game1):');
