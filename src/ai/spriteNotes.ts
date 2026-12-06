@@ -24,4 +24,4 @@ export const SPRITE_NOTES = [
 
 /** The instruction an Ask AI request or the wizard adds when pixel-art sprites are wanted. */
 export const SPRITE_INSTRUCTION = 'Give the player, the enemies and the items pixel-art looks from the sprite presets ("sprite:ship", "sprite:alien:color=red,seed=3",'
-  + ' "sprite:coin", and "sprite:explosion" where something is destroyed), following the GameView notes; plain shapes only for walls, bars and the like.';
+  + ' "sprite:coin", and "sprite:explosion" where something is destroyed), following the sprite notes; plain shapes only for walls, bars and the like.';

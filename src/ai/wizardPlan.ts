@@ -32,7 +32,8 @@ const PLAN_SYSTEM = `You plan a small VB6 program before it is built by another 
 Rules:
 - Name every control with its VB6 prefix and purpose (txt, lbl, cmd, chk, opt, lst, cbo, fra, tmr, mnu). The names are final: the build uses them.
 - Plan only controls on the startup form Form1. Include the Labels that show results.
-- A game or an animation (also "the VibeBasic game engine") gets one GameView, type "GameView", named Game1: VibeBasic's 2D game control, with sprites in pixels and a Tick event. Never a PictureBox, Timer or Shapes for the game itself.
+- A 3D game (3D, first person, FPS, driving or flying in 3D, or a Game3DView asked for) gets one Game3DView, type "Game3DView", named Game3D1: VibeBasic's retro 3D game control, with objects in world units, a camera and a Tick event. Never a GameView for a 3D game.
+- Any other game or an animation (also "the VibeBasic game engine") gets one GameView, type "GameView", named Game1: VibeBasic's 2D game control, with sprites in pixels and a Tick event. Never a PictureBox, Timer or Shapes for the game itself.
 - Sound effects (asked for, or a game) come from one SoundFX, type "SoundFX", named Sfx1: VibeBasic's sound generator. Never Beep, an MMControl or sound files for them.
 - "behaviour": one line per event procedure that does work, saying exactly what it computes or changes and how the result is formatted.
 - "tests": 3 to ${MAX_PLAN_TESTS} cases a user would try. Each starts from a freshly started program with no files saved yet (the program finds none it saved before). Include at least one with empty or wrong input.

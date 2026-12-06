@@ -1,7 +1,7 @@
 // Builds the text the AI sees: control type reference, form descriptions and chat messages.
 import { SPRITE_NOTES } from './spriteNotes';
 import { namedLook, projectSprites } from '../sprite/library';
-import { projectHasSound, SOUND_NOTES } from './soundNotes';
+import { projectHasSound, SOUND_NOTES, soundsLikeGame } from './soundNotes';
 import type { Expr, ModuleAst, Param, ProcDecl, VarDecl, VBTypeName } from '../lang/ast';
 import { fileManagerName, isMac, osName, winPaths } from '../platform';
 import { parseModuleLenient } from '../lang/parser';
@@ -158,6 +158,12 @@ export const GAME_NOTES = [
   'Example (collect coins for 30 seconds; keep its shape):',
   GAME_EXAMPLE,
 ].join('\n');
+
+/** A request for a 3D game, in English or Norwegian: a Game3DView by name, a first-person game or shooter, or "3D" with a game word.
+ *  Its notes then go along before any form has a Game3DView, and the wizard plans one. */
+export const asks3dGame = (text: string): boolean =>
+  /\bgame3dview\b|\bfps\b|\bfirst[- ]person\b|\bførsteperson/i.test(text)
+  || (/\b(3-?d|three[- ]dimensional|tredimensjonal\w*)\b/i.test(text) && soundsLikeGame(text));
 
 /** A whole small Game3DView program, the shape a model should copy (a test runs it). */
 export const GAME3D_EXAMPLE = `Option Explicit
@@ -588,6 +594,9 @@ export interface RequestOptions { contextTokens?: number; selection?: string | n
   sound?: boolean;
   /** Pixel-art sprites were asked for: the GameView notes (they hold the sprite looks) go with the request even when no form has a GameView yet. */
   game?: boolean;
+  /** A 3D game was asked for (asks3dGame): the Game3DView notes go with the request even when no form has a Game3DView yet, and asked-for
+   *  sprites bring only the sprite notes, not the 2D GameView notes. */
+  game3d?: boolean;
   /** A fix request: the values of the failing line's operands in the stopped frame ("Text1.Text = \"twelve\""). */
   lineValues?: string[] }
 
@@ -599,11 +608,14 @@ const codeSystemPrompt = (): string => codeSystem ??= `${forOs(CODE_SYSTEM_PROMP
 const formSystemPrompt = (): string => formSystem ??= `${forOs(FORM_SYSTEM_PROMPT)}${describeControlTypes()}\n${LANGUAGE_REFERENCE}`;
 
 /** The form description (or, for a module, the project's forms) followed by the project symbols, when there are any. */
-function projectContext(p: Project, itemId: string, form: FormDef | undefined, map = false, sound = false, gameAsked = false): string {
+function projectContext(p: Project, itemId: string, form: FormDef | undefined, map = false, sound = false, gameAsked = false, game3dAsked = false): string {
   const head = form ? `Form description:\n${describeForm(form, { map })}` : `Forms in the project:\n${describeProjectForms(p)}`;
   const symbols = describeProjectSymbols(p, itemId, !!form);
-  const game = gameAsked || p.forms.some(f => f.controls.some(c => c.type === 'GameView')) ? `\n\nGameView notes:\n${GAME_NOTES}` : '';
-  const game3d = p.forms.some(f => f.controls.some(c => c.type === 'Game3DView')) ? `
+  const has2d = p.forms.some(f => f.controls.some(c => c.type === 'GameView'));
+  const has3d = game3dAsked || p.forms.some(f => f.controls.some(c => c.type === 'Game3DView'));
+  // sprites asked for in a 3D game: the sprite looks without the 2D control's notes, which would lead the model to a GameView
+  const game = has2d || (gameAsked && !has3d) ? `\n\nGameView notes:\n${GAME_NOTES}` : gameAsked ? `\n\nSprite notes:\n${SPRITE_NOTES}` : '';
+  const game3d = has3d ? `
 
 Game3DView notes:
 ${GAME3D_NOTES}` : '';
@@ -631,7 +643,7 @@ export function buildCodeRequest(p: Project, itemId: string, cursorLine: number,
   const code = (form ?? module)?.code ?? '';
   const proc = listProcedures(code).find(pr => cursorLine >= pr.line && cursorLine <= pr.endLine);
   const parts = [
-    projectContext(p, itemId, form, false, opts.sound, opts.game),
+    projectContext(p, itemId, form, false, opts.sound, opts.game, opts.game3d),
     `Code of ${codeOf(form, module)}:\n${codeForPrompt(code, { procName: proc?.name ?? null, mention: userPrompt }, codeBudget(opts.contextTokens))}`,
   ];
   if (opts.selection?.trim()) {
@@ -683,7 +695,7 @@ export function buildFixRequest(p: Project, itemId: string, err: FixError, vars:
   const what = err.compile ? `Compile error: ${err.description}` : `Run-time error ${err.number}: ${err.description}`;
   const lineText = (lines[err.line - 1] ?? '').trim();
   const parts = [
-    projectContext(p, itemId, form, false, opts.sound, opts.game),
+    projectContext(p, itemId, form, false, opts.sound, opts.game, opts.game3d),
     `Code of ${codeOf(form, module)}:\n${codeForPrompt(code, { procName: proc?.name ?? null, mention: callers.join(' ') }, codeBudget(opts.contextTokens))}`,
     `Error: ${what}`,
     `Line ${err.line} in ${proc?.name ?? '(declarations)'}: ${lineText}`,
@@ -698,7 +710,7 @@ export function buildFixRequest(p: Project, itemId: string, err: FixError, vars:
 export function buildFormRequest(p: Project, formId: string, userPrompt: string, opts: RequestOptions = {}): TextMessage[] {
   const form = p.forms.find(f => f.id === formId);
   if (!form) throw new Error(`Unknown form ${formId}`);
-  const user = `${projectContext(p, formId, form, true, opts.sound, opts.game)}\n\nForm code:\n${codeForPrompt(form.code, { procName: null, mention: userPrompt }, codeBudget(opts.contextTokens))}\n\nRequest: ${userPrompt}`;
+  const user = `${projectContext(p, formId, form, true, opts.sound, opts.game, opts.game3d)}\n\nForm code:\n${codeForPrompt(form.code, { procName: null, mention: userPrompt }, codeBudget(opts.contextTokens))}\n\nRequest: ${userPrompt}`;
   return [{ role: 'system', content: formSystemPrompt() }, { role: 'user', content: user }];
 }
 

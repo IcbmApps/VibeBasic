@@ -45,7 +45,7 @@ import { effortProfile, isReviewOk, REVIEW_LAYOUT_CHECKED, REVIEW_LAYOUT_LINE, R
 import { buildPlanRequest, parsePlan, withPlan, type WizardPlan } from './wizardPlan';
 import { hostKind, hostLabel, pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
 import { planSteps, StepList } from './waitSteps';
-import { namesSprite } from './context';
+import { asks3dGame, namesSprite } from './context';
 import { answerProgress, workKind, type AnswerProgress } from './progress';
 import { sessionLog } from '../ide/sessionLog';
 
@@ -479,7 +479,9 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const sound = (!!request?.sound || prompt.includes(SOUND_INSTRUCTION)) && !prompt.includes('SoundFX notes:');
   // pixel-art sprites asked for: the GameView notes (they hold the sprite looks) go along, unless the plan already carries them
   const game = (!!request?.sprites || prompt.includes(SPRITE_INSTRUCTION) || namesSprite(project, prompt)) && !prompt.includes('GameView notes:');
-  const opts = { contextTokens: settings.contextTokens, selection: selection?.text, sound, game };
+  // a 3D game asked for (or a wizard plan that names a Game3DView): its notes go along before the form has one, unless the request carries them
+  const game3d = asks3dGame(prompt) && !prompt.includes('Game3DView notes:');
+  const opts = { contextTokens: settings.contextTokens, selection: selection?.text, sound, game, game3d };
   const first = (() => { try { return codeMode ? buildCodeRequest(project, itemId, codeWin!.getCursorLine(), prompt, opts) : buildFormRequest(project, itemId, prompt, opts); } catch { return null; } })();
   if (!first) { await warn(doc, 'Could not build the request.'); return false; }
   if (request) {

@@ -4,6 +4,9 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- **The AI Wizard and Ask AI can make a 3D game.** A request for a 3D game (a Game3DView by name, a first-person game or shooter, or "3D" with a game word, also in Norwegian) was planned as a 2D GameView, and the model never got the Game3DView notes, since they went only with a form that already had one. The wizard now plans a Game3DView named Game3D1 for it, and the Game3DView notes go with the request before the form has one. Pixel-art sprites asked for in a 3D game bring the sprite notes alone, no longer the 2D GameView notes, and the sprite instruction no longer points the model to them.
+
 ## [0.19.0] - 2026-12-06
 
 **Game3DView**, a 3D game control in the style of 1990s console games, drawn by VibeBasic's own low-resolution renderer. Plus **AI presets** to switch between servers and models, and an Ask AI that plays a GameView game before it shows its answer.
