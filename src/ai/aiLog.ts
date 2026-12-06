@@ -4,6 +4,7 @@ import { h } from '../ui98/dom';
 import type { AiUsage } from './sse';
 import type { ChatMessage } from './types';
 import { classifyAiError, type AiErrorKind } from './errors';
+import { sessionLog } from '../ide/sessionLog';
 
 export type AiLogMode = 'code' | 'form' | 'fix' | 'change' | 'retry' | 'review' | 'plan' | 'test' | 'wrapup' | 'probe';
 export type AiLogStatus = 'ok' | 'cancelled' | 'error' | 'not understood' | 'loop';
@@ -54,6 +55,7 @@ export function addAiLogEntry(e: Omit<AiLogEntry, 'time'> & { time?: Date }, _se
     entry.error = safeFailure(entry.errorKind, entry.httpStatus);
   }
   entry.sent = metadata(entry);
+  if (entry.error !== undefined) sessionLog.write('AI', summary(entry));
   entries.unshift(entry);
   if (entries.length > AI_LOG_SIZE) entries.length = AI_LOG_SIZE;
   return entry;
@@ -82,6 +84,14 @@ export function finishAiLogEntry(e: AiLogEntry, r: { status: AiLogStatus; reply:
     e.error = safeFailure(e.errorKind, e.httpStatus);
   }
   e.sent = metadata(e);
+  sessionLog.write('AI', summary(e));
+}
+/** One line for the session log: what was asked of which model and how it went (no content). */
+function summary(e: AiLogEntry): string {
+  return [`${e.mode} request to ${e.model}: ${e.status}${e.error ? ` (${e.error})` : ''}, ${e.seconds.toFixed(1)} s`,
+    `prompt ${e.promptTokens ?? '?'} / completion ${e.completionTokens ?? '?'} / reasoning ${e.reasoningTokens ?? '?'} tokens`,
+    `effort ${e.effort ?? '-'}, reasoning ${e.reasoningEffort ?? '-'}, max_tokens ${e.maxTokens ?? '-'}, finish ${e.finishReason ?? '-'}`,
+    `id ${e.requestId}${e.serverRequestId ? `, server id ${e.serverRequestId}` : ''}`].join(', ');
 }
 const pad = (n: number) => String(n).padStart(2, '0');
 const num = (n: number | undefined) => n === undefined ? '' : n.toLocaleString('en-US');

@@ -9,6 +9,7 @@ import { IdeState, OPTION_EXPLICIT, type IdeOptions } from './ideState';
 import { buildLayout, type IdeLayout } from './layout';
 import { buildMenus, type IdeActions } from './menus';
 import { askAi, askAiAboutError, askAiAboutRun } from '../ai/askDialog';
+import { sessionLog } from './sessionLog';
 import { runAndFixAndReport, runTestAndFix } from '../ai/runAndFix';
 import { wizardDialog } from '../ai/wizardDialog';
 import type { EffortLevel } from '../ai/effortLevels';
@@ -232,6 +233,18 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   state.on('codeSelection', () => refresh());
   state.on('breakpoints', () => refresh());   // only fires when selected / not selected flips, so no throttle is needed
   updateTitle();
+  // the session log (Options > General): runs and breaks, and script errors the IDE did not catch
+  let lastMode = state.mode;
+  state.on('mode', () => {
+    if (state.mode === lastMode) return;
+    sessionLog.write('Run', state.mode === 'run' && lastMode === 'design' ? `Start: ${state.project.name}${state.filePath ? ` (${state.filePath})` : ''}`
+      : state.mode === 'design' ? 'Ended' : state.mode === 'break' ? 'Paused' : 'Continue');
+    lastMode = state.mode;
+  });
+  state.on('options', () => { if (sessionLog.on !== state.options.sessionLog) void sessionLog.enable(backend, state.options.sessionLog); });
+  doc.defaultView?.addEventListener('error', e => sessionLog.write('Error', `${e.message}${e.filename ? ` (${e.filename}:${e.lineno})` : ''}${e.error instanceof Error && e.error.stack ? `
+${e.error.stack}` : ''}`));
+  doc.defaultView?.addEventListener('unhandledrejection', e => sessionLog.write('Error', `Unhandled: ${e.reason instanceof Error ? e.reason.stack ?? e.reason.message : String(e.reason)}`));
   // Saved IDE options (async; the defaults apply until they arrive)
   void backend.loadSettings<Partial<IdeOptions>>('ide').then(o => {
     if (!o) return;
@@ -239,6 +252,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     const f = state.project.forms[0];   // the untouched startup project follows the saved option too
     if (o.requireVariableDeclaration && f && f.code === '' && !state.stack.isDirty) f.code = OPTION_EXPLICIT;
   }).catch(() => {}).finally(() => {
+    void sessionLog.enable(backend, state.options.sessionLog);
     // the New Project dialog at start: once the saved options are known, and only while the startup project is untouched
     if (o.prompt && state.options.promptForProject && !state.stack.isDirty && state.mode === 'design') void chooseProject(true);
   });

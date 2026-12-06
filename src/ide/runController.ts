@@ -23,6 +23,7 @@ import type { FormHost } from '../run/formHost';
 import { compileErrorBox, messageBox98, restartDialog } from '../ui98/dialogs';
 import { breakpointsOf, getCodeWindow, setBreakLineSource, type CodeWindow } from './codeWindow';
 import type { IdeState } from './ideState';
+import { sessionLog } from './sessionLog';
 
 export interface RunOptions {
   /** Immediate window hooks: Debug.Print output and showing the window on break. */
@@ -115,6 +116,7 @@ export class RunController {
   /** Compile error before the program starts: message box, code window at the line, line in red, stays in design. */
   private async showCompileError(e: VBSyntaxError): Promise<void> {
     const id = e.moduleName ? this.itemId(e.moduleName) : undefined;
+    sessionLog.write('Run', `Compile error in ${e.moduleName ?? '?'} line ${e.line}: ${e.message}`);
     if (id) {
       const w = this.openCode(id);
       w.markErrorLines([e.line]);
@@ -406,6 +408,10 @@ export class RunController {
 
   private async onBreak(info: BreakInfo & { askAi?: boolean }): Promise<'continue' | 'end'> {
     this.breakAt = info.at;
+    // the session log: where it stopped (the mode change writes "Paused" itself)
+    const where = info.at.moduleName ? ` in ${info.at.moduleName}${info.at.procName ? `.${info.at.procName}` : ''} line ${info.at.line}` : '';
+    if (info.error) sessionLog.write('Run', `${info.error.compile ? 'Compile error' : `Run-time error ${info.error.number}`}${where}: ${info.error.description}`);
+    else if (where) sessionLog.write('Run', `Stopped${where}`);
     this.ide.setMode('break');
     const id = info.at.moduleName ? this.itemId(info.at.moduleName) : undefined;
     // VB6: the Immediate window is shown, but the keyboard focus goes to the code window with the caret on the yellow

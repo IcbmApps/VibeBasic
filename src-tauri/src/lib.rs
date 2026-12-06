@@ -20,6 +20,7 @@ mod printing;
 mod splash;
 mod sysinfo;
 mod winsock;
+mod session_log;
 mod app_commands;
 
 /// The operating system: "mac", "windows" or "linux" (the frontend's Backend.platform()).
@@ -50,6 +51,7 @@ pub fn run() {
     .manage(db::Databases::default())
     .manage(comm::Ports::default())
     .manage(appinfo::OpenedFiles::default())
+    .manage(session_log::SessionLog::default())
     .plugin(tauri_plugin_dialog::init())
     .invoke_handler(tauri::generate_handler![
       ai::ai_list_models,
@@ -123,6 +125,9 @@ pub fn run() {
       appinfo::get_environment,
       appinfo::app_prev_instance,
       appinfo::app_log_event,
+      session_log::session_log_start,
+      session_log::session_log_append,
+      session_log::session_log_stop,
       printing::printer_list,
       printing::print_window,
       platform
