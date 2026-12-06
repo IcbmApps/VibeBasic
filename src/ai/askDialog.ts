@@ -1,4 +1,4 @@
-// Tools > Ask AI...: prompt dialog, waiting dialog (cancelable), then code mode or form mode with a preview.
+// AI > Ask AI...: prompt dialog, waiting dialog (cancelable), then code mode or form mode with a preview.
 // Nothing is applied unless the reply was understood and the user pressed OK in the preview.
 import { gameProblems } from './gameCheck';
 import { soundProblems } from './soundCheck';
@@ -380,7 +380,7 @@ export function runContextText(c: RunContext): string {
 }
 
 /**
- * Run > Ask AI About What Just Happened (break mode): Ask AI in Debug mode on the code of the form the user was using, with the
+ * AI > Ask AI About This Run (break mode): Ask AI in Debug mode on the code of the form the user was using, with the
  * recorded input as the steps to reproduce and the values and Debug.Print lines of the paused program. On OK the fix is applied
  * and the program goes on (Edit and Continue), as Ask AI on an error does.
  */
@@ -641,7 +641,7 @@ export interface ErrorUi { openCode(itemId: string): CodeWindow; end(): Promise<
   /** In break mode: applies the edit to the running program (Edit and Continue) and answers the break with continue. */ continueAfterFix?(): Promise<void> }
 
 /**
- * Ask AI on a run-time or compile error (the error dialog's Ask AI, Tools > Ask AI about this error): code mode with
+ * Ask AI on a run-time or compile error (the error dialog's Ask AI, AI > Ask AI About This Error): code mode with
  * the error, the line and the variable values. The program stays in break mode until OK. In break mode OK applies the fix and
  * carries on (`continueAfterFix`, Edit and Continue); otherwise OK ends the program (`end` resolves once it has stopped) and applies the fix to the module or form as one undo step and shows the code window at the line.
  */
@@ -1566,11 +1566,11 @@ export async function runJsonConversation<T>(s: AiSession, first: ChatMessage[],
 /** Form mode: `first` is the finished request; the proposal is applied to the form as one undo step on OK. */
 export async function runFormConversation(s: AiSession, o: { first: ChatMessage[]; itemId: string; verify?: Verify;
   /** Told when an answer was applied, with the cause it gave in Debug mode. */ onApplied?: (cause?: string) => void;
-  /** Applied without a preview (see ConverseOptions.auto): Tools > Improve with AI. */ auto?: ConverseOptions['auto'];
+  /** Applied without a preview (see ConverseOptions.auto): AI > Improve the Program. */ auto?: ConverseOptions['auto'];
   /** See ConverseOptions.waitLabel. */ waitLabel?: string;
-  /** Told what an applied answer did: its explanation, else its first changes (Improve with AI's log). */ explained?: (text: string) => void;
+  /** Told what an applied answer did: its explanation, else its first changes (Improve the Program's log). */ explained?: (text: string) => void;
   /** With `auto`: the answer is not applied but given here, with the form it proposes and its problems left after the repair
-   *  rounds (Improve with AI's forks: each is tried on a copy, and the best one is applied). */
+   *  rounds (Improve the Program's forks: each is tried on a copy, and the best one is applied). */
   propose?: (p: FormProposal) => void }): Promise<boolean> {
   const { ide, doc } = s;
   const project = ide.project;

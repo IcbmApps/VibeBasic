@@ -20,7 +20,7 @@ export const ACTION_NAMES = [
   'stepInto', 'stepOver', 'stepOut', 'runToCursor', 'toggleBreakpoint', 'clearAllBreakpoints',
   'addWatch', 'editWatch', 'quickWatch', 'setNextStatement', 'showNextStatement',
   'start', 'startFullCompile', 'break', 'end', 'restart', 'askAiAboutRun',
-  'askAi', 'aiWizard', 'askAiAboutError', 'runTestFix', 'improveAi', 'aiLog', 'switchAi', 'menuEditor', 'spriteDesigner', 'options', 'about',
+  'askAi', 'aiWizard', 'askAiAboutError', 'runTestFix', 'improveAi', 'aiLog', 'switchAi', 'aiSettings', 'menuEditor', 'spriteDesigner', 'options', 'about',
 ] as const;
 export type IdeActionName = (typeof ACTION_NAMES)[number];
 
@@ -54,7 +54,7 @@ export function editEnabled(state: IdeState | undefined, cmd: EditCommand): bool
   return false;
 }
 
-/** `breakOnError`: the program is stopped on an unhandled error (enables Tools > Ask AI about this error). */
+/** `breakOnError`: the program is stopped on an unhandled error (enables AI > Ask AI About This Error). */
 export function buildMenus(ide: IdeActions, state?: IdeState, o: { breakOnError?: () => boolean } = {}): MenuDef[] {
   const projectName = () => state?.project.name ?? 'Project1';
   const activeItemName = (): string => {
@@ -91,6 +91,7 @@ export function buildMenus(ide: IdeActions, state?: IdeState, o: { breakOnError?
   return [
     { label: 'File', items: [
       mk('New Project', 'newProject', 'Ctrl+N', design),
+      mk('New Project with AI Wizard...', 'aiWizard', undefined, () => design() && idle()),
       mk('Open Project...', 'openProject', 'Ctrl+O', design),
       mk('Recent Projects...', 'recentProjects', undefined, design),
       sep(),
@@ -188,18 +189,23 @@ export function buildMenus(ide: IdeActions, state?: IdeState, o: { breakOnError?
       mk('Break', 'break', 'Ctrl+Break', () => state?.mode === 'run'),
       mk('End', 'end', undefined, () => (state?.mode ?? 'design') !== 'design'),
       mk('Restart', 'restart', 'Shift+F5', () => idle() && (state?.mode ?? 'design') !== 'design'),
+    ] },
+    // every AI command in one place: asking, then working on the program by itself, then which AI and how it went
+    { label: 'AI', items: [
+      mk('Ask AI...', 'askAi', 'Ctrl+I', design),
+      mk('Ask AI About This Error...', 'askAiAboutError', undefined, () => state?.mode === 'break' && !!o.breakOnError?.()),
+      mk('Ask AI About This Run...', 'askAiAboutRun', undefined, () => idle() && (state?.mode ?? 'design') !== 'design'),
       sep(),
-      mk('Ask AI About What Just Happened...', 'askAiAboutRun', undefined, () => idle() && (state?.mode ?? 'design') !== 'design'),
+      mk('Test and Fix the Program', 'runTestFix', undefined, () => design() && idle()),
+      mk('Improve the Program...', 'improveAi', undefined, () => design() && idle()),
+      sep(),
+      mk('New Project with AI Wizard...', 'aiWizard', undefined, () => design() && idle()),
+      sep(),
+      mk('Switch AI Model...', 'switchAi', undefined, idle),
+      mk('AI Log...', 'aiLog'),
+      mk('AI Settings...', 'aiSettings', undefined, idle),
     ] },
     { label: 'Tools', items: [
-      mk('AI Wizard...', 'aiWizard', undefined, () => design() && idle()),
-      mk('Ask AI...', 'askAi', 'Ctrl+I', design),
-      mk('Ask AI about this error', 'askAiAboutError', undefined, () => state?.mode === 'break' && !!o.breakOnError?.()),
-      mk('Run, Test and Fix with AI', 'runTestFix', undefined, () => design() && idle()),
-      mk('Improve with AI...', 'improveAi', undefined, () => design() && idle()),
-      mk('AI Log...', 'aiLog'),
-      mk('Switch AI...', 'switchAi', undefined, idle),
-      sep(),
       mk('Menu Editor...', 'menuEditor', 'Ctrl+E', inDesigner),
       mk('Sprite Designer...', 'spriteDesigner', undefined, design),
       sep(),

@@ -577,7 +577,7 @@ export function openCodeWindow(ide: IdeState, itemId: string, env?: CodeEnv): Co
       keymap.of([
         { key: 'Enter', run: vbEnter }, { key: 'Tab', run: c => acceptCompletion(c) || vbTab(c) }, { key: 'Shift-Tab', run: indentLess },
         ...outliningKeys,
-        // before defaultKeymap: its Mod-i (selectParentSyntax) would swallow Cmd+I (Tools > Ask AI...)
+        // before defaultKeymap: its Mod-i (selectParentSyntax) would swallow Cmd+I (AI > Ask AI...)
         { key: 'Mod-i', run: () => { envs.get(ide)?.actions?.askAi?.(); return true; } },
         // historyKeymap redoes with Cmd+Shift+Z on a Mac; Edit > Redo's Ctrl+Y (Cmd+Y) is left to editable targets
         { key: 'Mod-y', run: redo, preventDefault: true },

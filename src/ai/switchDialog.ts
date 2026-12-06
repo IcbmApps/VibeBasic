@@ -1,4 +1,4 @@
-// Tools > Switch AI...: picks one of the saved AI presets (Tools > Options > AI) as the AI that Ask AI, the AI Wizard and the
+// AI > Switch AI Model...: picks one of the saved AI presets (Tools > Options > AI) as the AI that Ask AI, the AI Wizard and the
 // designers use from now on.
 import type { Backend } from '../backend/backend';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
@@ -14,7 +14,7 @@ export async function switchAiDialog(backend: Pick<Backend, 'loadSettings' | 'sa
   const s = await loadAiSettings(backend);
   const presets = s.presets ?? [];
   if (!presets.length) {
-    const r = await messageBox98(doc, { prompt: 'There are no AI presets yet.\n\nIn Tools > Options > AI, set up a server and a model and press Save As Preset. Open Options now?', title: 'Switch AI', buttons: 36 });
+    const r = await messageBox98(doc, { prompt: 'There are no AI presets yet.\n\nIn Tools > Options > AI, set up a server and a model and press Save As Preset. Open Options now?', title: 'Switch AI Model', buttons: 36 });
     return r === 6 ? 'options' : 'cancel';
   }
   const now = currentPreset(s);
@@ -27,7 +27,7 @@ export async function switchAiDialog(backend: Pick<Backend, 'loadSettings' | 'sa
   list.addEventListener('dblclick', () => {
     [...(list.closest('.dlg98')?.querySelectorAll('button') ?? [])].find(b => b.textContent === 'Use')?.click();
   });
-  const v = await showDialog98(doc, { title: 'Switch AI', content, buttons: [
+  const v = await showDialog98(doc, { title: 'Switch AI Model', content, buttons: [
     { label: 'Use', value: 'use', default: true }, { label: 'Options...', value: 'options' }, { label: 'Cancel', value: 'cancel', cancel: true }] });
   if (v === 'options') return 'options';
   const picked = presets.find(p => p.name === list.value);
@@ -38,7 +38,7 @@ export async function switchAiDialog(backend: Pick<Backend, 'loadSettings' | 'sa
       return p ? applyPreset(cur, p) : null;
     });
   } catch (e) {
-    await messageBox98(doc, { prompt: `Could not switch the AI: ${e instanceof Error ? e.message : String(e)}`, title: 'Switch AI', buttons: 48 });
+    await messageBox98(doc, { prompt: `Could not switch the AI: ${e instanceof Error ? e.message : String(e)}`, title: 'Switch AI Model', buttons: 48 });
     return 'cancel';
   }
   return 'switched';

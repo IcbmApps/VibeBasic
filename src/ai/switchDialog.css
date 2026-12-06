@@ -1,4 +1,4 @@
-/* Tools > Switch AI: the presets as a list box (98.css gives every select one row and a drop-down arrow) */
+/* AI > Switch AI Model: the presets as a list box (98.css gives every select one row and a drop-down arrow) */
 select.ai-preset-list { width: 100%; min-width: 360px; height: auto; min-height: 80px; padding: 2px; background-image: none; }
 select.ai-preset-list:focus { background-color: #fff; color: #000; }
 select.ai-preset-list option { padding: 1px 2px; }

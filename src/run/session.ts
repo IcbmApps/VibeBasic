@@ -33,7 +33,7 @@ import { SilentOut, WebAudioOut, type AudioOut } from '../audio/output';
 
 export interface SessionCallbacks {
   debugPrint(text: string, newline: boolean): void;
-  /** IDE: the user's input is recorded here (Run > Ask AI About What Just Happened; inputRecorder.ts). */
+  /** IDE: the user's input is recorded here (AI > Ask AI About This Run; inputRecorder.ts). */
   recorder?: InputRecorder;
   /** IDE: yellow line and wait. App: never called. `askAi`: the error dialog's Ask AI was pressed (break mode, then the AI flow). */
   onBreak(info: BreakInfo & { askAi?: boolean }): Promise<'continue' | 'end'>;
@@ -44,7 +44,7 @@ export interface SessionCallbacks {
   appPath: string;
   /** App.EXEName; defaults to the project name (the IDE). Made apps pass the bundle name. */
   appName?: string;
-  /** No sound: Beep and SoundFX play nothing (SoundFX still keeps time). Run, Test and Fix with AI runs the program like this. */
+  /** No sound: Beep and SoundFX play nothing (SoundFX still keeps time). Test and Fix the Program runs the program like this. */
   silent?: boolean;
 }
 

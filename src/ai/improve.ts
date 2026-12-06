@@ -1,9 +1,10 @@
-// Tools > Improve with AI: a long run of small improvements to the open program, round after round, toward a goal in the
+// AI > Improve the Program: a long run of small improvements to the open program, round after round, toward a goal in the
 // user's words ("more fun to play", "a nicer look").
 //
 // - A plan first: the AI lists the next steps toward the goal, each with a test case where the result can be checked (clicks
-//   and typing, then what a Label, TextBox or MsgBox shows). Every REVIEW_EVERY kept rounds, and when the plan runs out, a
-//   review round looks at the program as it is now (its picture too) and plans the next steps.
+//   and typing, then what a Label, TextBox or MsgBox shows). Every few kept rounds (the plan size says how many), and when
+//   the plan runs out, a review round looks at the program as it is now (its picture too) and plans the next steps. A large
+//   plan or a roadmap plans many steps at once; "until the plan is done" ends the run when its steps are built.
 // - Each round builds the next step. With forks, it asks for up to MAX_FORKS different attempts; each is tried on a copy of
 //   the project (run, its test cases, the game check), and the best one that passes is applied (an AI judge picks between
 //   several that pass).
@@ -60,7 +61,21 @@ export interface ImproveChoices {
   minutes: number;
   /** Save the project after each kept round, with a report (only for a saved project). */
   snapshots: boolean;
+  /** How big a plan the AI makes (with `plan`): its most steps and how often it is reviewed. Default small. */
+  planSize?: PlanSize;
+  /** Run until the plan is done (with `plan`): `rounds` is then only the most; the plan is not made anew when it runs out. */
+  untilPlanDone?: boolean;
 }
+
+/** How much the AI plans first: a few steps at a time, or a long plan carried out over many rounds. */
+export type PlanSize = 'small' | 'large' | 'roadmap';
+export const PLAN_SIZES: readonly PlanSize[] = ['small', 'large', 'roadmap'];
+export const PLAN_SIZE_INFO: Record<PlanSize, { label: string; maxItems: number; reviewEvery: number; hint: string }> = {
+  small: { label: 'Short', maxItems: 6, reviewEvery: 4, hint: 'A few steps at a time, planned anew as the program changes.' },
+  large: { label: 'Large', maxItems: 15, reviewEvery: 6, hint: 'Up to 15 steps planned at once, looked at again every 6 kept rounds.' },
+  roadmap: { label: 'Roadmap', maxItems: 30, reviewEvery: 8, hint: 'A long roadmap of up to 30 steps (what is missing, then features, then polish), looked at again every 8 kept rounds. Takes a long time.' },
+};
+const sizeInfo = (c: { planSize?: PlanSize }) => PLAN_SIZE_INFO[c.planSize ?? 'small'] ?? PLAN_SIZE_INFO.small;
 
 export const MIN_ROUNDS = 1;
 export const MAX_ROUNDS = 100;
@@ -133,6 +148,15 @@ export function forkNote(attempt: number, of: number, earlier: readonly string[]
     + (earlier.length ? `The other attempts did this:\n${earlier.map(w => `- ${w}`).join('\n')}\nTake a clearly different approach than they did, and make it good.` : 'Take your own approach.');
 }
 
+/** The system message of a plan request: `size` says how many steps (a roadmap orders them in phases). */
+export function planSystem(size: PlanSize = 'small'): string {
+  const max = PLAN_SIZE_INFO[size].maxItems;
+  const count = size === 'small' ? `- 3 to ${max} steps, most valuable first, each small enough for one round, each bringing the program closer to the goal.`
+    : `- ${size === 'roadmap' ? 'A roadmap of 10' : '6'} to ${max} steps that together reach the goal, each small enough for one round. `
+      + 'Order them so each builds on the ones before: first what is missing or wrong, then the features, then polish. Plan the whole way, not only the next few steps.';
+  return PLAN_SYSTEM.replace(/^- 3 to \d+ steps.*$/m, count);
+}
+
 export const PLAN_SYSTEM = `You plan the next steps of an improvement run on a small VB6 program in VibeBasic. Each step is built by a separate request, one step per round, and checked by running the program. Answer with ONLY one JSON object, no prose:
 {"items": [
   {"title": "Add lblScore at the top, showing \\"Score: 0\\", and add 10 to it in cmdHit_Click",
@@ -148,8 +172,8 @@ Rules:
   - "expect": {"control", "shows"}: the Caption of a Label or the Text of a TextBox must contain it (a ListBox: one of its items); {"msgbox": "word"}: a MsgBox containing the word must come up.
   - Only test what the program shows in its controls or a MsgBox: no files, timers, random numbers, dates or the clock.`;
 
-/** The plan in a reply: its steps, with test cases that cannot be used left out (the step stays). */
-export function parseImprovePlan(reply: string): { value: PlanItem[] | null; problems: string[]; jsonReason: string | null } {
+/** The plan in a reply: its steps (at most `max`), with test cases that cannot be used left out (the step stays). */
+export function parseImprovePlan(reply: string, max = MAX_PLAN_ITEMS): { value: PlanItem[] | null; problems: string[]; jsonReason: string | null } {
   let raw: unknown;
   try { raw = jsonOf(reply); } catch (e) { return { value: null, problems: [], jsonReason: e instanceof Error ? e.message : String(e) }; }
   const list = raw && typeof raw === 'object' ? (Array.isArray(raw) ? raw : (raw as Record<string, unknown>).items) : null;
@@ -161,9 +185,9 @@ export function parseImprovePlan(reply: string): { value: PlanItem[] | null; pro
     if (!title) continue;
     const t = o.test && typeof o.test === 'object' ? parseTestCase(o.test, i) : null;
     items.push({ title, ...(t && !t.bad.length ? { test: t.test } : {}) });
-    if (items.length >= MAX_PLAN_ITEMS) break;
+    if (items.length >= max) break;
   }
-  return items.length ? { value: items, problems: [], jsonReason: null } : { value: null, problems: [`Give 3 to ${MAX_PLAN_ITEMS} "items", each with a "title".`], jsonReason: null };
+  return items.length ? { value: items, problems: [], jsonReason: null } : { value: null, problems: [`Give 3 to ${max} "items", each with a "title".`], jsonReason: null };
 }
 
 /** The request for a plan (`review`: the program has changed since the last plan, look at it as it is now). */
@@ -214,41 +238,50 @@ export function rank(cands: readonly Candidate[], evals: readonly Evaluation[]):
 }
 
 /**
- * The loop. `log` gets each line for the progress dialogs; `progress` is told when a round starts. A round is undone by
- * undoing back to the depth the stack had when it began.
+ * The loop. `log` gets each line for the progress dialogs; `progress` is told when a round starts; `suite`: test cases that
+ * already pass and must keep passing (the AI Wizard's plan). A round is undone by undoing back to the depth the stack had
+ * when it began.
  */
 export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: ImproveSteps,
-  o: { log?: (text: string) => void; progress?: (round: number) => void } = {}): Promise<ImproveResult> {
+  o: { log?: (text: string) => void; progress?: (round: number) => void; suite?: readonly PlanTest[] } = {}): Promise<ImproveResult> {
   const notes: RoundNote[] = [];
-  let suite: PlanTest[] = [];
+  let suite: PlanTest[] = (o.suite ?? []).slice(-MAX_SUITE);
   let plan: PlanItem[] = [];
-  let planned = false, keptSinceReview = 0, missed = 0;
+  let planned = false, hadPlan = false, keptSinceReview = 0, missed = 0;
   const project = ide.project;
   const log = (t: string) => o.log?.(t);
   const deadline = c.minutes > 0 ? steps.now() + c.minutes * 60_000 : Infinity;
   const end = (ended: ImproveResult['ended']): ImproveResult => ({ notes, ended, kept: notes.filter(n => n.outcome === 'kept').length, suite: suite.length });
   const undoTo = (depth: number) => { while (ide.stack.depth > depth && ide.stack.undo()) { /* back to the start of the round */ } };
   const forks = Math.max(1, Math.min(MAX_FORKS, Math.round(c.forks) || 1));
+  const { reviewEvery } = sizeInfo(c);
+  const untilDone = c.plan && !!c.untilPlanDone;
   await steps.snapshot(0, notes);
   for (let round = 1; round <= c.rounds; round++) {
     if (steps.now() >= deadline) { log(`The time limit of ${c.minutes} minutes is reached.`); return end('time'); }
+    // until the plan is done: a plan that has run out (or a review that left nothing) ends the run
+    if (untilDone && planned && !plan.length) { log(hadPlan ? 'The plan is done.' : 'No plan came, so there is no plan to carry out.'); return end('done'); }
     o.progress?.(round);
-    if (c.plan && (!plan.length || keptSinceReview >= REVIEW_EVERY)) {
+    if (c.plan && (!plan.length || keptSinceReview >= reviewEvery)) {
       const review = planned;
       log(review ? 'Reviewing the program and planning the next steps...' : 'Planning the steps toward the goal...');
       const p = await steps.plan(planPrompt(c.goal, notes, plan, review), review);
       if (p === 'cancel' || ide.project !== project) return end('cancel');
       if (p?.length) {
         plan = [...p];
+        hadPlan = true;
         log(`The plan: ${plan.map((x, i) => `${i + 1}. ${x.title}${x.test ? ' (with a test)' : ''}`).join('  ')}`);
-      } else log('No usable plan came; this round chooses its own improvement.');
+      } else if (review && plan.length) log('No usable plan came from the review; the old plan goes on.');
+      else log('No usable plan came; this round chooses its own improvement.');
       planned = true;
       keptSinceReview = 0;
     }
     const item = c.plan ? plan.shift() : undefined;
-    const prompt = improvePrompt(c.goal, round, c.rounds, notes, item, suite);
+    // until the plan is done, the rounds left are the plan's steps left
+    const total = untilDone && item ? Math.min(c.rounds, round + plan.length) : c.rounds;
+    const prompt = improvePrompt(c.goal, round, total, notes, item, suite);
     const tests = [...suite, ...(item?.test ? [item.test] : [])];
-    log(`Round ${round} of ${c.rounds}: ${item ? item.title : 'asking for an improvement'}`);
+    log(`Round ${round} of ${total}: ${item ? item.title : 'asking for an improvement'}`);
     const cands: Candidate[] = [];
     for (let a = 1; a <= forks; a++) {
       if (a > 1) log(`Round ${round}: attempt ${a} of ${forks}...`);
@@ -351,12 +384,12 @@ export function reportHtml(o: { project: string; goal: string; started: string; 
     + `${n.item ? `<p class="item">Plan step: ${esc(n.item)}</p>` : ''}${n.what ? `<p>${esc(n.what)}</p>` : ''}${n.why ? `<p class="why">${esc(n.why)}</p>` : ''}`
     + `${n.outcome === 'kept' ? pic(n.round) : ''}</section>`).join('\n');
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${esc(o.project)}: Improve with AI</title>
+<html lang="en"><head><meta charset="utf-8"><title>${esc(o.project)}: Improve the Program</title>
 <style>body{font:14px/1.45 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#222}
 h1{font-size:20px}h2{font-size:16px;margin:0 0 6px}section{border-left:4px solid #999;padding:6px 12px;margin:14px 0;background:#fafafa}
 section.kept{border-color:#2a8a3a}section.undone{border-color:#c0392b}.item{color:#555}.why{color:#c0392b}.file{font-weight:normal;color:#777;font-size:13px}
 img{max-width:100%;border:1px solid #ccc;margin-top:6px}.meta{color:#555}</style></head><body>
-<h1>${esc(o.project)}: Improve with AI</h1>
+<h1>${esc(o.project)}: Improve the Program</h1>
 <p class="meta">Started ${esc(o.started)}${o.from ? `, from ${esc(o.from)}` : ''}. ${esc(o.settings)}</p>
 <p><b>Goal:</b> ${esc(o.goal)}</p>
 <section><h2>Before the run${file(0)}</h2>${pic(0)}</section>
@@ -373,7 +406,8 @@ let last: Omit<ImproveChoices, 'formId'> | null = null;
  * the snapshots (`saved`: the project has a file, so there is a folder for them) and the Effort.
  */
 export async function improveDialog(doc: Document, forms: readonly { id: string; name: string }[], startFormId: string, saved = true): Promise<ImproveChoices | null> {
-  const c = last ?? { goal: '', rounds: DEFAULT_ROUNDS, tryAfter: true, effort: 'normal' as EffortLevel, plan: true, forks: 1, minutes: 0, snapshots: true };
+  const c = last ?? { goal: '', rounds: DEFAULT_ROUNDS, tryAfter: true, effort: 'normal' as EffortLevel, plan: true, forks: 1, minutes: 0, snapshots: true,
+    planSize: 'small' as PlanSize, untilPlanDone: false };
   const example = h('select', {}, h('option', { value: '' }, '(write your own)'), ...GOALS.map((g, i) => h('option', { value: String(i) }, g.label)));
   const goal = h('textarea', { class: 'ai-prompt aiimp-goal', rows: '4', 'data-autofocus': '', placeholder: GOALS[0].text });
   goal.value = c.goal;
@@ -392,7 +426,18 @@ export async function improveDialog(doc: Document, forms: readonly { id: string;
   form.value = startFormId;
   const forks = h('select', { 'aria-label': 'Attempts per round' }, ...[1, 2, 3].map(n => h('option', { value: String(n) }, n === 1 ? '1 (no forks)' : `${n}, keep the best`)));
   forks.value = String(c.forks);
-  const plan = check(`Plan the steps first, each with a test case; look at the program again and plan anew every ${REVIEW_EVERY} kept rounds`, c.plan);
+  const plan = check('Plan the steps first, each with a test case, and look at the program again now and then to plan anew', c.plan);
+  const planSize = h('select', { 'aria-label': 'Plan size' }, ...PLAN_SIZES.map(id => h('option', { value: id }, PLAN_SIZE_INFO[id].label)));
+  planSize.value = c.planSize ?? 'small';
+  const planNote = h('span', { class: 'aiimp-note' });
+  const untilDone = check('Keep going until the plan is done (Rounds is then the most)', !!c.untilPlanDone);
+  const planState = () => {
+    planNote.textContent = PLAN_SIZE_INFO[planSize.value as PlanSize].hint;
+    planSize.disabled = untilDone.input.disabled = !plan.input.checked;
+  };
+  planSize.addEventListener('change', planState);
+  plan.input.addEventListener('change', planState);
+  planState();
   const tryIt = check(`Try the program after each round with the test cases of all kept rounds; let the AI fix what fails (up to ${FIX_ROUNDS} fixes), else undo the round`, c.tryAfter);
   const snaps = check(saved ? 'Save the project after each kept round, with a report (in an Improve folder next to the project)' : 'Save the project after each kept round (save the project first)', saved && c.snapshots);
   snaps.input.disabled = !saved;
@@ -408,30 +453,31 @@ export async function improveDialog(doc: Document, forms: readonly { id: string;
     ...(forms.length > 1 ? [row('Form:', form)] : []),
     row('Attempts:', forks, h('span', { class: 'aiimp-note' }, 'per round: the best that passes is kept')),
     row('Effort:', effort, effortNote),
-    plan.el, tryIt.el, snaps.el,
+    plan.el, row('Plan size:', planSize, planNote), untilDone.el, tryIt.el, snaps.el,
     h('div', { class: 'aiimp-note' }, 'The run applies each improvement without a preview, and needs no clicks until it ends. Cancel in any of its dialogs stops it; '
       + 'what was kept stays, and Edit > Undo takes it back one round at a time.'));
   for (;;) {
-    const v = await showDialog98(doc, { title: 'Improve with AI', content,
+    const v = await showDialog98(doc, { title: 'Improve the Program', content,
       buttons: [{ label: 'Start', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
     const n = Math.round(Number(rounds.value)), m = Math.round(Number(minutes.value));
     const chosen: ImproveChoices = { goal: goal.value, rounds: Number.isFinite(n) ? Math.min(MAX_ROUNDS, Math.max(MIN_ROUNDS, n)) : DEFAULT_ROUNDS,
       formId: form.value || startFormId, tryAfter: tryIt.input.checked, effort: effort.value as EffortLevel, plan: plan.input.checked,
-      forks: Number(forks.value) || 1, minutes: Number.isFinite(m) ? Math.min(1440, Math.max(0, m)) : 0, snapshots: saved && snaps.input.checked };
+      forks: Number(forks.value) || 1, minutes: Number.isFinite(m) ? Math.min(1440, Math.max(0, m)) : 0, snapshots: saved && snaps.input.checked,
+      planSize: planSize.value as PlanSize, untilPlanDone: untilDone.input.checked };
     last = { goal: chosen.goal, rounds: chosen.rounds, tryAfter: chosen.tryAfter, effort: chosen.effort, plan: chosen.plan, forks: chosen.forks,
-      minutes: chosen.minutes, snapshots: saved ? chosen.snapshots : last?.snapshots ?? true };
+      minutes: chosen.minutes, snapshots: saved ? chosen.snapshots : last?.snapshots ?? true, planSize: chosen.planSize, untilPlanDone: chosen.untilPlanDone };
     if (v !== 'ok') return null;
     if (chosen.goal.trim()) return chosen;
-    await messageBox98(doc, { prompt: 'Say what the rounds should work toward, or pick a goal to start from.', title: 'Improve with AI', buttons: 48 });
+    await messageBox98(doc, { prompt: 'Say what the rounds should work toward, or pick a goal to start from.', title: 'Improve the Program', buttons: 48 });
   }
 }
 
-/** Tools > Improve with AI: the dialog, then the run on the open project (design mode, one at a time). */
+/** AI > Improve the Program: the dialog, then the run on the open project (design mode, one at a time). */
 export function improveWithAi(ide: IdeState, backend: Backend, doc: Document = document): Promise<void> {
   if (ide.mode !== 'design') return Promise.resolve();
   return exclusive(ide, async () => {
     const project = ide.project;
-    if (!project.forms.length) { await messageBox98(doc, { prompt: 'The project has no form to improve.', title: 'Improve with AI', buttons: 48 }); return; }
+    if (!project.forms.length) { await messageBox98(doc, { prompt: 'The project has no form to improve.', title: 'Improve the Program', buttons: 48 }); return; }
     const view = ide.activeView;
     const current = view.kind === 'designer' ? view.formId : view.kind === 'code' ? view.itemId : '';
     const startForm = project.forms.find(f => f.id === current) ?? project.forms.find(f => f.name.toLowerCase() === project.startupForm.toLowerCase()) ?? project.forms[0];
@@ -444,6 +490,10 @@ export function improveWithAi(ide: IdeState, backend: Backend, doc: Document = d
     await runImprove(ide, backend, settings, doc, choices);
   });
 }
+
+/** "5 rounds", or "until the plan is done (at most 100 rounds)". */
+export const roundsText = (c: Pick<ImproveChoices, 'rounds' | 'plan' | 'untilPlanDone'>): string =>
+  (c.plan && c.untilPlanDone ? `until the plan is done (at most ${c.rounds} rounds)` : `${c.rounds} round${c.rounds === 1 ? '' : 's'}`);
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** "2026-12-06 1405": the time a run started, for its folder and report. */
@@ -481,18 +531,22 @@ export function gameProblem(r: ProbeResult | null, before: number | null): strin
   return null;
 }
 
-/** The run with its dialogs: progress dialogs with the log between the AI's own window and the try's. */
-export async function runImprove(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document, c: ImproveChoices): Promise<ImproveResult> {
+/**
+ * The run with its dialogs: progress dialogs with the log between the AI's own window and the try's. `o.suite`: test cases
+ * the run starts with; `o.title`: the title of the message box at the end.
+ */
+export async function runImprove(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document, c: ImproveChoices,
+  o: { suite?: readonly PlanTest[]; title?: string } = {}): Promise<ImproveResult> {
   const t0 = Date.now();
   const started = new Date();
   const log: string[] = [];
   const say = (text: string) => { log.push(`${clock(Date.now() - t0)}  ${text}`); };
   const project = ide.project;
   const info = `Goal: ${short(c.goal.trim().split('\n')[0], 80)}  ·  AI: ${settings.model || '(no model)'}  ·  Thinking: ${THINKING_LABELS[settings.thinking] ?? settings.thinking}`
-    + `  ·  ${c.rounds} rounds${c.minutes ? ` or ${c.minutes} min` : ''}${c.forks > 1 ? `  ·  ${c.forks} attempts a round` : ''}`;
-  const settingsText = `${c.rounds} rounds${c.minutes ? `, at most ${c.minutes} minutes` : ''}, ${settings.model}, Effort ${EFFORT_LABELS[settings.effort ?? 'normal']}`
-    + `${c.plan ? ', planned with test cases' : ''}${c.forks > 1 ? `, ${c.forks} attempts a round` : ''}${c.tryAfter ? ', tried after each round' : ''}.`;
-  sessionLog.write('Improve with AI', `${settingsText}\n${c.goal.trim()}`);
+    + `  ·  ${roundsText(c)}${c.minutes ? ` or ${c.minutes} min` : ''}${c.forks > 1 ? `  ·  ${c.forks} attempts a round` : ''}`;
+  const settingsText = `${roundsText(c)}${c.minutes ? `, at most ${c.minutes} minutes` : ''}, ${settings.model}, Effort ${EFFORT_LABELS[settings.effort ?? 'normal']}`
+    + `${c.plan ? `, planned with test cases (${sizeInfo(c).label.toLowerCase()} plan)` : ''}${c.forks > 1 ? `, ${c.forks} attempts a round` : ''}${c.tryAfter ? ', tried after each round' : ''}.`;
+  sessionLog.write('Improve the Program', `${settingsText}\n${c.goal.trim()}`);
   const game = () => gameFormOf(ide.project, c.formId);
   /** Runs `task` in a progress dialog with the run's log; 'cancel' when its Cancel was pressed. */
   const phase = async <T>(title: string, now: string, task: (signal: AbortSignal, step: (t: string) => void) => Promise<T>): Promise<T | 'cancel'> => {
@@ -530,7 +584,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
       try {
         const first = (() => { try { return buildFormRequest(ide.project, c.formId, prompt, { contextTokens: settings.contextTokens }); } catch { return null; } })();
         if (!first) return null;
-        let messages: ChatMessage[] = [{ role: 'system', content: PLAN_SYSTEM }, first[first.length - 1]];
+        let messages: ChatMessage[] = [{ role: 'system', content: planSystem(c.planSize) }, first[first.length - 1]];
         // a review looks at the form as it is now
         const form = ide.project.forms.find(f => f.id === c.formId);
         if (review && form && picturesOn(settings)) {
@@ -539,12 +593,12 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
 The form now:` }, { type: 'image_url', image_url: { url } }] }];
         }
         if (hold.cancelled()) return 'cancel';
-        return await runJsonConversation({ ide, backend, settings, doc, hold }, messages, parseImprovePlan,
+        return await runJsonConversation({ ide, backend, settings, doc, hold }, messages, reply => parseImprovePlan(reply, sizeInfo(c).maxItems),
           review ? `Reviewing the program with ${settings.model}...` : `Planning the improvements with ${settings.model}...`);
       } finally { hold.close(); }
     },
     propose: async (prompt, round, attempt) => {
-      const hold = progressDialog(doc, `Improving: round ${round} of ${c.rounds}${c.forks > 1 ? `, attempt ${attempt} of ${c.forks}` : ''}...`, info, log, t0);
+      const hold = progressDialog(doc, `Improving: round ${round}${c.plan && c.untilPlanDone ? '' : ` of ${c.rounds}`}${c.forks > 1 ? `, attempt ${attempt} of ${c.forks}` : ''}...`, info, log, t0);
       hold.step(`asking ${settings.model || 'the AI'} for an improvement`);
       const first = (() => { try { return buildFormRequest(ide.project, c.formId, prompt, { contextTokens: settings.contextTokens }); } catch { return null; } })();
       if (!first) { hold.close(); return null; }
@@ -638,12 +692,12 @@ The form now:` }, { type: 'image_url', image_url: { url } }] }];
     },
     now: () => Date.now(),
   };
-  const r = await improveLoop(ide, c, steps, { log: say });
+  const r = await improveLoop(ide, c, steps, { log: say, suite: o.suite });
   lastNotes = r.notes;
   await writeReport();
   if (folder && folderOk) await backend.writeTextFile(`${folder.run}${folder.sep}log.txt`, `${settingsText}\nGoal: ${c.goal.trim()}\n\n${log.join('\n')}\n`).catch(() => {});
   const summary = improveSummary(r, c, folder && folderOk && files.size ? folder.run : null);
-  sessionLog.write('Improve with AI', `${summary}\n\n${log.join('\n')}`);
-  await messageBox98(doc, { prompt: summary, title: 'Improve with AI', buttons: r.ended === 'done' ? 64 : 48 });
+  sessionLog.write('Improve the Program', `${summary}\n\n${log.join('\n')}`);
+  await messageBox98(doc, { prompt: summary, title: o.title ?? 'Improve the Program', buttons: r.ended === 'done' ? 64 : 48 });
   return r;
 }

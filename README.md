@@ -35,11 +35,11 @@ Like the project? All support helps. Thank you in advance!
   - **GameView**, VibeBasic's own control for 2D games: sprites that move, collide and animate, keyboard and mouse, and a camera. Sprites can be pixel art made from a short recipe such as `"sprite:alien:color=red,seed=3"` (29 presets: heroes, enemies, ships, coins, trees, tiles, explosions and more, a new variant for every seed, plus any animal or person built from parts such as `"sprite:animal:ears=pointy,snout=yes,tail=curly,color=pink"`), your own pixel grid, shapes, text or emoji, so no picture files are needed. The **sprite designer** (Tools > Sprite Designer, or Edit Sprite... on a look in the code) has variants to pick from and a pixel editor.
   - **Game3DView**, VibeBasic's own control for 3D games in the style of 1990s consoles: low-resolution chunky pixels, swimming textures, wobbling corners, dithering and fog. Objects are shapes written as text (`"cube:2:red"`, `"sphere:1:yellow"`, `"plane:40x40:green"`), pixel-art sprites that always face the camera (`"sprite:tree"`), with texture words such as `"grass"`, `"bricks"` or `"crate"`, so no model or picture files are needed. They move, turn, collide and can be built from parts (`o.Parent = car`), and the camera follows the player with one line (`Game3D1.Follow player`).
   - **SoundFX**, VibeBasic's own sound effects: `Sfx1.Play "coin"` plays a sound made on the spot from a short recipe such as `laser:slide=-24`, so no sound files are needed. 19 presets (coin, jump, laser, explosion, powerup and more), music from notes or five ready-made songs (`Sfx1.PlayNotes "song:arcade", 40, True`), plain words such as `"gameover"` or `"score"` for presets, and a sound designer with sliders, a waveform and Export WAV.
-- **AI assistant:** works with any OpenAI-compatible server: local ones such as Ollama, LM Studio or vLLM, or cloud services such as DeepSeek, OpenRouter or OpenAI:
-  - **AI Wizard** builds a whole program from your description.
+- **AI assistant** (all of it in the **AI** menu): works with any OpenAI-compatible server: local ones such as Ollama, LM Studio or vLLM, or cloud services such as DeepSeek, OpenRouter or OpenAI:
+  - **AI Wizard** builds a whole program from your description, and can keep improving it afterwards.
   - **Ask AI** (Ctrl+I) writes code or lays out controls, and suggests a fix when the program stops on an error.
-  - **Run, Test and Fix with AI** tries your program and fixes run-time errors.
-  - **Improve with AI** makes a long run of small improvements toward a goal you give: it plans the steps with test cases, tries several attempts a round and keeps the best, checks every round against the tests of the earlier ones, and saves each kept round with a report.
+  - **Test and Fix the Program** tries your program and fixes run-time errors.
+  - **Improve the Program** makes a long run of small improvements toward a goal you give: it plans the steps with test cases, tries several attempts a round and keeps the best, checks every round against the tests of the earlier ones, and saves each kept round with a report.
   - **Sound effects:** tick it in the Wizard or Ask AI and the AI adds a SoundFX with sounds for your program. In the sound designer, **Describe with AI** turns "a heavy metal door slamming" into sounds to listen to.
   - **Pixel-art sprites:** tick it in the Wizard or Ask AI and the AI gives the player, the enemies and the items pixel-art looks. In the sprite designer, **Describe with AI** turns "a small purple bat with big eyes" into sprites to pick from.
   - **Effort** sets how hard the AI works: from Quick to Maximum, where it plans, tests and reviews its own answer.
@@ -116,7 +116,7 @@ APPLE_SIGNING_IDENTITY="Apple Development: Your Name (TEAMID)"
 
 ## AI setup
 
-1. Open **Tools > Options > AI**.
+1. Open **AI > AI Settings** (the AI tab of Tools > Options).
 2. Enter the server's base URL, such as `http://<host>:11434/v1` for Ollama or `http://<host>:8000/v1` for vLLM. Or press **Search LAN...** to find servers on this computer, your network or Tailscale.
 3. Press **Test Connection**. It picks the model and finds out whether it can see pictures.
 
@@ -138,7 +138,7 @@ Good to know:
 - **Search LAN** checks the usual ports (Ollama 11434, LM Studio 1234, vLLM 8000, llama.cpp 8080) only when you press Start, and sends your API key only if you tick that. For Tailscale, tick **Include Tailscale peers** and choose the devices.
 - A **vision model** (such as Qwen3-VL) lets the AI see your forms.
 - **Thinking** and **Output budget** are set in Options and can be changed for each request in Ask AI. **Effort** (Quick, Normal, Thorough, Maximum) trades speed for better answers.
-- **Tools > AI Log** shows the model, token counts, timing and outcome of each request, never your prompts or answers.
+- **AI > AI Log** shows the model, token counts, timing and outcome of each request, never your prompts or answers.
 - You can explore the AI Wizard before setting up a server. It asks for the setup when you press Create.
 
 ## Status

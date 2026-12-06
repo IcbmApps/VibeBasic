@@ -21,3 +21,6 @@
 .aiw-try { margin: 0 2px; }
 .aiw-effort select { min-width: 110px; }
 .aiw-effort-note { color: #444; font-size: 11px; line-height: 13px; }
+.aiw-effort .aiw-key { width: 92px; }
+.aiw-polish select { min-width: 90px; }
+.aiw-polish-note { margin: -4px 0 0 100px; }

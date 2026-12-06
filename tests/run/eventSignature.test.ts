@@ -71,7 +71,7 @@ test('a control array element without Index, a form event with parameters, a wro
     .toBe(`${MISMATCH}: txt_KeyPress needs (KeyAscii As Integer).`);
 });
 
-test('the hidden try run (Run, Test and Fix, the AI checks) reports it as the error found instead of ending silently', async () => {
+test('the hidden try run (Test and Fix the Program, the AI checks) reports it as the error found instead of ending silently', async () => {
   const p = project('GameView', 'Game1', ['Private Sub Form_Load()', '    Game1.Running = True', 'End Sub', 'Private Sub Game1_Tick()', 'End Sub']);
   const t = openTry(p, {} as Backend, document);
   try {

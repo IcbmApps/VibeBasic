@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Tools > Improve with AI: the plan and its reviews, the suite of test cases that grows, forks with the best kept, the game
+// AI > Improve the Program: the plan and its reviews, the suite of test cases that grows, forks with the best kept, the game
 // check, snapshots, the time limit, and rounds undone when what fails stays.
 import { afterEach, expect, test } from 'vitest';
 import {
@@ -188,4 +188,28 @@ test('the dialog asks for a goal before it starts, keeps the rounds within limit
   (document.querySelector('[aria-label="Rounds"]') as HTMLInputElement).value = '999';
   start();
   expect(await shown).toMatchObject({ goal: 'More levels', rounds: 100, formId: 'a', tryAfter: true, plan: true, forks: 1, minutes: 0, snapshots: false });
+});
+
+test('the dialog: the plan size and "until the plan is done", off without a plan, kept for next time', async () => {
+  const shown = improveDialog(document, [{ id: 'a', name: 'Form1' }], 'a', false);
+  const size = document.querySelector<HTMLSelectElement>('[aria-label="Plan size"]')!;
+  const until = [...document.querySelectorAll<HTMLLabelElement>('.aiimp label')].find(l => l.textContent?.startsWith('Keep going until the plan is done'))!;
+  const untilBox = (until.control ?? until.parentElement!.querySelector('input'))! as HTMLInputElement;
+  const planBox = [...document.querySelectorAll<HTMLLabelElement>('.aiimp label')].find(l => l.textContent?.startsWith('Plan the steps first'))!;
+  const planInput = (planBox.control ?? planBox.parentElement!.querySelector('input'))! as HTMLInputElement;
+  expect(size.value).toBe('small');
+  size.value = 'roadmap'; size.dispatchEvent(new Event('change'));
+  expect(document.querySelector('.aiimp')!.textContent).toContain('A long roadmap of up to 30 steps');
+  planInput.click();
+  expect(size.disabled).toBe(true);
+  expect(untilBox.disabled).toBe(true);
+  planInput.click();
+  untilBox.click();
+  (document.querySelector('.aiimp-goal') as HTMLTextAreaElement).value = 'More levels';
+  [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === 'Start')!.click();
+  expect(await shown).toMatchObject({ plan: true, planSize: 'roadmap', untilPlanDone: true });
+  const again = improveDialog(document, [{ id: 'a', name: 'Form1' }], 'a', false);
+  expect(document.querySelector<HTMLSelectElement>('[aria-label="Plan size"]')!.value).toBe('roadmap');
+  [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === 'Cancel')!.click();
+  expect(await again).toBeNull();
 });

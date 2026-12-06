@@ -223,7 +223,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
       h('div', {}, 'Fast follow-up rounds: the check-and-fix retry and Change... think Low.'),
       h('div', {}, 'Model for hard problems (optional, same server): Ask AI picks it, at Effort Thorough, when you ask about the same thing a third time.'),
       h('div', {}, 'Send form picture: Auto shows form mode a picture of the form when the model can see pictures.'),
-      h('div', {}, 'Presets keep a server, model and these settings under a name. Pick one to fill the fields, or use Tools > Switch AI.')),
+      h('div', {}, 'Presets keep a server, model and these settings under a name. Pick one to fill the fields, or use AI > Switch AI Model.')),
     validate,
     apply() {
       return loading

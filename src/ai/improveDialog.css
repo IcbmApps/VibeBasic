@@ -1,4 +1,4 @@
-/* Tools > Improve with AI: the start dialog (improve.ts). */
+/* AI > Improve the Program: the start dialog (improve.ts). */
 .aiimp { width: 520px; display: flex; flex-direction: column; gap: 6px; }
 .aiimp-row { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .aiimp-key { width: 70px; flex: none; }

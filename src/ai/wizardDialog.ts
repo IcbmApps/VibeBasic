@@ -74,6 +74,16 @@ const HELP = [
   'Give the controls short ToolTipText, and add a Help menu with How to use (short instructions in a MsgBox) and About.',
 ];
 const COMMENTS = ['', 'Comment the code briefly.', 'Comment the code so a beginner can follow every step.'];
+/** Keep improving: the rounds offered (0: none; -1: until the plan is done) and the time limits, in minutes (0: none). See wizardPolish.ts. */
+export const POLISH_ROUNDS = [0, 2, 3, 5, 10, 20, -1] as const;
+/** How big a plan Keep improving makes (as Improve the Program's plan sizes; the dialog does not load improve.ts). */
+export const POLISH_PLANS = [
+  { id: 'small', label: 'Short', hint: 'a few steps at a time' },
+  { id: 'large', label: 'Large', hint: 'up to 15 steps at once' },
+  { id: 'roadmap', label: 'Roadmap', hint: 'a long roadmap of up to 30 steps: what is missing, then features, then polish' },
+] as const;
+export type PolishPlan = (typeof POLISH_PLANS)[number]['id'];
+export const POLISH_MINUTES = [0, 10, 20, 30, 60] as const;
 
 export interface WizardChoices {
   description: string;
@@ -91,11 +101,18 @@ export interface WizardChoices {
   runAndFix: boolean;
   /** How hard the AI works (thinking, repair and review rounds, fixes). Not part of the request. */
   effort: EffortLevel;
+  /** Keep improving: Improve the Program rounds toward the request once the form is made (0: none; -1: until the plan is done). Not part of the request. */
+  polishRounds: number;
+  /** How big a plan those rounds make. */
+  polishPlan: PolishPlan;
+  /** The time limit of those rounds in minutes (0: none). */
+  polishMinutes: number;
 }
 
 export const defaultChoices = (): WizardChoices => ({
   description: '', colours: 'classic', language: 'en', size: 'medium',
   checked: new Set(WIZARD_OPTIONS.filter(o => o.on).map(o => o.id)), features: 3, help: 1, comments: 1, runAndFix: true, effort: 'normal',
+  polishRounds: 0, polishMinutes: 0, polishPlan: 'small',
 });
 
 /** The request: the description, then one instruction per choice (look, scope, the checked options, help, comments). */
@@ -118,10 +135,10 @@ let radioSeq = 0;
 
 /**
  * `copy`: puts the request on the clipboard (Copy). `onRunAndFix`: told on Create whether "Try the program" is ticked.
- * `onEffort`: told on Create which Effort was chosen.
+ * `onEffort`: told on Create which Effort was chosen. `onPolish`: told on Create the Keep improving rounds and time limit.
  */
 export async function wizardDialog(doc: Document, o: { copy?: (text: string) => Promise<void>; onRunAndFix?: (on: boolean) => void;
-  onEffort?: (level: EffortLevel) => void } = {}): Promise<string | null> {
+  onEffort?: (level: EffortLevel) => void; onPolish?: (rounds: number, minutes: number, plan: PolishPlan) => void } = {}): Promise<string | null> {
   const c: WizardChoices = { ...(last ?? defaultChoices()) };
   const checked = new Set(c.checked);
 
@@ -189,6 +206,20 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
   const effort = select(EFFORT_LEVELS.map(id => ({ id, label: EFFORT_LABELS[id] })), c.effort);
   effort.setAttribute('aria-label', 'Effort');
   const effortNote = h('span', { class: 'aiw-effort-note' });
+  // keep improving once it is made
+  const polish = select(POLISH_ROUNDS.map(n => ({ id: String(n), label: n > 0 ? `${n} rounds` : n < 0 ? 'Until the plan is done' : 'No' })), String(c.polishRounds));
+  polish.setAttribute('aria-label', 'Keep improving');
+  const polishMinutes = select(POLISH_MINUTES.map(n => ({ id: String(n), label: n ? `${n} minutes` : 'no limit' })), String(c.polishMinutes));
+  polishMinutes.setAttribute('aria-label', 'Keep improving for at most');
+  const polishPlan = select(POLISH_PLANS, c.polishPlan);
+  polishPlan.setAttribute('aria-label', 'Plan size');
+  const polishNote = h('div', { class: 'aiw-effort-note aiw-polish-note' });
+  const polishHint = (r: WizardChoices) => (r.polishRounds
+    ? `Once it is made, the AI plans ${POLISH_PLANS.find(p => p.id === r.polishPlan)?.hint ?? 'a few steps at a time'}, each with a test case, `
+      + `${r.polishRounds < 0 ? 'and builds one step a round until the plan is done' : `and builds one step a round for ${r.polishRounds} rounds`}`
+      + `${r.runAndFix ? ', tries it and undoes it if it breaks the program' : ''}${effortProfile(r.effort).candidates > 1 ? `, with ${Math.min(3, effortProfile(r.effort).candidates)} attempts a round` : ''}. `
+      + 'Edit > Undo takes it back one round at a time.'
+    : 'Stop when the form is made.');
 
   // the request as it will be sent
   const preview = h('div', { class: 'aiw-preview', 'aria-live': 'polite' });
@@ -202,11 +233,14 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
     checked: new Set(checks.filter(x => x.c.input.checked).map(x => x.w.id)),
     features: Number(features.input.value), help: Number(help.input.value), comments: Number(comments.input.value),
     runAndFix: tryIt.input.checked, effort: effort.value as EffortLevel,
+    polishRounds: Number(polish.value) || 0, polishMinutes: Number(polishMinutes.value) || 0, polishPlan: polishPlan.value as PolishPlan,
   });
   const update = () => {
     const r = read();
     effortNote.textContent = EFFORT_HINTS[r.effort];
     tryIt.el.title = tryTitle(r.effort);
+    polishNote.textContent = polishHint(r);
+    polishMinutes.disabled = polishPlan.disabled = !r.polishRounds;
     preview.textContent = r.description.trim() ? wizardPrompt(r) : 'Describe the program above; the request shows here.';
   };
 
@@ -220,6 +254,7 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
     h('fieldset', {}, h('legend', {}, 'How much'), features.el, help.el, comments.el),
     h('div', { class: 'aiw-row aiw-effort' }, h('label', { class: 'aiw-key' }, 'Effort:'), effort, effortNote),
     tryIt.el,
+    h('div', { class: 'aiw-row aiw-effort aiw-polish' }, h('label', { class: 'aiw-key' }, 'Keep improving:'), polish, h('span', {}, 'at most'), polishMinutes, h('span', {}, 'plan:'), polishPlan), polishNote,
     h('fieldset', {}, h('legend', {}, 'The request the AI gets'), preview, h('div', { class: 'aiw-copy' }, copy)));
   content.addEventListener('input', update);
   content.addEventListener('change', update);
@@ -232,7 +267,7 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
     });
     last = read();
     if (v !== 'ok') return null;
-    if (last.description.trim()) { o.onRunAndFix?.(last.runAndFix); o.onEffort?.(last.effort); return wizardPrompt(last); }
+    if (last.description.trim()) { o.onRunAndFix?.(last.runAndFix); o.onEffort?.(last.effort); o.onPolish?.(last.polishRounds, last.polishMinutes, last.polishPlan); return wizardPrompt(last); }
     await messageBox98(doc, { prompt: 'Describe the program first: what it is for and what the user does with it.', title: 'AI Wizard', buttons: 48 });
   }
 }

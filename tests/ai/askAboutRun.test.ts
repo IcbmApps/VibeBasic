@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Ask AI's Debug mode, part 6: Run > Ask AI About What Just Happened. While the program runs from the IDE, the user's input is
+// Ask AI's Debug mode, part 6: AI > Ask AI About This Run. While the program runs from the IDE, the user's input is
 // recorded as steps (run/inputRecorder.ts); asking pauses the program and opens Ask AI in Debug mode with those steps, the values
 // and the last Debug.Print lines, and a fix is applied with Edit and Continue.
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
@@ -103,7 +103,7 @@ const CODE = [
 ].join('\n');
 const FIX = 'cmdAdd_Click adds 2 instead of 1.\n```vb\nPrivate Sub cmdAdd_Click()\n    gTotal = gTotal + 1\n    Debug.Print "added, total "; gTotal\n    lblTotal.Caption = CStr(gTotal)\nEnd Sub\n```';
 
-test('Ask AI About What Just Happened: the clicks made while it ran, the values and Debug.Print go along; OK fixes it and the program goes on', async () => {
+test('Ask AI About This Run: the clicks made while it ran, the values and Debug.Print go along; OK fixes it and the program goes on', async () => {
   const p = newProject();
   const f = formWith(['CommandButton', 'cmdAdd', { Caption: 'Add' }], ['Label', 'lblTotal', { Caption: '0' }]);
   f.code = CODE;

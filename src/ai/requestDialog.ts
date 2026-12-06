@@ -60,7 +60,7 @@ interface RequestDialogOptions {
   /** The earlier applied answers a request with this text asks about again (askMemory.earlierAttempts); none when absent.
    *  `debug`: the request is a bug report, so the latest answers about the item count too. */
   earlierFor?(text: string, debug?: boolean): AiNote[];
-  /** Run > Ask AI About What Just Happened: Debug mode, the recorded input as the steps, and a note of what goes along. */
+  /** AI > Ask AI About This Run: Debug mode, the recorded input as the steps, and a note of what goes along. */
   fromRun?: { steps: string; note: string };
   /** The request text to start from (the Sprite Designer's Use in Ask AI...: "Use @player for "); the cursor goes to its end. */
   initialText?: string;

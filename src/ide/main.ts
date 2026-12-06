@@ -11,7 +11,9 @@ import { buildMenus, type IdeActions } from './menus';
 import { askAi, askAiAboutError, askAiAboutRun } from '../ai/askDialog';
 import { sessionLog } from './sessionLog';
 import { runAndFixAndReport, runTestAndFix } from '../ai/runAndFix';
-import { improveWithAi } from '../ai/improve';
+import { improveWithAi, runImprove, type PlanSize } from '../ai/improve';
+import { polishChoices, polishSuite } from '../ai/wizardPolish';
+import type { PlanTest } from '../ai/wizardPlan';
 import { wizardDialog } from '../ai/wizardDialog';
 import type { EffortLevel } from '../ai/effortLevels';
 import { showAiLog } from '../ai/aiLog';
@@ -74,6 +76,8 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   actions.projectProperties = () => { if (state.mode === 'design') void showProjectProperties(state, doc); };
   actions.components = () => { if (state.mode === 'design') void showComponents(state, doc); };
   actions.options = () => { void showOptions(state, backend, doc); };
+  // AI > AI Settings: Options, opened at its AI tab
+  actions.aiSettings = () => { void showOptions(state, backend, doc, 'AI'); };
   actions.menuEditor = () => {
     const v = state.activeView;
     if (state.mode === 'design' && v.kind === 'designer') afterCommit(() => showMenuEditor(state, v.formId, doc));
@@ -97,16 +101,26 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   const runWizard = () => {
     let tryIt = false;
     let effort: EffortLevel = 'normal';
+    let polish: { rounds: number; minutes: number; plan: PlanSize } = { rounds: 0, minutes: 0, plan: 'small' };
     let request = '';
     void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc, {
       prompt: async () => {
-        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; } });
+        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; },
+          onPolish: (rounds, minutes, plan) => { polish = { rounds, minutes, plan }; } });
         request = text ?? '';
         return text;
       },
       effort: () => effort, plan: true,
-      // at Thorough and Maximum the plan's test cases are run as well
-      afterApply: (_id, settings, plan) => (tryIt ? runAndFixAndReport(state, backend, settings, doc, { tests: plan?.tests, request }) : Promise.resolve()),
+      // at Thorough and Maximum the plan's test cases are run as well; Keep improving then runs Improve the Program toward the request
+      afterApply: async (formId, settings, plan) => {
+        const project = state.project;
+        const dropped: PlanTest[] = [];
+        const tried = tryIt ? await runAndFixAndReport(state, backend, settings, doc, { tests: plan?.tests, request, onDropped: t => dropped.push(t) }) : null;
+        if (!polish.rounds || tried?.outcome === 'cancel' || state.project !== project || !project.forms.some(f => f.id === formId)) return;
+        await runImprove(state, backend, settings, doc,
+          polishChoices({ request, formId, rounds: polish.rounds, minutes: polish.minutes, effort, tryAfter: tryIt, plan: polish.plan }),
+          { suite: polishSuite(plan?.tests ?? [], tried, dropped), title: 'AI Wizard' });
+      },
     });
   };
   actions.runTestFix = () => { if (state.mode === 'design' && !state.busy) afterCommit(() => { if (!state.busy) void runTestAndFix(state, backend, doc); }); };
@@ -186,7 +200,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   });
   run.rc = rc;
   actions.askAiAboutError = () => { const fix = rc.errorToFix(); if (fix) askAboutError(fix); };
-  // Run > Ask AI About What Just Happened: pause the program (it breaks at once when it waits for input), then Ask AI in Debug mode
+  // AI > Ask AI About This Run: pause the program (it breaks at once when it waits for input), then Ask AI in Debug mode
   actions.askAiAboutRun = () => { void (async () => {
     if (state.mode === 'run') {
       rc.breakNow();

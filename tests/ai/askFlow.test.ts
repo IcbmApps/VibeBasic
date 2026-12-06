@@ -166,7 +166,7 @@ test('form preview Cancel leaves the project alone', async () => {
 
 test('disabled during run', () => {
   const s = ide('designer');
-  const item = () => buildMenus({ askAi: () => {} }, s).find(m => m.label === 'Tools')!.items.find(i => i.label === 'Ask AI...')!;
+  const item = () => buildMenus({ askAi: () => {} }, s).find(m => m.label === 'AI')!.items.find(i => i.label === 'Ask AI...')!;
   expect(item().enabled!()).toBe(true);
   s.setMode('run');
   expect(item().enabled!()).toBe(false);

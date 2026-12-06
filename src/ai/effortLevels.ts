@@ -17,7 +17,7 @@ export interface EffortProfile {
   reviewRounds: number;
   /** Whether "Fast follow-up rounds" (Options) may make the follow-up rounds think low. */
   fastFollowUp: boolean;
-  /** The most fixes of the AI Wizard's try-and-fix (and Tools > Run, Test and Fix). */
+  /** The most fixes of the AI Wizard's try-and-fix (and AI > Test and Fix the Program). */
   runFixRounds: number;
   /** AI Wizard: plan the program (controls, events, test cases) before it is built, and run the test cases afterwards. */
   plan: boolean;

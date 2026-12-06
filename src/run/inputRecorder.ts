@@ -1,6 +1,6 @@
 // The user's input while the program runs from the IDE, kept as steps Ask AI's Debug mode can play again on a copy (ai/inputSteps.ts):
 // click cmdAdd / dblclick lstNames / type txtName "Ola" / set chkAll 1 / menu File > Open / key Right / hold Left 1.2s /
-// mouse click 300, 200 / mouse drag 100, 100 to 300, 200 / wait 2. Run > Ask AI About What Just Happened sends the last 30 seconds.
+// mouse click 300, 200 / mouse drag 100, 100 to 300, 200 / wait 2. AI > Ask AI About This Run sends the last 30 seconds.
 // Only in memory, only while the program runs from the IDE (RunSession mode 'ide'); nothing is written anywhere.
 import { isGameType } from '../model/game';
 import type { ControlDef, FormDef, PropValue } from '../model/types';

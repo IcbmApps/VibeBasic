@@ -47,7 +47,7 @@ export interface ErrorToFix {
 export type DebugGo = { step: 'into' | 'over' | 'out' } | { runTo: { moduleName: string; line: number } };
 
 const norm = (s: string) => s.replace(/\r\n?/g, '\n');
-/** The Debug.Print lines Ask AI About What Just Happened sends at most. */
+/** The Debug.Print lines Ask AI About This Run sends at most. */
 const MAX_PRINTED = 20;
 
 export class RunController {
@@ -61,14 +61,14 @@ export class RunController {
   /** Where the program is stopped in break mode (Show Next Statement, Set Next Statement), else null. */
   breakAt: CodeLocation | null = null;
   private errorWins: CodeWindow[] = [];
-  /** Set while in break mode on an unhandled error (Tools > Ask AI about this error). */
+  /** Set while in break mode on an unhandled error (AI > Ask AI About This Error). */
   breakError: Omit<ErrorToFix, 'vars'> | null = null;
   private starting = false;
   /** Set while Edit and Continue applies edits (its dialogs may be open): F5, a step or a command waits for nothing twice. */
   private applying = false;
   /** The previous run's host teardown: a new run waits for it (Shift+F5), so it cannot destroy the new run's windows. */
   private lastDispose: Promise<void> = Promise.resolve();
-  /** This run's input, and its last Debug.Print lines (Run > Ask AI About What Just Happened; in memory only). */
+  /** This run's input, and its last Debug.Print lines (AI > Ask AI About This Run; in memory only). */
   private recorder: InputRecorder | null = null;
   private printed: string[] = [];
   private printing = '';
@@ -162,7 +162,7 @@ export class RunController {
   }
 
   /**
-   * What Run > Ask AI About What Just Happened sends (break mode): the form the user's recent input was on (else where the program
+   * What AI > Ask AI About This Run sends (break mode): the form the user's recent input was on (else where the program
    * stopped, else the startup form), that input as steps, the module-level variables of that form and of the standard modules, the
    * stopped procedure's variables, and the last Debug.Print lines. Null when the program is not paused.
    */

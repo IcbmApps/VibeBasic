@@ -14,7 +14,26 @@ const mouse = (el: Element, type: string) => el.dispatchEvent(new MouseEvent(typ
 const find = (label: string, menu: string, ...r: Parameters<typeof buildMenus>) =>
   buildMenus(...r).find(m => m.label === menu)!.items.find(i => i.label === label)!;
 
-test('menu labels', () => expect(buildMenus({}).map(m => m.label)).toEqual(['File', 'Edit', 'View', 'Project', 'Format', 'Debug', 'Run', 'Tools', 'Help']));
+test('menu labels', () => expect(buildMenus({}).map(m => m.label)).toEqual(['File', 'Edit', 'View', 'Project', 'Format', 'Debug', 'Run', 'AI', 'Tools', 'Help']));
+
+test('the AI menu has every AI command, grouped; Tools keeps the designers and Options; Run has no AI command', () => {
+  const all = buildMenus({});
+  const labels = (m: string) => all.find(x => x.label === m)!.items.map(i => (i.separator ? '-' : i.label));
+  expect(labels('AI')).toEqual(['Ask AI...', 'Ask AI About This Error...', 'Ask AI About This Run...', '-',
+    'Test and Fix the Program', 'Improve the Program...', '-', 'New Project with AI Wizard...', '-', 'Switch AI Model...', 'AI Log...', 'AI Settings...']);
+  expect(labels('Tools')).toEqual(['Menu Editor...', 'Sprite Designer...', '-', 'Options...']);
+  expect(labels('Run').some(l => /AI/.test(l))).toBe(false);
+  expect(labels('File')[1]).toBe('New Project with AI Wizard...');
+  const ids = all.find(x => x.label === 'AI')!.items.filter(i => !i.separator).map(i => i.id);
+  expect(ids).toEqual(['askAi', 'askAiAboutError', 'askAiAboutRun', 'runTestFix', 'improveAi', 'aiWizard', 'switchAi', 'aiLog', 'aiSettings']);
+});
+
+test('AI Settings opens Options at the AI tab', () => {
+  const aiSettings = vi.fn();
+  const item = find('AI Settings...', 'AI', { aiSettings });
+  item.action!();
+  expect(aiSettings).toHaveBeenCalledOnce();
+});
 test('missing actions disabled', () => {
   const run = buildMenus({}).find(m => m.label === 'Run')!;
   expect(run.items[0].enabled!()).toBe(false);
@@ -27,10 +46,11 @@ test('registered action enables item and runs it', () => {
   expect(start).toHaveBeenCalled();
 });
 
-test('AI Wizard is available from Tools only while the IDE is idle in design mode', () => {
+test('the AI Wizard is available from File and AI only while the IDE is idle in design mode', () => {
   const s = new IdeState();
   const wizard = vi.fn();
-  const item = find('AI Wizard...', 'Tools', { aiWizard: wizard }, s);
+  expect(find('New Project with AI Wizard...', 'File', { aiWizard: wizard }, s).enabled!()).toBe(true);
+  const item = find('New Project with AI Wizard...', 'AI', { aiWizard: wizard }, s);
   expect(item).toBeDefined();
   expect(item.enabled!()).toBe(true);
   item.action!();
@@ -140,7 +160,7 @@ test('File > Recent Projects lists the saved projects and opens the chosen one, 
   await vi.waitFor(() => expect(saves).toHaveBeenCalledWith('recent', ['/p/Kalk.vbb']));
 });
 
-test('Tools AI Wizard opens its dialog without AI setup, and Cancel sends no request', async () => {
+test('the AI Wizard opens its dialog without AI setup, and Cancel sends no request', async () => {
   const root = document.createElement('div');
   document.body.appendChild(root);
   const backend = new BrowserBackend();

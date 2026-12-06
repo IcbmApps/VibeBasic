@@ -4,6 +4,14 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **The AI Wizard keeps improving.** A new Keep improving choice (2 to 20 rounds, or until the plan is done, with a time limit) runs Improve with AI on the new program once it is made and tried, with the wizard's own request as the goal. The plan's test cases that passed go into the run's test suite, so no round may break them, and at Effort Maximum each round makes three attempts and keeps the best one that runs and passes.
+- **How much the AI plans first.** Improve with AI and the wizard's Keep improving get a plan size: Short (a few steps at a time, as before), Large (up to 15 steps) or Roadmap (up to 30 steps, ordered from what is missing to features to polish), each looked at again with a picture of the form every few kept rounds. "Keep going until the plan is done" carries out the whole plan and then stops, instead of a fixed number of rounds.
+- **An AI menu.** Every AI command now has its own menu between Run and Tools: Ask AI, Ask AI About This Error, Ask AI About This Run, Test and Fix the Program, Improve the Program, New Project with AI Wizard, Switch AI Model, AI Log and the new AI Settings (Options at its AI tab). File gets New Project with AI Wizard too.
+
+### Changed
+- **Tools is back to the designers and Options** (Menu Editor, Sprite Designer, Options), as in VB6, and the Run menu no longer holds an AI command. Some AI commands have clearer names: Run, Test and Fix with AI is now Test and Fix the Program, Improve with AI is Improve the Program, Switch AI is Switch AI Model, and Ask AI About What Just Happened is Ask AI About This Run. Their windows have the same names.
+
 ## [0.20.0] - 2026-12-06
 
 **First-person 3D games.** Game3DView gets 25 ready-made models, Solid objects, a first-person camera and mouse look, and the AI Wizard and Ask AI now make 3D games, first-person shooters included.
