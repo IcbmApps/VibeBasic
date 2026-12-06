@@ -1504,12 +1504,36 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
 /** The most new layout problems one answer is told about. */
 const MAX_LAYOUT_PROBLEMS = 12;
 
+/** A form-mode answer that was not applied (runFormConversation's `propose`). */
+export interface FormProposal { parsed: ParsedOk; proposed: FormDef | null; problems: string[]; what: string }
+type ParsedOk = Extract<ParsedFormOps, { ok: true }>;
+
+/**
+ * A conversation that asks for JSON and gives back what `parse` made of the answer, without a preview: its repair rounds
+ * (the problems `parse` names) as the Effort says. Null when no usable answer came, 'cancel' when the user cancelled.
+ */
+export async function runJsonConversation<T>(s: AiSession, first: ChatMessage[],
+  parse: (text: string) => { value: T | null; problems: string[]; jsonReason: string | null }, waitLabel: string): Promise<T | null | 'cancel'> {
+  type A = { value: T; notes: string[]; problems: string[] };
+  let got: T | null = null;
+  const auto: NonNullable<ConverseOptions['auto']> = {};
+  const analyse = (text: string): Understood<A> => {
+    const r = parse(text);
+    return { result: r.value !== null ? { value: r.value, notes: [], problems: r.problems } : null, jsonReason: r.jsonReason };
+  };
+  await converse<A>(s, first, analyse, async () => 'cancel', a => { got = a.value; }, { mode: 'plan', auto, waitLabel });
+  return auto.outcome === 'cancel' ? 'cancel' : got;
+}
+
 /** Form mode: `first` is the finished request; the proposal is applied to the form as one undo step on OK. */
 export async function runFormConversation(s: AiSession, o: { first: ChatMessage[]; itemId: string; verify?: Verify;
   /** Told when an answer was applied, with the cause it gave in Debug mode. */ onApplied?: (cause?: string) => void;
   /** Applied without a preview (see ConverseOptions.auto): Tools > Improve with AI. */ auto?: ConverseOptions['auto'];
   /** See ConverseOptions.waitLabel. */ waitLabel?: string;
-  /** Told what an applied answer did: its explanation, else its first changes (Improve with AI's log). */ explained?: (text: string) => void }): Promise<boolean> {
+  /** Told what an applied answer did: its explanation, else its first changes (Improve with AI's log). */ explained?: (text: string) => void;
+  /** With `auto`: the answer is not applied but given here, with the form it proposes and its problems left after the repair
+   *  rounds (Improve with AI's forks: each is tried on a copy, and the best one is applied). */
+  propose?: (p: FormProposal) => void }): Promise<boolean> {
   const { ide, doc } = s;
   const project = ide.project;
   const form = project.forms.find(f => f.id === o.itemId);
@@ -1611,6 +1635,11 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
           ...(debugLog ? { debugLog: { text: debugLog, copy: (t: string) => s.backend.clipboardSetText(t) } } : {}) });
     },
     async a => {
+      if (o.propose) {
+        const what = a.parsed.explanation?.trim() || describeOps(a.parsed).slice(0, 3).join('; ') || 'changed the code';
+        o.propose({ parsed: a.parsed, proposed: a.proposed, problems: [...a.problems], what });
+        return;
+      }
       try {
         ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes'));
         o.explained?.(a.parsed.explanation?.trim() || describeOps(a.parsed).slice(0, 3).join('; ') || 'changed the code');

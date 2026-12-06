@@ -51,8 +51,37 @@ export function buildPlanRequest(wizardPrompt: string): TextMessage[] {
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null);
 const nameOk = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z]\w*(\(\d+\))?$/.test(v.trim());
 
+/** The controls a test case names, in its steps and expectations. */
+export const testNames = (t: PlanTest): string[] => [...t.steps.map(s => ('click' in s ? s.click : s.set)), ...t.expect.flatMap(e => ('control' in e ? [e.control] : []))];
+
+/**
+ * One test case of a reply (`i`: its place, for a name when it has none), with what is wrong with it: steps and expectations
+ * that cannot be used are left out and named in `bad`, as are a test with no steps or nothing to expect.
+ */
+export function parseTestCase(t: unknown, i: number): { test: PlanTest; bad: string[] } {
+  const x = (t ?? {}) as Record<string, unknown>;
+  const name = str(x.name)?.trim() || `test ${i + 1}`;
+  const steps: PlanStep[] = [], expect: PlanExpect[] = [], bad: string[] = [];
+  for (const s of Array.isArray(x.steps) ? x.steps : []) {
+    const y = (s ?? {}) as Record<string, unknown>;
+    if (nameOk(y.click)) steps.push({ click: y.click.trim() });
+    else if (nameOk(y.set) && str(y.value) !== null) steps.push({ set: y.set.trim(), value: str(y.value)! });
+    else bad.push(`a step ${JSON.stringify(s)} that is neither {"set","value"} nor {"click"}`);
+  }
+  for (const e of Array.isArray(x.expect) ? x.expect : []) {
+    const y = (e ?? {}) as Record<string, unknown>;
+    if (str(y.msgbox) !== null) expect.push({ msgbox: str(y.msgbox)! });
+    else if (nameOk(y.control) && str(y.shows) !== null)
+      expect.push({ control: y.control.trim(), shows: str(y.shows)!, ...(y.exact === true ? { exact: true } : {}) });
+    else bad.push(`an expectation ${JSON.stringify(e)} that is neither {"control","shows"} nor {"msgbox"}`);
+  }
+  if (!steps.length) bad.push('no steps');
+  if (!expect.length) bad.push('nothing to expect');
+  return { test: { name, steps, expect }, bad };
+}
+
 /** The JSON object in a reply (a ```json fence, or the outermost braces), or null. */
-function jsonOf(reply: string): unknown {
+export function jsonOf(reply: string): unknown {
   const text = stripThinking(reply);
   const fence = /```(?:json)?\s*\n([\s\S]*?)```/i.exec(text);
   const body = fence ? fence[1] : text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
@@ -79,30 +108,12 @@ export function parsePlan(reply: string): { plan: WizardPlan | null; problems: s
   const behaviour = (Array.isArray(o.behaviour) ? o.behaviour : []).map(str).filter((s): s is string => !!s?.trim());
   const tests: PlanTest[] = [];
   for (const [i, t] of (Array.isArray(o.tests) ? o.tests : []).entries()) {
-    const x = (t ?? {}) as Record<string, unknown>;
-    const name = str(x.name)?.trim() || `test ${i + 1}`;
-    const steps: PlanStep[] = [], expect: PlanExpect[] = [], bad: string[] = [];
-    for (const s of Array.isArray(x.steps) ? x.steps : []) {
-      const y = (s ?? {}) as Record<string, unknown>;
-      if (nameOk(y.click)) steps.push({ click: y.click.trim() });
-      else if (nameOk(y.set) && str(y.value) !== null) steps.push({ set: y.set.trim(), value: str(y.value)! });
-      else bad.push(`a step ${JSON.stringify(s)} that is neither {"set","value"} nor {"click"}`);
-    }
-    for (const e of Array.isArray(x.expect) ? x.expect : []) {
-      const y = (e ?? {}) as Record<string, unknown>;
-      if (str(y.msgbox) !== null) expect.push({ msgbox: str(y.msgbox)! });
-      else if (nameOk(y.control) && str(y.shows) !== null)
-        expect.push({ control: y.control.trim(), shows: str(y.shows)!, ...(y.exact === true ? { exact: true } : {}) });
-      else bad.push(`an expectation ${JSON.stringify(e)} that is neither {"control","shows"} nor {"msgbox"}`);
-    }
-    const names = [...steps.map(s => ('click' in s ? s.click : s.set)), ...expect.flatMap(e => ('control' in e ? [e.control] : []))];
-    for (const n of names) if (!known.has(n.replace(/\(\d+\)$/, '').toLowerCase()) && !known.has(n.toLowerCase())) bad.push(`${n}, which is not in "controls"`);
-    const clash = contradiction({ name, steps, expect }, name => lists.has(name) || lists.has(name.replace(/\(\d+\)$/, '')));
+    const { test, bad } = parseTestCase(t, i);
+    for (const n of testNames(test)) if (!known.has(n.replace(/\(\d+\)$/, '').toLowerCase()) && !known.has(n.toLowerCase())) bad.push(`${n}, which is not in "controls"`);
+    const clash = contradiction(test, name => lists.has(name) || lists.has(name.replace(/\(\d+\)$/, '')));
     if (clash) bad.push(clash);
-    if (!steps.length) bad.push('no steps');
-    if (!expect.length) bad.push('nothing to expect');
-    if (bad.length) problems.push(`Test "${name}" has ${[...new Set(bad)].join('; ')}.`);
-    else if (tests.length < MAX_PLAN_TESTS) tests.push({ name, steps, expect });
+    if (bad.length) problems.push(`Test "${test.name}" has ${[...new Set(bad)].join('; ')}.`);
+    else if (tests.length < MAX_PLAN_TESTS) tests.push(test);
   }
   if (!controls.length) problems.push('The plan has no "controls".');
   if (!tests.length && !problems.some(p => p.startsWith('Test '))) problems.push(`The plan has no "tests"; give 3 to ${MAX_PLAN_TESTS}.`);

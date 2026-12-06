@@ -4,6 +4,8 @@
 .aiimp-key { width: 70px; flex: none; }
 .aiimp select { min-width: 150px; }
 .aiimp-goal { width: 100%; box-sizing: border-box; resize: none; }
-.aiimp-rounds { width: 56px; }
+
 .aiimp-note { color: #444; font-size: 11px; line-height: 13px; }
 .aiimp .dlgform98-check { margin: 0 2px; }
+.aiimp-num { width: 56px; }
+.aiimp-gap { margin-left: 14px; }

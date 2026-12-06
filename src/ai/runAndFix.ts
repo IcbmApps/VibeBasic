@@ -262,7 +262,8 @@ export function testFixPrompt(test: PlanTest, got: string, request?: string): st
  */
 export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document,
   o: { rounds?: number; trial?: typeof tryProgram; tests?: readonly PlanTest[]; request?: string; runTests?: typeof runPlanTests;
-    onEvent?: (text: string) => void } = {}): Promise<RunAndFixResult> {
+    onEvent?: (text: string) => void;
+    /** Told each test case that was left out because it cannot pass or the AI found it wrong. */ onDropped?: (test: PlanTest) => void } = {}): Promise<RunAndFixResult> {
   const rounds = o.rounds ?? (settings.effort ? effortProfile(settings.effort).runFixRounds : RUN_AND_FIX_ROUNDS);
   const trial = o.trial ?? tryProgram;
   const testRun = o.runTests ?? runPlanTests;
@@ -316,6 +317,7 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
         const test = failed.test;
         tests = tests.filter(x => x !== test && x.name !== test.name);
         wrong++;
+        o.onDropped?.(test);
         note(`The test "${test.name}" cannot pass (${impossible.replace(/; make two tests$/, '')}); it is left out.`);
         hold.close();
         continue;
@@ -361,6 +363,7 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
         const test = failed.test;
         tests = tests.filter(x => x !== test && x.name !== test.name);
         wrong++;
+        o.onDropped?.(test);
         note(`The AI says the test "${test.name}" expects the wrong thing; it is left out.`);
         continue;
       }
