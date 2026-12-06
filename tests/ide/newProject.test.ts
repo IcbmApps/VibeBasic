@@ -195,6 +195,33 @@ test('File > New Project: the New tab only, no "Don\'t show"; Help explains and 
   expect((await r).choice).toEqual({ kind: 'new', template: 'subMain' });
 });
 
+test('File > Recent Projects: Open Project with the Existing and Recent tabs, on Recent; Existing still browses', async () => {
+  let r = showNewProjectDialog(document, { startup: false, open: true, recent: ['C:\\Kalk\\Kalk.vbb', 'D:\\Old\\Old.vbp'] });
+  expect(document.querySelector('.dlg98 .title-bar-text')!.textContent).toBe('Open Project');
+  expect([...document.querySelectorAll('.dlg98 .tabs98-tab')].map(t => t.textContent)).toEqual(['Existing', 'Recent']);
+  expect(document.querySelector('.dlg98 .tabs98-tab.selected')!.textContent).toBe('Recent');
+  expect(document.querySelector('.np-dont')).toBeNull();
+  expect([...document.querySelectorAll('.np-row .np-name')].map(e => e.textContent)).toEqual(['Kalk', 'Old']);
+  expect(document.querySelector('.np-row.sel .np-name')!.textContent).toBe('Kalk');
+  document.querySelector('.np-recent')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  press('Open');
+  expect(await r).toEqual({ choice: { kind: 'recent', path: 'D:\\Old\\Old.vbp' }, dontShow: false });
+
+  r = showNewProjectDialog(document, { startup: false, open: true, recent: ['C:\\Kalk\\Kalk.vbb'] });
+  mouse(document.querySelector('.np-row')!, 'dblclick');
+  expect((await r).choice).toEqual({ kind: 'recent', path: 'C:\\Kalk\\Kalk.vbb' });
+
+  r = showNewProjectDialog(document, { startup: false, open: true, recent: [] });
+  expect(document.querySelector('.np-empty')).not.toBeNull();
+  press('Open');
+  expect((await r).choice).toBeNull();
+
+  r = showNewProjectDialog(document, { startup: false, open: true, recent: [] });
+  tab('Existing');
+  press('Browse...');
+  expect((await r).choice).toEqual({ kind: 'existing' });
+});
+
 test('Recent Projects preserves independent Linux paths that differ only in case', async () => {
   const previous = platform(), native = winPaths();
   setPlatform('linux');

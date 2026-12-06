@@ -118,10 +118,11 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     if (state.mode !== 'design' || state.busy || !await committed()) return;
     if (await fc.newProject('aiWizard')) runWizard();
   };
-  /** The New Project dialog: a new project of a type (the AI Wizard then asks the AI), or (at start) an existing or recent one. */
-  const chooseProject = async (startup: boolean): Promise<void> => {
-    if (startup) await recent.ready();
-    const r = await showNewProjectDialog(doc, { startup, recent: recent.list });
+  /** The New Project dialog: a new project of a type (the AI Wizard then asks the AI), or (at start) an existing or recent one.
+   *  `open`: File > Recent Projects, the same dialog as Open Project with the Existing and Recent tabs. */
+  const chooseProject = async (startup: boolean, open = false): Promise<void> => {
+    if (startup || open) await recent.ready();
+    const r = await showNewProjectDialog(doc, { startup, open, recent: recent.list });
     if (r.dontShow && state.options.promptForProject) {
       state.setOptions({ promptForProject: false });
       void backend.saveSettings('ide', state.options).catch(() => {});
@@ -133,6 +134,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   };
   actions.newProject = () => { if (state.mode === 'design') afterCommit(() => chooseProject(false)); };
   actions.openProject = () => { if (state.mode === 'design') afterCommit(() => fc.open()); };
+  actions.recentProjects = () => { if (state.mode === 'design') afterCommit(() => chooseProject(false, true)); };
   actions.openRecent = (path: string) => { if (state.mode === 'design') afterCommit(() => fc.open(path)); };
   // the File menu ends with the recent projects before Exit (built each time it opens, as the list changes)
   const fileItems = menus[0].items;
