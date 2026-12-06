@@ -139,7 +139,7 @@ test('runReport says what each action changed: variables, controls, MsgBox; the 
   expect(text).toContain('At the start: lblTotal.Caption = 0');
   expect(text).toContain('Click Add x2:\n  Variables that changed: gTotal 0 -> 4\n  Controls that changed: lblTotal.Caption 0 -> 4');
   expect(text).toContain('Click Warn:\n  Nothing changed: no module-level variable of the form and no control value.\n  MsgBox: "Total is 4"');
-  const again = (await runReport(p, {} as Backend, document, { itemId: p.forms[0].id, request: '', steps: r.steps, ...fast }))!;
+  const again = (await runReport(p, {} as Backend, document, { itemId: p.forms[0].id, request: 'the total is wrong', steps: r.steps, ...fast }))!;
   expect(runOutcome(again)).toBe(runOutcome(r));
   const fixed = form(CODE.replace('gTotal + 2', 'gTotal + 1'));
   const after = (await runReport(fixed, {} as Backend, document, { itemId: fixed.forms[0].id, request: '', steps: r.steps, ...fast }))!;

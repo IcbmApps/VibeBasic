@@ -33,6 +33,7 @@ export interface AskRequest {
   model?: string;
   /** Debug mode ("Find and fix a bug", debugMode.ts): `run` runs the program first (the game probe), `steps` the user's steps to reproduce. */
   debug?: { run: boolean; steps?: string;
+    /** Expressions to watch over time while the program runs, one a line (watch.ts). */ watch?: string;
     /** How many times the AI may ask VibeBasic to run a probe before it fixes (code mode; debugProbe.ts). */ probeRounds?: number };
 }
 
@@ -118,6 +119,10 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     : 'VibeBasic runs a copy of the program in the background, plays your steps (or clicks what the request names), and the AI gets a report of what happened.';
   const steps = h('textarea', { class: 'ai-debug-steps', rows: 4, 'aria-label': 'Steps to reproduce (optional)',
     placeholder: 'For example:\nclick Add x2\ntype txtName "Ola"\nkey Right x3\n(VibeBasic plays steps like these; other text goes to the AI as it is.)' });
+  const watch = h('textarea', { class: 'ai-debug-watch', rows: 2, 'aria-label': 'Watch (optional)',
+    placeholder: 'For example:\ngSpeed\nPlayer.X' });
+  const watchRow = h('label', { class: 'ai-debug-steps-row', title: 'VibeBasic reads these every 0.1 s while the program runs, so a value that goes wrong slowly shows. Up to 8. Empty: the variables your request names.' },
+    'Watch over time (optional, one a line):', watch);
   // code mode: the AI may ask to see values first (a form-mode answer is JSON, which has no room for a probe)
   const probes = h('select', { class: 'ai-probes', 'aria-label': 'Probe rounds' }, ...PROBE_ROUNDS.map(n => h('option', { value: String(n) }, n ? `Up to ${n}` : 'None')));
   let probesTouched = false;
@@ -127,7 +132,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   if (!o.codeMode) probesRow.style.display = 'none';
   const debugBox = h('fieldset', { class: 'ai-debug', hidden: true }, h('legend', {}, 'Find and fix a bug'),
     h('div', { class: 'ai-context-note' }, 'The AI works out and checks the cause before it changes the code, and is told about earlier answers that did not work.'),
-    probesRow, runFirst.el, h('label', { class: 'ai-debug-steps-row' }, 'Steps to reproduce (optional):', steps));
+    probesRow, runFirst.el, h('label', { class: 'ai-debug-steps-row' }, 'Steps to reproduce (optional):', steps), watchRow);
   const showMode = () => { debugBox.hidden = mode.value !== 'debug'; };
   // asked again: the earlier attempts this request matches, shown as the user types
   const tellEarlier = check('Tell the AI that these did not work', true);
@@ -347,6 +352,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),
     ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}),
     ...(mode.value === 'debug' ? { debug: { run: runFirst.input.checked, ...(steps.value.trim() ? { steps: steps.value.trim() } : {}),
+      ...(watch.value.trim() ? { watch: watch.value.trim() } : {}),
       ...(o.codeMode && Number(probes.value) ? { probeRounds: Number(probes.value) } : {}) } } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),

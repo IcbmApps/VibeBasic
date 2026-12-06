@@ -6,12 +6,16 @@
 // A GameView form without steps keeps the game probe (gameProbe.ts), which knows sprites and the camera.
 import type { Backend } from '../backend/backend';
 import type { ControlDef, FormDef, Project } from '../model/types';
+import { applyProbe } from './debugProbe';
 import { playStep, type InputStep } from './inputSteps';
 import { ref } from './runAndFix';
 import { openTry, settle, type TryRun } from './tryRun';
+import { namedVariables, WATCH_MS, Watcher } from './watch';
 
 export const REPORT_WARMUP_MS = 500;
 export const REPORT_STEP_MS = 250;
+/** How long the copy runs on after the last action when values are watched, so a slow change shows. */
+export const WATCH_TAIL_MS = 1000;
 /** The most automatic actions, controls whose values are read, and changes listed per action. */
 const MAX_AUTO = 6;
 const MAX_CONTROLS = 25;
@@ -24,6 +28,9 @@ export interface RunReport {
   form: string; start: string[]; actions: ReportAction[]; startError?: string; ended?: boolean;
   /** The steps played, to play the same after a fix. */ steps: InputStep[];
   /** Whether the steps are the user's (else VibeBasic chose them). */ userSteps: boolean;
+  /** The watched values, a line an expression (watch.ts), and what could not be watched; empty when nothing was watched. */
+  watch: string[]; watchBad: string[];
+  /** The watched values at the end (watch.ts `values`), to compare two runs, and whether any changed. */ watchValues: string[]; watchChanged: boolean;
 }
 
 /** A control's value as the report shows it: the property a user sees change. */
@@ -69,10 +76,15 @@ async function ticking(t: TryRun, formName: string, ms: number): Promise<Set<str
  * there is no form to run.
  */
 export async function runReport(project: Project, base: Backend, doc: Document, o: { itemId: string; request: string; steps?: InputStep[] | null;
-  signal?: AbortSignal; onStep?: (what: string) => void; warmupMs?: number; stepMs?: number }): Promise<RunReport | null> {
-  const p: Project = structuredClone(project);
-  const form = p.forms.find(f => f.id === o.itemId) ?? p.forms.find(f => f.name.toLowerCase() === p.startupForm.toLowerCase()) ?? p.forms[0];
-  if (!form) return null;
+  /** Expressions to watch over time (the Watch box); none: the form's variables the request names. */ watch?: string[];
+  signal?: AbortSignal; onStep?: (what: string) => void; warmupMs?: number; stepMs?: number; tailMs?: number }): Promise<RunReport | null> {
+  const home = project.forms.find(f => f.id === o.itemId) ?? project.forms.find(f => f.name.toLowerCase() === project.startupForm.toLowerCase()) ?? project.forms[0];
+  if (!home) return null;
+  // the watched expressions are read through functions added to the form's copy, so its private variables are in reach
+  const exprs = o.watch?.length ? o.watch : namedVariables(home.code, o.request);
+  const applied = applyProbe(project, { lines: exprs.length ? [{ kind: 'watch', exprs, text: 'watch' }] : [], bad: [] }, home.id);
+  const p = applied.project;
+  const form = p.forms.find(f => f.id === home.id)!;
   p.startupForm = form.name;
   const userSteps = !!o.steps?.length;
   const steps = userSteps ? o.steps! : autoSteps(form, o.request);
@@ -93,6 +105,8 @@ export async function runReport(project: Project, base: Backend, doc: Document, 
   const error = () => { const f = t.found(); return f ? `${f.error.compile ? 'compile error' : `run-time error ${f.error.number}`} (${f.error.description}) in ${f.error.procName ?? 'the declarations'}, line ${f.error.line}${f.lineValues?.length ? `; values on that line: ${f.lineValues.join('; ')}` : ''}` : undefined; };
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
+    const watcher = applied.watches.length ? new Watcher(t, applied.watches) : null;
+    watcher?.start();
     await settle(o.warmupMs ?? REPORT_WARMUP_MS);
     const startError = error();
     const skip = await ticking(t, form.name, Math.min(stepMs, 200));
@@ -102,6 +116,7 @@ export async function runReport(project: Project, base: Backend, doc: Document, 
     for (const step of steps) {
       if (o.signal?.aborted || t.ended() || t.found()) break;
       o.onStep?.(step.text);
+      watcher?.mark(step.text);
       const before = new Map(t.session.moduleVariables(form.name, 200).map(v => [v.name, v.value]));
       const fromPrint = printed.length, fromMsg = t.messages.length;
       const missing: string[] = [];
@@ -114,7 +129,10 @@ export async function runReport(project: Project, base: Backend, doc: Document, 
       cur = next.size ? next : cur;
       actions.push({ what: step.text, changed, controls, messages: t.messages.slice(fromMsg), printed: printed.slice(fromPrint), missing: missing.map(m => m.trim()), error: error() });
     }
-    return { form: form.name, start, actions, startError, ended: t.ended() && !t.found(), steps, userSteps };
+    watcher?.tail();
+    if (watcher && !t.ended() && !t.found() && !o.signal?.aborted) await settle(o.tailMs ?? WATCH_TAIL_MS);
+    await watcher?.stop();
+    return { form: form.name, start, actions, startError, ended: t.ended() && !t.found(), steps, userSteps, watch: watcher?.lines() ?? [], watchBad: applied.bad, watchValues: watcher?.values() ?? [], watchChanged: !!watcher?.changed() };
   } finally { t.dispose(); }
 }
 
@@ -137,6 +155,8 @@ export function runReportText(r: RunReport): string {
     if (a.error) lines.push(`  It stopped with ${a.error}.`);
   }
   if (r.ended) lines.push('Then the program ended by itself (no form was left open, or End ran).');
+  if (r.watch.length) lines.push(`Watched (read every ${WATCH_MS / 1000} s from the start; equal values merged, the input between bars):`, ...r.watch.map(l => `  ${l}`));
+  for (const b of r.watchBad) lines.push(`Not watched: ${b}.`);
   lines.push('This is what the program does now; use it to find the cause before you change anything.');
   const text = lines.join('\n');
   return text.length > MAX_REPORT_CHARS ? `${text.slice(0, MAX_REPORT_CHARS - 4)}\n...` : text;
@@ -144,11 +164,12 @@ export function runReportText(r: RunReport): string {
 
 /** What the actions did, to compare a run after a fix with the one before (the same: the fix changed nothing). */
 export const runOutcome = (r: RunReport): string =>
-  [r.startError ?? '', ...r.actions.map(a => [a.what, a.changed.join(';'), a.controls.join(';'), a.messages.join(';'), a.error ?? ''].join('|'))].join('\n');
+  [r.startError ?? '', ...r.actions.map(a => [a.what, a.changed.join(';'), a.controls.join(';'), a.messages.join(';'), a.error ?? ''].join('|')), ...r.watchValues].join('\n');
 
 /** Whether any action did something the report can see (a change, a MsgBox, a Debug.Print line, an error) or the program ended. */
 export const runShowsSomething = (r: RunReport): boolean =>
-  !!r.startError || !!r.ended || r.actions.some(a => a.changed.length || a.controls.length || a.messages.length || a.printed.length || a.error);
+  !!r.startError || !!r.ended || r.actions.some(a => a.changed.length || a.controls.length || a.messages.length || a.printed.length || a.error)
+  || r.watchChanged;
 
 /** The actions' results in short, for the preview note after a fix that changed what happens. */
 export const runSummary = (r: RunReport): string =>

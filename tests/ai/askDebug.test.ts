@@ -67,9 +67,9 @@ test('Debug mode is preselected while the request reads as a bug report, until t
   type('add a Save button');
   expect(mode().value).toBe('debug');   // picked by the user: typing no longer changes it
   (document.querySelector('.ai-debug-steps') as HTMLTextAreaElement).value = 'click Add twice';
+  (document.querySelector('.ai-debug-watch') as HTMLTextAreaElement).value = '  gTotal  ';
   btn('Ask AI')!.click();
-  // no GameView: nothing to run
-  expect((await p)?.debug).toEqual({ run: true, steps: 'click Add twice', probeRounds: 2 });
+  expect((await p)?.debug).toEqual({ run: true, steps: 'click Add twice', watch: 'gTotal', probeRounds: 2 });
   expect(lastPower.mode).toBe('debug');
 });
 

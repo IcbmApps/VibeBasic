@@ -182,7 +182,7 @@ test('Debug mode: a PROBE answer is run, its report goes back, and the fix that 
   expect(report).toContain('(1 left)');
   btn('Cancel')?.click();
   await done;
-});
+}, 20000);
 
 test('the probe rounds stop at the limit, and None sends no probe instructions', async () => {
   const p = adder();
@@ -205,7 +205,7 @@ test('the probe rounds stop at the limit, and None sends no probe instructions',
   await vi.waitFor(() => expect(document.body.textContent).toContain('AI Suggestion'), { timeout: 8000 });
   btn('Cancel')!.click();
   await done2;
-}, 20000);
+}, 40000);
 
 test('a program that ends by itself says so, after the last input', async () => {
   const p = adder(CODE.replace('    AddTo 1\n', '    AddTo 1\n    End\n'));

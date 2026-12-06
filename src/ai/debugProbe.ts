@@ -11,6 +11,7 @@
 //   print SortList end: total
 //   click cmdAdd                            input: click / dblclick / type txt "text" / key Right x3 / mouse click 300, 200 / wait 2
 //   ? gTotal, lblTotal.Caption              read expressions inside the module the request is about
+//   watch gSpeed, Player.X                  read every 100 ms while the probe runs (watch.ts)
 //   END PROBE
 import type { Backend } from '../backend/backend';
 import type { Project } from '../model/types';
@@ -18,6 +19,7 @@ import { listProcedures, type ProcInfo } from '../model/procedures';
 import { keyCode, MAX_WAIT_MS, parseStep, playStep, type InputStep } from './inputSteps';
 import { vbString } from './runAndFix';
 import { openTry, settle } from './tryRun';
+import { parseWatch, WATCH_MS, Watcher } from './watch';
 
 export { keyCode, MAX_WAIT_MS };
 
@@ -26,6 +28,7 @@ export type ProbeLine =
   | { kind: 'trace'; proc: string; module?: string; text: string }
   | { kind: 'print'; proc: string; module?: string; at: ProbeAt; exprs: string[]; text: string }
   | { kind: 'read'; exprs: string[]; text: string }
+  | { kind: 'watch'; exprs: string[]; text: string }
   | InputStep;
 export interface Probe { lines: ProbeLine[]; bad: string[] }
 
@@ -83,6 +86,10 @@ function parseLine(raw: string): ProbeLine | string {
     return { kind: 'print', module: m[1], proc: m[2], at, exprs, text };
   }
   if (/^print\b/i.test(text)) return 'write print <procedure> start: / end: / before "<code on the line>": <expressions>';
+  if ((m = /^watch\s+(.+)$/i.exec(text))) {
+    const exprs = splitExprs(m[1]);
+    return exprs.length ? { kind: 'watch', exprs, text } : 'nothing to watch';
+  }
   if ((m = /^(?:\?|read\s)\s*(.+)$/i.exec(text))) {
     const exprs = splitExprs(m[1]);
     return exprs.length ? { kind: 'read', exprs, text } : 'nothing to read';
@@ -130,6 +137,8 @@ export interface AppliedProbe {
   lines: Map<string, (number | null)[]>;
   /** The reads (? lines), each an expression and the Immediate command that gives its value. */
   reads: Map<ProbeLine, { expr: string; command: string }[]>;
+  /** The watched expressions (watch lines, at most MAX_WATCH), read the same way. */
+  watches: { expr: string; command: string }[];
   bad: string[];
 }
 
@@ -187,14 +196,18 @@ export function applyProbe(project: Project, probe: Probe, itemId: string): Appl
   const reads = new Map<ProbeLine, { expr: string; command: string }[]>();
   let n = 0;
   const readFns: string[] = [];
+  const readFn = (expr: string) => {
+    const fn = `vbProbeRead${++n}`;
+    readFns.push(`Public Function ${fn}() As String`, '    On Error GoTo vbProbeFail', `    ${fn} = vbProbeText(${expr})`, '    Exit Function',
+      'vbProbeFail:', `    ${fn} = "(error " & Err.Number & ": " & Err.Description & ")"`, 'End Function');
+    return { expr, command: `? ${isForm(p, home) ? `${home.name}.` : ''}${fn}()` };
+  };
+  const watched = parseWatch(probe.lines.flatMap(l => (l.kind === 'watch' ? l.exprs : [])));
+  bad.push(...watched.bad);
+  const watches = watched.exprs.map(readFn);
   for (const line of probe.lines) {
     if (line.kind !== 'read') continue;
-    reads.set(line, line.exprs.map(expr => {
-      const fn = `vbProbeRead${++n}`;
-      readFns.push(`Public Function ${fn}() As String`, '    On Error GoTo vbProbeFail', `    ${fn} = vbProbeText(${expr})`, '    Exit Function',
-        'vbProbeFail:', `    ${fn} = "(error " & Err.Number & ": " & Err.Description & ")"`, 'End Function');
-      return { expr, command: `? ${isForm(p, home) ? `${home.name}.` : ''}${fn}()` };
-    }));
+    reads.set(line, line.exprs.map(readFn));
   }
   if (readFns.length && !adds.has(home)) adds.set(home, new Map());
   const helper = ['Private Function vbProbeText(v As Variant) As String', '    On Error GoTo vbProbeFail',
@@ -216,7 +229,7 @@ export function applyProbe(project: Project, probe: Probe, itemId: string): Appl
     it.code = out.join('\n');
     lines.set(it.name.toLowerCase(), map);
   }
-  return { project: p, lines, reads, bad };
+  return { project: p, lines, reads, watches, bad };
 }
 
 /** What the model is told when a PROBE block has nothing VibeBasic can run. */
@@ -248,9 +261,11 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
   let lastAction = '';
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
+    const watcher = applied.watches.length ? new Watcher(t, applied.watches) : null;
+    watcher?.start();
     await settle(o.warmupMs ?? PROBE_WARMUP_MS);
     for (const line of probe.lines) {
-      if (line.kind === 'trace' || line.kind === 'print') continue;
+      if (line.kind === 'trace' || line.kind === 'print' || line.kind === 'watch') continue;
       if (stopped()) { timedOut = Date.now() > deadline; break; }
       if (line.kind === 'read') {
         for (const r of applied.reads.get(line) ?? []) {
@@ -261,6 +276,7 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
       }
       o.onStep?.(line.text);
       log.push(`> ${line.text}`);
+      watcher?.mark(line.text);
       lastAction = line.text;
       if (form) await playStep(t, form, line, log);
       else log.push('  (there is no form to play it on)');
@@ -268,8 +284,10 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
       await settle(stepMs);
     }
     if (!stopped()) await settle(stepMs);
+    await watcher?.stop();
     const out = [head, ...bad];
-    out.push(...(log.length ? log : ['  (nothing was printed: the traced procedures and printed lines did not run)']));
+    out.push(...(log.length ? log : [watcher ? '  (nothing was printed)' : '  (nothing was printed: the traced procedures and printed lines did not run)']));
+    if (watcher) out.push(`Watched (read every ${WATCH_MS / 1000} s from the start; equal values merged, the input between bars):`, ...watcher.lines().map(l => `  ${l}`));
     const f = t.found();
     if (f) {
       const map = applied.lines.get((p.forms.find(x => x.id === f.itemId) ?? p.modules.find(x => x.id === f.itemId))?.name.toLowerCase() ?? '');

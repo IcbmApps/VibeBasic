@@ -46,5 +46,5 @@
 .ai-mode { flex: 1; min-width: 0; }
 .ai-request fieldset.ai-debug { margin: 0 0 8px; }
 .ai-debug-steps-row { display: block; margin-top: 6px; }
-.ai-request .ai-debug-steps { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; resize: vertical; }
+.ai-request .ai-debug-steps, .ai-request .ai-debug-watch { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; resize: vertical; }
 .ai-debug[hidden] { display: none; }

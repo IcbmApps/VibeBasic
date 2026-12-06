@@ -18,7 +18,7 @@ import { type CodeSelection, applyCodeProposal, extractCode, skippedProblem } fr
 import { buildCodeRequest, buildFixRequest, buildFormRequest, type FixError } from './context';
 import { earlierAttempts, earlierAttemptsText, rememberAnswer, rewriteText } from './askMemory';
 import { debugText } from './debugMode';
-import { findProbe, probeFollowUp, runProbe, type Probe } from './debugProbe';
+import { findProbe, probeFollowUp, runProbe, splitExprs, type Probe } from './debugProbe';
 import { parseSteps } from './inputSteps';
 import { runOutcome, runReport, runReportText, runShowsSomething, runSummary, type RunReport } from './runReport';
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
@@ -327,9 +327,11 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const debug = request?.debug;
   // the user's steps to reproduce, when VibeBasic can play every one of them (else they only go to the AI as text)
   const userSteps = debug?.steps ? parseSteps(debug.steps).steps : null;
+  // the Watch box: expressions read every 0.1 s while the copy runs (watch.ts); none: the run report watches the variables the request names
+  const watch = debug?.watch ? debug.watch.split(/\r\n|\n|\r/).flatMap(splitExprs) : undefined;
   const gameForm = request && (debug ? debug.run : settings.effort !== 'quick') ? gameFormOf(project, itemId) : null;
   // the game probe (camera, sprites, the mouse) for a GameView form without steps; else, in Debug mode, the run report for any form
-  const probing = !!gameForm && !userSteps && (!!debug || wantsProbe(gameForm, prompt, !!request?.earlier?.length));
+  const probing = !!gameForm && !userSteps && !watch?.length && (!!debug || wantsProbe(gameForm, prompt, !!request?.earlier?.length));
   const reporting = !!debug?.run && !probing;
   // a bug report: find and check the cause before changing code (after the earlier attempts, before the run report)
   // code mode: the model may ask to see the program run first (PROBE rounds, run on the project as it is now)
@@ -350,7 +352,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     return report;
   } : reporting ? async (ui: PrepareUi) => {
     ui.setLabel('Running the program to see what happens...');
-    beforeRun = await runReport(project, backend, doc, { itemId, request: prompt, steps: userSteps, signal: ui.signal,
+    beforeRun = await runReport(project, backend, doc, { itemId, request: prompt, steps: userSteps, watch, signal: ui.signal,
       onStep: what => ui.setLabel(`Running the program: ${what}...`) }).catch(() => null);
     if (!beforeRun) return null;
     const report = runReportText(beforeRun);
@@ -361,7 +363,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const verify: Verify | undefined = debug ? async (proposed, signal) => {
     const was = beforeRun as RunReport | null, game = before as ProbeResult | null;
     if (was?.actions.length) {
-      const after = await runReport(proposed, backend, doc, { itemId, request: prompt, steps: was.steps, signal });
+      const after = await runReport(proposed, backend, doc, { itemId, request: prompt, steps: was.steps, watch, signal });
       if (!after || signal.aborted) return null;
       // a run where nothing happened cannot show the bug (the input missed it): the same again is no sign the fix is wrong
       if (runOutcome(after) === runOutcome(was)) return runShowsSomething(was) ? { complaint: stillSameText(runReportText(after)) } : null;

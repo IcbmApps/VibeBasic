@@ -19,6 +19,7 @@ export const PROBE_FORMAT = [
   '  key Right x3 / mouse click 300, 200 / mouse right 300, 200 / mouse drag 100, 100 to 300, 200   (a GameView, screen pixels)',
   '  wait 2                                           let it run (seconds, at most 5)',
   '  ? <expr>, <expr>                                 read values inside the module this request is about, at that moment',
+  '  watch <expr>, <expr>                             read them every 0.1 s from the start to the end (values that change over time, at most 8)',
   'The commands run in order after the program has started and run for a moment. VibeBasic adds the Debug.Print lines to a copy;'
     + ' your code is not changed. Exit Sub paths are not traced.',
 ].join('\n');

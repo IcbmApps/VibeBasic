@@ -203,6 +203,19 @@ A snapshot after an action misses a value that goes wrong slowly (a speed that g
 
 **Tests:** samples merge; a growing value shows; at most 8 expressions; a bad expression is reported once.
 
+**Built (branch `ask-ai-debug-mode`):** `src/ai/watch.ts` (the sampler and the compact line), `watch` lines in a PROBE, the
+**Watch over time** box in the Debug fieldset, and watching in the run report. Differences from the above:
+- Every form, a GameView too, is read every 100 ms through the Immediate window (the read functions PROBE reads use, so private
+  variables are in reach), not once a Tick. A GameView form with a Watch box gets the run report instead of the mouse probe.
+- The line: `gTotal: 0 (0.0-0.7 s) | click Add | 20 (0.8-2.1 s)`, a span only when a value held for 50 ms or more, the input
+  played between bars, at most 30 entries (the first and the last ones kept), or `3 the whole time (12 samples, ...)`.
+- The run report runs on 1 s after the last action when it watches, so a slow change shows. Empty Watch box: the module-level
+  variables of the form the request names (`gSpeed` for "speed").
+- The fix check compares the watched values at the end (the value, once it holds still, or "still changing at the end"), not
+  the values in between, which depend on when the samples fell. A run whose only sign is a watched value that changed counts
+  as one that shows something.
+- An expression that fails is said once and not read again; more than 8 are named as not watched.
+
 ---
 
 ## Part 5: The Debug log in the answer
@@ -311,3 +324,7 @@ Fixed after the first run:
 
 Still open: a PROBE answered to a "the same as before" round is not run (the verify round expects code); the reports of the
 camera case come from the game probe, which gives no preview note when the outcome changes.
+
+Part 4 (watch), the same five cases, 2026-12-06: all fixed in one request each (`tests-live/results/debug-mode-part4.jsonl`).
+Only `adder` names a variable ("total"), and its report had `gTotal: 0 (0.0-0.7 s) | click Add | 20 (0.8-2.1 s)`. A case
+whose bug only shows over time (a value that grows every Tick) is still to add to the live set.
