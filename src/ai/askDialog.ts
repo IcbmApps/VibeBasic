@@ -17,6 +17,7 @@ import { thinkingOnly } from './clean';
 import { type CodeSelection, applyCodeProposal, extractCode, skippedProblem } from './codeMode';
 import { buildCodeRequest, buildFixRequest, buildFormRequest, type FixError } from './context';
 import { earlierAttempts, earlierAttemptsText, rememberAnswer, rewriteText } from './askMemory';
+import { debugText } from './debugMode';
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
@@ -266,7 +267,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     itemName: item.name, model: stored.model, hardModel: stored.hardModel, thinking: stored.thinking, maxTokens: stored.maxTokens, contextTokens: limit, form, codeMode, selection: codeWin?.getSelection?.()?.text, procName: proc?.name,
     vision: imagesAvailable(stored) ? stored.vision : false, detected: detecting.done,
     formPictureDefault: stored.formPicture !== 'off', backend,
-    earlierFor: text => earlierAttempts(project, itemId, text, proc?.name),
+    earlierFor: (text, debug) => earlierAttempts(project, itemId, text, proc?.name, debug),
     renderFormPicture: async () => { try { return form ? await formPictures.render(form) : null; } catch { return null; } },
   }) : undefined;
   const prompt = customPrompt ?? request?.prompt;
@@ -318,11 +319,16 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     if (earlier.length) first[first.length - 1].content += `\n\n${earlierAttemptsText(earlier)}`;
     if (request.rewrite) first[first.length - 1].content += `\n\n${rewriteText(earlier)}`;
   }
-  // a GameView game and a request about the mouse (or asked before): run a copy and play the mouse, so the model sees what happens
-  const gameForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
+  // a GameView game and a request about the mouse (or asked before): run a copy and play the mouse, so the model sees what happens.
+  // Debug mode runs it whatever the request says and at any Effort, unless the user turned it off.
+  const debug = request?.debug;
+  const gameForm = request && (debug ? debug.run : settings.effort !== 'quick') ? gameFormOf(project, itemId) : null;
+  const probing = !!gameForm && (!!debug || wantsProbe(gameForm, prompt, !!request?.earlier?.length));
+  // a bug report: find and check the cause before changing code (after the earlier attempts, before the run report)
+  if (debug) first[first.length - 1].content += `\n\n${debugText({ steps: debug.steps, report: probing })}`;
   let before: ProbeResult | null = null;
   // it runs in the first waiting dialog: its label names each mouse action, its text box shows the report
-  const prepare = gameForm && wantsProbe(gameForm, prompt, !!request?.earlier?.length) ? async (ui: PrepareUi) => {
+  const prepare = probing && gameForm ? async (ui: PrepareUi) => {
     ui.setLabel('Running the game to see what the mouse does...');
     before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: ui.signal,
       onStep: what => ui.setLabel(`Running the game: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
@@ -335,7 +341,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
   const remember = (changed: string[]) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed); };
   const applied = codeMode
-    ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: questionMode(prompt), onApplied: remember })
+    ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: request?.debug && questionMode(prompt) === true ? 'unless-code' : questionMode(prompt), onApplied: remember })
     : await runFormConversation(session, { first, itemId });
   if (applied && !codeMode) remember([]);
   if (applied && before && ide.project === project) await probeAgain(ide, backend, doc, project, gameForm!.name, prompt, before);
@@ -1137,7 +1143,7 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
   return converse<A>(s, o.first, analyse,
     (a, reply, metrics, imageWarnings) => showCodePreview(doc, win.getSource().replace(/\r\n?/g, '\n'), a.applied.source, a.applied.changes,
       [...a.notes, ...a.problems.filter(p => !isSyntaxProblem(p))], metrics, true, a.problems.filter(isSyntaxProblem),
-      { explanation: s.request?.explain ? codeExplanation(reply) : undefined, imageWarnings }),
+      { explanation: s.request?.explain || s.request?.debug ? codeExplanation(reply) : undefined, imageWarnings }),
     async a => { await o.beforeApply?.(); win.applyChange(0, win.getSource().length, a.applied.source); o.onApplied?.(a.applied.changes.map(c => c.name)); },
     { mode: o.mode ?? 'code', answers: true, question: o.question, auto: o.auto, waitLabel: o.waitLabel });
 }
@@ -1244,7 +1250,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
         : { before: form.code.replace(/\r\n?/g, '\n'), after: parsed.code, changes: parsed.codeChanges ?? [] };
       const shown = [...parsed.warnings, ...a.notes];
       return showFormPreview(doc, applyFormOpsToClone(form, parsed), describeOps(parsed), [...shown, ...a.problems.filter(p => !shown.includes(p) && !isSyntaxProblem(p))], project.assets, code, metrics,
-        a.problems.filter(isSyntaxProblem), { explanation: s.request?.explain ? parsed.explanation : undefined, imageWarnings });
+        a.problems.filter(isSyntaxProblem), { explanation: s.request?.explain || s.request?.debug ? parsed.explanation : undefined, imageWarnings });
     },
     async a => {
       try { ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes')); }
