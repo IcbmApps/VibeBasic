@@ -8,7 +8,7 @@ import { showAbout } from './aboutDialog';
 import { IdeState, OPTION_EXPLICIT, type IdeOptions } from './ideState';
 import { buildLayout, type IdeLayout } from './layout';
 import { buildMenus, type IdeActions } from './menus';
-import { askAi, askAiAboutError } from '../ai/askDialog';
+import { askAi, askAiAboutError, askAiAboutRun } from '../ai/askDialog';
 import { runAndFixAndReport, runTestAndFix } from '../ai/runAndFix';
 import { wizardDialog } from '../ai/wizardDialog';
 import type { EffortLevel } from '../ai/effortLevels';
@@ -38,6 +38,7 @@ import { InlineFormHost } from '../run/inlineFormHost';
 import { TauriFormHost } from '../run/tauriFormHost';
 import type { FormHost } from '../run/formHost';
 import { h } from '../ui98/dom';
+import { messageBox98 } from '../ui98/dialogs';
 
 export interface Ide { state: IdeState; layout: IdeLayout; actions: IdeActions; menus: ReturnType<typeof buildMenus>; run: RunController; refresh(): void }
 
@@ -168,6 +169,16 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   });
   run.rc = rc;
   actions.askAiAboutError = () => { const fix = rc.errorToFix(); if (fix) askAboutError(fix); };
+  // Run > Ask AI About What Just Happened: pause the program (it breaks at once when it waits for input), then Ask AI in Debug mode
+  actions.askAiAboutRun = () => { void (async () => {
+    if (state.mode === 'run') {
+      rc.breakNow();
+      for (let i = 0; i < 40 && state.mode === 'run'; i++) await new Promise(r => setTimeout(r, 50));
+    }
+    const ctx = rc.runContext();
+    if (!ctx) { await messageBox98(doc, { prompt: 'The program could not be paused: it is busy (a message box or a modal form may be open). Try again when it waits for input.', title: 'VibeBasic', buttons: 48 }).catch(() => {}); return; }
+    await askAiAboutRun(state, backend, ctx, { openCode: id => openCodeWindow(state, id, env), continueAfterFix: () => rc.start(false) }, doc);
+  })(); };
   actions.start = () => afterCommit(() => rc.start(false));
   actions.startFullCompile = () => afterCommit(() => rc.start(true));
   actions.break = () => rc.breakNow();

@@ -11,7 +11,30 @@ const CELL = 'margin:0;padding:0 3px;white-space:pre;font:13px "Courier New",mon
 const SUNKEN = 'background:#fff;box-shadow:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #0a0a0a;padding:4px;overflow:auto;';
 /** Keeps a preview's content inside the IDE window; anything past that scrolls. */
 const FIT = 'max-height:calc(100vh - 110px);overflow:auto;';
-interface PreviewContext { explanation?: string; imageWarnings?: string[] }
+interface PreviewContext { explanation?: string; imageWarnings?: string[];
+  /** Debug mode: what happened before this answer, in order (the run, the probes, the fix checks), with a way to copy it. */
+  debugLog?: { text: string; copy: (text: string) => void } }
+
+/** The Debug log: the text in a box that scrolls, with Copy (to the clipboard) and Close. */
+export async function showDebugLog(doc: Document, log: NonNullable<PreviewContext['debugLog']>): Promise<void> {
+  const box = h('pre', { class: 'ai-debug-log', style: `${SUNKEN}margin:0;width:640px;max-height:calc(100vh - 160px);white-space:pre-wrap;overflow-wrap:anywhere;font:12px "Courier New",monospace` }, log.text);
+  for (;;) {
+    const v = await showDialog98(doc, { title: 'Debug Log', content: box,
+      buttons: [{ label: 'Copy', value: 'copy' }, { label: 'Close', value: 'close', default: true, cancel: true }] });
+    if (v !== 'copy') return;
+    log.copy(log.text);
+  }
+}
+
+/** Shows a preview until it ends in something other than Debug log... (which shows the log and comes back). */
+async function withDebugLog(doc: Document, context: PreviewContext | undefined, show: () => Promise<string>): Promise<string> {
+  for (;;) {
+    const v = await show();
+    if (v !== 'debuglog' || !context?.debugLog) return v;
+    await showDebugLog(doc, context.debugLog);
+  }
+}
+const debugLogButton = (context?: PreviewContext) => (context?.debugLog ? [{ label: 'Debug log...', value: 'debuglog' }] : []);
 const contextLines = (context?: PreviewContext): HTMLElement[] => [
   ...(context?.explanation ? [h('div', { class: 'ai-explanation', style: 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto;margin-bottom:8px' }, context.explanation)] : []),
   ...(context?.imageWarnings ?? []).map(text => h('div', { class: 'ai-image-warning', style: 'color:#800000;margin-bottom:6px;overflow-wrap:anywhere' }, text)),
@@ -80,10 +103,10 @@ export async function showCodePreview(doc: Document, before: string, after: stri
       h('div', { class: 'ai-notes-box', style: `${SUNKEN}max-height:140px;overflow-wrap:anywhere` }, ...notes))] : []));
   const content = h('div', { style: FIT }, ...metricsLine(metrics), ...contextLines(context), h('div', { style: 'display:flex;gap:8px' }, col('Before', left), col('After', right)),
     bottom);
-  return previewLoop(doc, () => showDialog98(doc, {
+  return previewLoop(doc, () => withDebugLog(doc, context, () => showDialog98(doc, {
     title: 'AI Suggestion', content,
-    buttons: [...okCancel(errors), ...(canChange ? [{ label: 'Change...', value: 'change' }] : [])],
-  }));
+    buttons: [...okCancel(errors), ...(canChange ? [{ label: 'Change...', value: 'change' }] : []), ...debugLogButton(context)],
+  })));
 }
 
 type CodeChange = Parameters<typeof showCodePreview>[3][number];
@@ -112,8 +135,9 @@ export async function showFormPreview(doc: Document, after: FormDef, lines: stri
     for (;;) {
       const v = await showDialog98(doc, {
         title: 'AI Suggestion', content,
-        buttons: [...okCancel(errors), { label: 'Code...', value: 'code', disabled: !code }, { label: 'Change...', value: 'change' }],
+        buttons: [...okCancel(errors), { label: 'Code...', value: 'code', disabled: !code }, { label: 'Change...', value: 'change' }, ...debugLogButton(context)],
       });
+      if (v === 'debuglog' && context?.debugLog) { await showDebugLog(doc, context.debugLog); continue; }
       if (v !== 'code' || !code) return v;
       await showCodePreview(doc, code.before, code.after, code.changes, [], undefined, false);
     }

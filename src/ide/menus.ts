@@ -19,7 +19,7 @@ export const ACTION_NAMES = [
   'sameWidth', 'sameHeight', 'sameBoth', 'bringToFront', 'sendToBack', 'lockControls',
   'stepInto', 'stepOver', 'stepOut', 'runToCursor', 'toggleBreakpoint', 'clearAllBreakpoints',
   'addWatch', 'editWatch', 'quickWatch', 'setNextStatement', 'showNextStatement',
-  'start', 'startFullCompile', 'break', 'end', 'restart',
+  'start', 'startFullCompile', 'break', 'end', 'restart', 'askAiAboutRun',
   'askAi', 'aiWizard', 'askAiAboutError', 'runTestFix', 'aiLog', 'menuEditor', 'spriteDesigner', 'options', 'about',
 ] as const;
 export type IdeActionName = (typeof ACTION_NAMES)[number];
@@ -188,6 +188,8 @@ export function buildMenus(ide: IdeActions, state?: IdeState, o: { breakOnError?
       mk('Break', 'break', 'Ctrl+Break', () => state?.mode === 'run'),
       mk('End', 'end', undefined, () => (state?.mode ?? 'design') !== 'design'),
       mk('Restart', 'restart', 'Shift+F5', () => idle() && (state?.mode ?? 'design') !== 'design'),
+      sep(),
+      mk('Ask AI About What Just Happened...', 'askAiAboutRun', undefined, () => idle() && (state?.mode ?? 'design') !== 'design'),
     ] },
     { label: 'Tools', items: [
       mk('AI Wizard...', 'aiWizard', undefined, () => design() && idle()),

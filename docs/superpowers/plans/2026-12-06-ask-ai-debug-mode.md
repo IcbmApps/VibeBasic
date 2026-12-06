@@ -232,6 +232,19 @@ The user should see why the AI did what it did, and be able to stop it guessing.
 
 **Done when:** after a Debug request the preview's Debug tab shows the hypothesis, the probes and the before/after runs.
 
+**Built (branch `ask-ai-debug-mode`):** the log is collected in `converse` and shown by `showDebugLog` in `previewDialogs.ts`.
+Differences from the above:
+- A **Debug log...** button in the preview (code and form mode) instead of a tab: the AI Suggestion dialog has no tabs, and
+  the button works like Code... does. It opens a Debug Log dialog with the text, **Copy** and **Close**; Close goes back to the
+  preview.
+- The log, in order: the request (with the steps to reproduce and the Watch list), the run before the request (run report or
+  game probe), each PROBE block and its report, VibeBasic's check-and-fix problems, each answer's cause, and each fix check
+  (the same as before, or what the change does now). After Change... the log goes on.
+- `AiNote.cause`: the applied answer's cause, in one line of at most 300 characters (code mode: the lines before the code
+  block; form mode: the JSON's explanation). The next request about the same thing lists it under the earlier attempt and is
+  told to start from it: is it the real cause, and did that fix really remove it. Saved in the project file.
+- Not in the AI log (`aiLog.ts`): the log of requests already has every message; the Debug log is the short story of them.
+
 ---
 
 ## Part 6: Debug from the run itself
@@ -247,6 +260,22 @@ The bug is often seen while the program runs, not in the editor.
 
 **Done when:** pausing a running GameView game and asking "why did the unit stop?" sends the values and the replayable input.
 
+**Built (branch `ask-ai-debug-mode`):** `src/run/inputRecorder.ts`, `RunController.runContext`, `askAiAboutRun` in
+`askDialog.ts`, Run > **Ask AI About What Just Happened...**. Differences from the above:
+- The input is recorded where the form windows' messages reach the session (`FormInstance.onMessage`), as steps: a click,
+  double-click, typing (one `type` step a box, the text as it is now), a list pick and a check box (`set`), a menu item by its
+  captions, keys (`key Right x3` on a form, `hold Left 1.2s` in a GameView, which reports key up), GameView mouse clicks,
+  right clicks and drags, and a `wait` for each pause of more than a second (a hold's own time is not a pause). Only the
+  IDE's run records (the RunController hands the session a recorder; hidden try runs have none), at most 200 steps, in memory.
+- The menu item only, not the toolbar. It pauses the program (an idle program breaks at once; a busy one gets 2 s, else a
+  message), and opens the request dialog in Debug mode for this request only, on the code of the form most of the recent input
+  was on, with the steps filled in and a note of what goes along.
+- What goes along: the form's module-level variables (40), the standard modules' (20 each), the stopped procedure's variables
+  when it broke inside one, and the last 20 Debug.Print lines. The steps are played on a copy by the run report, and the probes.
+- OK applies the fix and the program goes on (Edit and Continue), as Ask AI on an error does.
+- Tested on a plain form end to end (two real clicks, pause, ask, fix, the program goes on with the fix); the GameView keys and
+  mouse are tested in the recorder only, not yet live in the app.
+
 ---
 
 ## Part 7: Live test and the eval
@@ -256,6 +285,12 @@ The bug is often seen while the program runs, not in the editor.
 - `tests-live/tasks.ts`: the four as Debug tasks, at Normal and Thorough, against deepseek-flash; the report counts rounds,
   probes and whether the fix holds on the re-probe.
 - Compare with the same tasks in Change mode; Debug mode should fix more of them in fewer applied answers.
+
+**Built (branch `ask-ai-debug-mode`):** the cases live in `tests-live/debugMode.live.ts` (not `tests/fixtures` and
+`tasks.ts`): the earlier five plus `speed` (a GameView whose ClampSpeed runs only in Form_Load, though its comment says every
+Tick), `double` (a total that is not reset before it is added up again) and `unseen` (the cause in Module1, seen only as a
+signature). `LIVE_MODE=change` sends the same request in Change mode, `LIVE_REPEAT` runs each case more than once, a check
+can be a function (speed: 150 to 200 after 2.5 s of thrust). `tests-live/summarizeDebug.mjs` makes the tables. Results below.
 
 ---
 
@@ -328,3 +363,50 @@ camera case come from the game probe, which gives no preview note when the outco
 Part 4 (watch), the same five cases, 2026-12-06: all fixed in one request each (`tests-live/results/debug-mode-part4.jsonl`).
 Only `adder` names a variable ("total"), and its report had `gTotal: 0 (0.0-0.7 s) | click Add | 20 (0.8-2.1 s)`. A case
 whose bug only shows over time (a value that grows every Tick) is still to add to the live set.
+
+## Live test, 2026-12-06 (parts 1–5, local qwen4-35b-a3b-radiance, Effort Normal, probes 2)
+
+The same five cases against the local qwen server (`tests-live/results/debug-mode-qwen4.jsonl`): all fixed, one request each,
+5–8 s, no probe, no fix check sent back. The causes for adder, sorted, convert and camera were right and quoted the run report
+(camera: "X=700 is already the world coordinate"). In **discount** the fix was right but the cause was a guess about the code
+it cannot see: "Discount returns a percentage (e.g. 10 for 10%)", where it returns 0.1, and the run report's 199.80 says so.
+deepseek-flash probed first in that case in 3 of 3 runs. Part 7 should test whether the probe instruction or a stronger
+"you cannot see Module1's code" note makes qwen look before it states values.
+
+## Live test, 2026-12-06 (part 7, deepseek-flash and qwen4-35b-a3b-radiance, Debug and Change mode)
+
+Eight cases, Normal twice each, Thorough once, probes 2 in Debug mode. Results in `tests-live/results/part7-*.jsonl`.
+
+| Model | Mode | Effort | Fixed | Requests (avg) | Probe rounds | Fix checks sent back | Seconds (avg) |
+|---|---|---|---|---|---|---|---|
+| deepseek-flash | change | normal | 16 of 16 | 1.0 | 0 | 0 | 6 |
+| deepseek-flash | debug | normal | 16 of 16 | 1.6 | 4 | 4 | 15 |
+| deepseek-flash | debug | thorough | 8 of 8 | 2.5 | 2 | 2 | 18 |
+| qwen4-35b-a3b-radiance | change | normal | 14 of 16 | 1.1 | 0 | 0 | 4 |
+| qwen4-35b-a3b-radiance | debug | normal | 16 of 16 | 1.3 | 0 | 4 | 7 |
+| qwen4-35b-a3b-radiance | debug | thorough | 8 of 8 | 2.8 | 2 | 2 | 68 |
+
+| Case | deepseek change | deepseek debug | deepseek debug thorough | qwen change | qwen debug | qwen debug thorough |
+|---|---|---|---|---|---|---|
+| adder | 2/2 | 2/2 | 1/1 | 2/2 | 2/2 | 1/1 |
+| sorted | 2/2 | 2/2 | 1/1 | 1/2 | 2/2 | 1/1 |
+| convert | 2/2 | 2/2 | 1/1 | 2/2 | 2/2 | 1/1 |
+| camera | 2/2 | 2/2 | 1/1 | 2/2 | 2/2 | 1/1 |
+| discount | 2/2 | 2/2 P | 1/1 P | 2/2 | 2/2 | 1/1 P |
+| speed | 2/2 | 2/2 V | 1/1 V | 2/2 | 2/2 V | 1/1 V |
+| double | 2/2 | 2/2 V | 1/1 V | 2/2 | 2/2 V | 1/1 V |
+| unseen | 2/2 | 2/2 P | 1/1 P | 1/2 | 2/2 | 1/1 P |
+
+P: the AI probed first in a run; V: a fix check sent an unchanged answer back.
+
+What it showed:
+- Debug mode fixed every run with both models. Change mode fixed every run with deepseek-flash but missed 2 of 16 with qwen
+  (`sorted` once, `unseen` once); Debug mode fixed both cases every time with qwen.
+- The fix check earns its place: in `speed` and `double` the first answer often left the outcome unchanged, and the check sent it
+  back in every Debug setup; the second answer fixed it.
+- deepseek-flash probes where the cause is out of sight (discount, unseen); qwen never probes at Normal but does at Thorough.
+- Debug mode costs time: about 2.5x the seconds of Change mode at Normal, and qwen at Thorough averaged 68 s a case.
+- With these small cases the strong model fixes them in Change mode too; the gain shows with the weaker model.
+
+Still open: a PROBE sent back after a rejected fix is not run; part 6 (Ask AI About What Just Happened) is untried in the real
+app; a stronger "you cannot see this code" note might make qwen probe at Normal.

@@ -4,6 +4,7 @@
 // AI's answer is applied, and the program's behaviour is then checked by running it (runProbe on the applied code).
 //   LIVE_BASE_URL=https://api.example.com/v1 LIVE_MODEL=m LIVE_API_KEY=... npx vitest run --config tests-live/vitest.config.ts tests-live/debugMode.live.ts
 // Options: LIVE_CASES=adder,sorted (default all), LIVE_PROBES=2 (0 turns the probe rounds off), LIVE_EFFORT=normal,
+// LIVE_MODE=debug (or change: the same request in Change mode, to compare), LIVE_REPEAT=1 (runs of each case),
 // LIVE_OUT=tests-live/results/debug-mode.jsonl. The base URL and the key are never written to the results.
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { afterEach, beforeAll, expect, test } from 'vitest';
@@ -24,11 +25,13 @@ const probes = env.LIVE_PROBES ?? '2';
 const effort = (env.LIVE_EFFORT ?? 'normal') as EffortLevel;
 const out = env.LIVE_OUT ?? 'tests-live/results/debug-mode.jsonl';
 const only = env.LIVE_CASES ? new Set(env.LIVE_CASES.split(',').map(s => s.trim())) : null;
+const askMode = env.LIVE_MODE === 'change' ? 'change' : 'debug';
+const repeat = Math.max(1, Number(env.LIVE_REPEAT ?? 1) || 1);
 
 interface Case {
   id: string; prompt: string; steps?: string; project: () => Project; cursorLine: number;
-  /** A probe on the applied code, and what its report must contain for the bug to be gone. */
-  check: { probe: string; expect: RegExp };
+  /** A probe on the applied code, and what its report must contain (or pass) for the bug to be gone. */
+  check: { probe: string; expect: RegExp | ((report: string) => boolean) };
 }
 
 function formWith(code: string, controls: { type: string; name: string; props?: Record<string, unknown>; at?: [number, number, number, number] }[]): Project {
@@ -177,6 +180,88 @@ const CASES: Case[] = [
     },
     check: { probe: 'type txtPrice "200"\ntype txtLevel "2"\nclick cmdPrice\n? lblPay.Caption', expect: /\? lblPay\.Caption = "180[.,]00"/ },
   },
+  {
+    // the speed grows without limit: ClampSpeed runs only in Form_Load, though its comment says every Tick (only a look over time shows it)
+    id: 'speed', cursorLine: 15,
+    prompt: 'When I hold Right the ship keeps getting faster and faster. It should never go above 200.',
+    project: () => {
+      const p = formWith([
+        'Option Explicit',
+        'Private gSpeed As Single',
+        'Private gThrust As Boolean',
+        'Private Const MAX_SPEED As Single = 200',
+        'Private Sub Form_Load()',
+        '    gSpeed = 0',
+        '    ClampSpeed',
+        'End Sub',
+        'Private Sub Game1_KeyDown(KeyCode As Integer, Shift As Integer)',
+        '    If KeyCode = vbKeyRight Then gThrust = True',
+        'End Sub',
+        'Private Sub Game1_KeyUp(KeyCode As Integer, Shift As Integer)',
+        '    If KeyCode = vbKeyRight Then gThrust = False',
+        'End Sub',
+        'Private Sub Game1_Tick(ByVal DeltaTime As Single)',
+        '    If gThrust Then gSpeed = gSpeed + 150 * DeltaTime',
+        'End Sub',
+        "' Keeps the speed at MAX_SPEED or below. Runs every Tick.",
+        'Private Sub ClampSpeed()',
+        '    If gSpeed > MAX_SPEED Then gSpeed = MAX_SPEED',
+        'End Sub',
+      ].join('\n'), []);
+      const g = newControl(p.forms[0], 'GameView', { left: 0, top: 0, width: 9600, height: 7200 }, null);
+      g.name = 'Game1';
+      p.forms[0].controls.push(g);
+      return p;
+    },
+    // 2.5 s of thrust at 150 a second is 375 without the limit
+    check: { probe: 'hold Right 2.5s\n? gSpeed', expect: r => { const v = Number(/\? gSpeed = (-?[\d.,]+)/.exec(r)?.[1]?.replace(',', '.')); return v >= 150 && v <= 200.5; } },
+  },
+  {
+    // the total is added up again on every click without starting from 0; the comment says Form_Load resets it
+    id: 'double', cursorLine: 10,
+    prompt: 'The first time I click Total it says 30, which is right. When I click Total again it says 60.',
+    project: () => formWith([
+      'Option Explicit',
+      'Private gTotal As Currency',
+      'Private Sub Form_Load()',
+      '    lstItems.AddItem "Tea": lstItems.ItemData(0) = 10',
+      '    lstItems.AddItem "Cake": lstItems.ItemData(1) = 20',
+      '    gTotal = 0',
+      'End Sub',
+      "' Adds up the prices of the items in the list. gTotal starts at 0 (Form_Load).",
+      'Private Sub cmdTotal_Click()',
+      '    Dim i As Integer',
+      '    For i = 0 To lstItems.ListCount - 1',
+      '        gTotal = gTotal + lstItems.ItemData(i)',
+      '    Next',
+      '    lblTotal.Caption = Format(gTotal, "0")',
+      'End Sub',
+    ].join('\n'), [{ type: 'ListBox', name: 'lstItems', at: [120, 120, 2400, 900] }, { type: 'CommandButton', name: 'cmdTotal', props: { Caption: 'Total' }, at: [120, 1200, 1500, 400] },
+      { type: 'Label', name: 'lblTotal', at: [120, 1800, 1500, 400] }]),
+    check: { probe: 'click cmdTotal\nclick cmdTotal\nclick cmdTotal\n? lblTotal.Caption', expect: /\? lblTotal\.Caption = "30"/ },
+  },
+  {
+    // the cause is in Module1 (seen only as a signature): PriceText rounds to a whole number; a guess at Val or Currency changes nothing
+    id: 'unseen', cursorLine: 3,
+    prompt: 'When I type 9.95 and click Show, the label says Price: 10. It should say Price: 9.95.',
+    project: () => {
+      const p = formWith([
+        'Option Explicit',
+        'Private Sub cmdShow_Click()',
+        '    lblPrice.Caption = "Price: " & PriceText(Val(txtPrice.Text))',
+        'End Sub',
+      ].join('\n'), [{ type: 'TextBox', name: 'txtPrice', props: { Text: '9.95' } }, { type: 'CommandButton', name: 'cmdShow', props: { Caption: 'Show' } }, { type: 'Label', name: 'lblPrice' }]);
+      p.modules.push({ id: 'm1', name: 'Module1', code: [
+        'Option Explicit',
+        "' The price as the shop shows it.",
+        'Public Function PriceText(ByVal v As Currency) As String',
+        '    PriceText = Format(v, "0")',
+        'End Function',
+      ].join('\n') });
+      return p;
+    },
+    check: { probe: 'type txtPrice "9.95"\nclick cmdShow\n? lblPrice.Caption', expect: /\? lblPrice\.Caption = "Price: 9[.,]95"/ },
+  },
 ];
 
 beforeAll(() => registerAiOptionsTab({ loadSettings: async () => null, saveSettings: async () => {}, aiListModels: async () => [] } as any));
@@ -202,7 +287,8 @@ async function checkFixed(c: Case, p: Project, backend: Backend): Promise<{ fixe
     return { check: `labels: ${labels.join(' / ')}`, fixed: labels.every(l => { const m = /(\w+) is (\d+)/.exec(l); return !!m && ages[m[1]] === Number(m[2]); }) };
   }
   const check = await runProbe(p, backend, document, findProbe(`PROBE\n${c.check.probe}\nEND PROBE`)!, f.id, {});
-  return { check, fixed: c.check.expect.test(check) };
+  const want = c.check.expect;
+  return { check, fixed: typeof want === 'function' ? want(check) : want.test(check) };
 }
 
 /** A hand-made fix of each case, for the self-check: [the buggy text, its replacement]. */
@@ -212,6 +298,9 @@ const FIXES: Record<string, [string, string]> = {
   convert: ['    ToF = c * 9 \\ 5 + 32\n    If c > 50 Then ToF = c * (9 \\ 5) + 32', '    ToF = c * 9 / 5 + 32'],
   camera: ['PickX = gCamX + sx', 'PickX = sx'],
   discount: [' / 100, "0.00")', ', "0.00")'],
+  speed: ['    If gThrust Then gSpeed = gSpeed + 150 * DeltaTime\n', '    If gThrust Then gSpeed = gSpeed + 150 * DeltaTime\n    ClampSpeed\n'],
+  double: ['    Dim i As Integer\n', '    Dim i As Integer\n    gTotal = 0\n'],
+  unseen: ['PriceText(Val(txtPrice.Text))', 'Format(Val(txtPrice.Text), "0.00")'],
 };
 
 // No server needed: each check fails on the buggy code and passes on the hand-made fix.
@@ -229,8 +318,8 @@ test('self-check: the checks see each bug and its fix', async () => {
   }
 });
 
-for (const c of CASES) {
-  test.skipIf(!cfg.baseUrl || !cfg.model || (only && !only.has(c.id)))(`debug mode: ${c.id}`, async () => {
+for (const c of CASES) for (let run = 1; run <= repeat; run++) {
+  test.skipIf(!cfg.baseUrl || !cfg.model || (only && !only.has(c.id)))(`debug mode: ${c.id}${repeat > 1 ? ` #${run}` : ''}`, async () => {
     const real = new BrowserBackend();
     const calls: { lastUser: string; reply: string; ms: number; error?: string }[] = [];
     const backend = Object.assign(Object.create(real) as Backend, {
@@ -259,10 +348,12 @@ for (const c of CASES) {
     const box = document.querySelector('.ai-prompt') as HTMLTextAreaElement;
     box.value = c.prompt; box.dispatchEvent(new Event('input'));
     const mode = document.querySelector('.ai-mode') as HTMLSelectElement;
-    if (mode.value !== 'debug') { mode.value = 'debug'; mode.dispatchEvent(new Event('change')); }
-    const sel = document.querySelector('.ai-probes') as HTMLSelectElement;
-    sel.value = probes; sel.dispatchEvent(new Event('change'));
-    if (c.steps) (document.querySelector('.ai-debug-steps') as HTMLTextAreaElement).value = c.steps;
+    if (mode.value !== askMode) { mode.value = askMode; mode.dispatchEvent(new Event('change')); }
+    if (askMode === 'debug') {
+      const sel = document.querySelector('.ai-probes') as HTMLSelectElement;
+      sel.value = probes; sel.dispatchEvent(new Event('change'));
+      if (c.steps) (document.querySelector('.ai-debug-steps') as HTMLTextAreaElement).value = c.steps;
+    }
     btn('Ask AI')!.click();
     // the conversation ends in a preview (applied with OK), an answer in words (Close), or an error (OK)
     let outcome = 'timeout';
@@ -283,7 +374,7 @@ for (const c of CASES) {
     const { fixed, check } = after !== before ? await checkFixed(c, p, backend) : { fixed: false, check: '' };
     const probeCalls = calls.filter(x => x.lastUser.startsWith('What happened when VibeBasic ran your probe') || x.lastUser.startsWith('Your PROBE block'));
     const record = {
-      case: c.id, model: cfg.model, effort, probes: Number(probes), outcome, fixed, seconds: Math.round((Date.now() - t0) / 1000),
+      case: c.id, run, mode: askMode, model: cfg.model, effort, probes: askMode === 'debug' ? Number(probes) : 0, outcome, fixed, seconds: Math.round((Date.now() - t0) / 1000),
       requests: calls.length, probeRounds: probeCalls.length,
       runReport: (calls[0]?.lastUser.match(/What happened when VibeBasic ran a copy[\s\S]*?use it to find the cause before you change anything\./) ?? [''])[0].slice(0, 2000),
       verifyRounds: calls.filter(x => x.lastUser.includes('When VibeBasic ran the program with your change')).length,
@@ -295,7 +386,7 @@ for (const c of CASES) {
     };
     mkdirSync('tests-live/results', { recursive: true });
     appendFileSync(out, `${JSON.stringify(record)}\n`);
-    process.stderr.write(`\n[${c.id}] outcome=${outcome} fixed=${fixed} requests=${calls.length} probes=${probeCalls.length} verify=${record.verifyRounds} report=${record.runReport ? 'yes' : 'no'} ${record.seconds}s\n`);
+    process.stderr.write(`\n[${c.id}${repeat > 1 ? ` #${run}` : ''} ${askMode}] outcome=${outcome} fixed=${fixed} requests=${calls.length} probes=${probeCalls.length} verify=${record.verifyRounds} report=${record.runReport ? 'yes' : 'no'} ${record.seconds}s\n`);
     expect(outcome).not.toBe('timeout');
   });
 }

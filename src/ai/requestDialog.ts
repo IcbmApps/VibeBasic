@@ -60,6 +60,8 @@ interface RequestDialogOptions {
   /** The earlier applied answers a request with this text asks about again (askMemory.earlierAttempts); none when absent.
    *  `debug`: the request is a bug report, so the latest answers about the item count too. */
   earlierFor?(text: string, debug?: boolean): AiNote[];
+  /** Run > Ask AI About What Just Happened: Debug mode, the recorded input as the steps, and a note of what goes along. */
+  fromRun?: { steps: string; note: string };
 }
 export const requestDialogImages = { load: loadReferenceImage };
 
@@ -134,6 +136,15 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     h('div', { class: 'ai-context-note' }, 'The AI works out and checks the cause before it changes the code, and is told about earlier answers that did not work.'),
     probesRow, runFirst.el, h('label', { class: 'ai-debug-steps-row' }, 'Steps to reproduce (optional):', steps), watchRow);
   const showMode = () => { debugBox.hidden = mode.value !== 'debug'; };
+  // asked from the running program: Debug mode for this request (not remembered), its recorded input as the steps
+  let fromRun = false;
+  if (o.fromRun) {
+    fromRun = true;
+    mode.value = 'debug'; modeTouched = true;
+    steps.value = o.fromRun.steps;
+    debugBox.insertBefore(h('div', { class: 'ai-context-note ai-from-run' }, o.fromRun.note), debugBox.children[1] ?? null);
+    box.placeholder = 'What went wrong? For example: why did the unit stop?';
+  }
   // asked again: the earlier attempts this request matches, shown as the user types
   const tellEarlier = check('Tell the AI that these did not work', true);
   const rewrite = check('Rewrite this cleanly instead of patching it', false);
@@ -346,7 +357,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   // a raised Effort is for this request only: the next dialog starts from the one the user picked
   lastPower.thinking = thinking.value as Thinking | ''; lastPower.maxTokens = budget.value; lastPower.effort = !effortTouched && autoEffort ? autoEffort : effort.value as EffortLevel;
   // a preselected Debug mode is for this request only, as a raised Effort is
-  if (modeTouched) lastPower.mode = mode.value as RequestMode;
+  if (modeTouched && !fromRun) lastPower.mode = mode.value as RequestMode;
   return { prompt: box.value.trim(),
     ...(hard && useHard.input.checked ? { model: hard } : {}),
     ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),

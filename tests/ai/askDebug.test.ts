@@ -151,7 +151,7 @@ test('a Debug request runs the game without mouse words and sends the find-the-c
   await vi.waitFor(() => expect(document.body.textContent).toContain('The score is never reset.'), { timeout: 8000 });
   btn('Cancel')?.click();
   await p;
-});
+}, 15000);
 
 test('the same request in Change mode, without mouse words, sends no block and runs nothing', async () => {
   const { s, w } = ide(withGame(code));

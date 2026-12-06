@@ -26,11 +26,14 @@ import { fromBase64 } from '../gfx/raster';
 import { PrinterObject, type PrinterHost } from './objects/printerObject';
 import type { PrintJob } from './printing';
 import type { FormSnapshot } from './protocol';
+import type { InputRecorder } from './inputRecorder';
 import { cursorCss } from '../controls/cursor';
 import { SilentOut, WebAudioOut, type AudioOut } from '../audio/output';
 
 export interface SessionCallbacks {
   debugPrint(text: string, newline: boolean): void;
+  /** IDE: the user's input is recorded here (Run > Ask AI About What Just Happened; inputRecorder.ts). */
+  recorder?: InputRecorder;
   /** IDE: yellow line and wait. App: never called. `askAi`: the error dialog's Ask AI was pressed (break mode, then the AI flow). */
   onBreak(info: BreakInfo & { askAi?: boolean }): Promise<'continue' | 'end'>;
   onEnded(): void;
@@ -134,6 +137,9 @@ export class RunSession implements Host, FormSession {
   private printerList: PrinterObject[] = [];
   private readonly printers = new ObjectList('Printers', () => this.printerList, o => (o as PrinterObject).deviceName, () => new VBRuntimeError(9));
   private readonly usesPrinters: boolean;
+
+  /** Where the user's input is recorded (the IDE's run only). */
+  get recorder(): InputRecorder | undefined { return this.cb.recorder; }
 
   constructor(private project: Project, readonly formHost: FormHost, private cb: SessionCallbacks, readonly mode: 'ide' | 'app') {
     for (const [k, a] of Object.entries(project.assets)) this.assets[k] = `data:${a.mime};base64,${a.dataBase64}`;
