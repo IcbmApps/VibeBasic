@@ -276,6 +276,8 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
   const game = (detail: Record<string, unknown>) => canvas()?.dispatchEvent(new CustomEvent('vbuseraction', { bubbles: true, detail }));
   const stopped = () => o.signal?.aborted || t.ended() || !!t.found() || Date.now() > deadline;
   let timedOut = false;
+  /** The last input played (empty: none yet), to say after what the program ended. */
+  let lastAction = '';
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
     await settle(o.warmupMs ?? PROBE_WARMUP_MS);
@@ -291,6 +293,7 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
       }
       o.onStep?.(line.text);
       log.push(`> ${line.text}`);
+      lastAction = line.text;
       const control = (name: string): ControlDef | undefined => {
         const c = form ? controlNamed(form, name) : undefined;
         if (!c) log.push(`  (there is no control ${name} on ${form?.name ?? 'the form'})`);
@@ -346,6 +349,8 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
         if (f.lineValues?.length) out.push(`  Values on that line: ${f.lineValues.join('; ')}`);
       }
     }
+    // the last form closed, or the program stopped without an error VibeBasic could name (a wrong event procedure, End)
+    if (!f && t.ended()) out.push(`The program ended by itself ${lastAction ? `after "${lastAction}"` : "before the probe's input"}, without a run-time error: no form was left open, End ran, or an event procedure does not match its event.`);
     const blocked = t.blocked();
     if (blocked) out.push(`${blocked} is not used in a probe, so the run stopped there.`);
     if (timedOut) out.push(`The probe was stopped after ${PROBE_DEADLINE_MS / 1000} seconds.`);

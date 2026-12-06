@@ -246,3 +246,29 @@ The bug is often seen while the program runs, not in the editor.
 a time limit and Cancel, exactly as `openTry` does today. Probe code never reaches the user's project.
 
 Verification for each part: unit tests (`npm test`), `npm run ci` before a release, and a live test on the fixtures.
+
+---
+
+## Live test, 2026-12-06 (parts 1–2, deepseek-flash, Effort Normal, thinking as the server says)
+
+`tests-live/debugMode.live.ts` drives the real Ask AI dialog in Debug mode from a code window, applies the answer and then checks
+the behaviour by running the applied code (`runProbe`). A self-check (no server) proves each check fails on the bug and passes on a
+hand-made fix. Results in `tests-live/results/debug-mode-*.jsonl` (no address or key).
+
+| Case | Where the cause is | Probes allowed | Result |
+|---|---|---|---|
+| adder (price added twice) | in the form's code | 2 | fixed, 1 request, no probe, 4 s |
+| sorted (ListBox Sorted vs parallel array, false comment) | in the code and the form description | 2 | fixed, 1 request, no probe, 14 s |
+| convert (`\` integer division, a second branch) | in the code | 2 | fixed, 1 request, no probe, 7 s |
+| camera (RTSVB pattern, false comment) | in the code; the automatic game probe ran | 2 | fixed, 1 request, 9 s; the cause line quotes the run report ("MouseUp got X = 700") |
+| discount (Module1.Discount returns a fraction, the form divides by 100) | in Module1, of which the AI sees only the signature | 2 | 3 of 3 fixed, each after **one PROBE** (`print cmdPrice_Click start: Discount(2), ...`, click, read the label), 9–10 s |
+| discount | | 0 | 3 of 3 fixed in one request, 7–9 s, but the cause line states "level 2 gives 0.1" for code it never saw |
+
+What it showed:
+- Every answer started with the cause in a few lines, as asked, and fixed the cause (no second code path, wrong comments called out).
+- The AI probes when the cause is out of sight and not otherwise; it wrote valid PROBE blocks every time, and the fix after the
+  report was argued from the report's values.
+- Found and fixed in the harness run: a copy that ends by itself without a run-time error (here a `Game1_Tick()` without its
+  DeltaTime parameter) gave an empty report. The report now says "The program ended by itself after ...". VibeBasic itself
+  ends such a program silently in the hidden run; a wrong event signature is a compile error in VB6, worth a check of its own.
+- These cases are small; a test where guessing goes wrong (and harder models or Effort levels) is still to do.

@@ -206,3 +206,10 @@ test('the probe rounds stop at the limit, and None sends no probe instructions',
   btn('Cancel')!.click();
   await done2;
 });
+
+test('a program that ends by itself says so, after the last input', async () => {
+  const p = adder(CODE.replace('    AddTo 1\n', '    AddTo 1\n    End\n'));
+  const r = await runProbe(p, {} as Backend, document, findProbe('PROBE\nclick cmdAdd\n? gTotal\nEND PROBE')!, p.forms[0].id, fast);
+  expect(r).toContain('The program ended by itself after "click cmdAdd", without a run-time error');
+  expect(r).not.toContain('? gTotal');
+});
