@@ -114,10 +114,10 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   mode.value = lastPower.mode;
   let modeTouched = false;
   const runFirst = check('Run the program first to see what happens', true);
-  runFirst.el.title = 'VibeBasic runs a copy of the game in the background and uses the mouse, and the AI gets a report of what happened.';
-  if (!hasGame) runFirst.el.style.display = 'none';
-  const steps = h('textarea', { class: 'ai-debug-steps', rows: 3, 'aria-label': 'Steps to reproduce (optional)',
-    placeholder: 'For example: click Add twice, then the total shows 4 instead of 2.' });
+  runFirst.el.title = hasGame && !o.codeMode ? 'VibeBasic runs a copy of the game in the background and uses the mouse, and the AI gets a report of what happened.'
+    : 'VibeBasic runs a copy of the program in the background, plays your steps (or clicks what the request names), and the AI gets a report of what happened.';
+  const steps = h('textarea', { class: 'ai-debug-steps', rows: 4, 'aria-label': 'Steps to reproduce (optional)',
+    placeholder: 'For example:\nclick Add x2\ntype txtName "Ola"\nkey Right x3\n(VibeBasic plays steps like these; other text goes to the AI as it is.)' });
   // code mode: the AI may ask to see values first (a form-mode answer is JSON, which has no room for a probe)
   const probes = h('select', { class: 'ai-probes', 'aria-label': 'Probe rounds' }, ...PROBE_ROUNDS.map(n => h('option', { value: String(n) }, n ? `Up to ${n}` : 'None')));
   let probesTouched = false;
@@ -346,7 +346,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     ...(hard && useHard.input.checked ? { model: hard } : {}),
     ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),
     ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}),
-    ...(mode.value === 'debug' ? { debug: { run: hasGame && runFirst.input.checked, ...(steps.value.trim() ? { steps: steps.value.trim() } : {}),
+    ...(mode.value === 'debug' ? { debug: { run: runFirst.input.checked, ...(steps.value.trim() ? { steps: steps.value.trim() } : {}),
       ...(o.codeMode && Number(probes.value) ? { probeRounds: Number(probes.value) } : {}) } } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),

@@ -169,6 +169,22 @@ GameView; an unchanged outcome after a fix sends one more round.
 **Done when:** a Debug request on a plain form ("the total is wrong after I click Add twice") sends a run report with the two
 clicks and the label's value, without the user writing any steps.
 
+**Built (branch `ask-ai-debug-mode`):** `src/ai/inputSteps.ts` (parse and play), `src/ai/runReport.ts` (the run report), the
+verify step in `converse`. Differences from the above:
+- `gameProbe.ts` is not split: a GameView form without steps keeps the game probe as it is; with steps it gets the run report.
+  The keys the game code reads are not pressed by themselves yet.
+- A box of steps is played only when every line parses; otherwise none are played, the text goes to the AI as "The user's
+  steps to reproduce it", and the automatic actions run. A control is found by name or by caption (`click Add`), and a menu
+  by its captions with a trailing "..." left out. An unknown name is a line in the report.
+- *Run the program first* shows for every form and is on by default in Debug mode. The run report lists, per action, the
+  form's variables that changed (not those that change by themselves), the controls whose main value changed (Caption, Text,
+  Value, ListCount, Enabled for a timer), MsgBox texts, Debug.Print lines and the run-time error, and that the program ended.
+- The answer is run **before** the preview, not after it is applied: "Running the program with the AI's change..." plays the
+  same steps on a copy with the answer in it. The same outcome goes back to the AI as a repair round (up to the Effort's
+  `repairRounds`); if the last round still does the same, the preview says so. A changed outcome is shown in the preview
+  ("VibeBasic ran the program with this change: …"). `probeAgain` after applying runs only outside Debug mode.
+- Expected results in the steps ("the label should say 42") are not checked yet.
+
 ---
 
 ## Part 4: Watch values over time

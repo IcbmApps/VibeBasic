@@ -69,7 +69,7 @@ test('Debug mode is preselected while the request reads as a bug report, until t
   (document.querySelector('.ai-debug-steps') as HTMLTextAreaElement).value = 'click Add twice';
   btn('Ask AI')!.click();
   // no GameView: nothing to run
-  expect((await p)?.debug).toEqual({ run: false, steps: 'click Add twice', probeRounds: 2 });
+  expect((await p)?.debug).toEqual({ run: true, steps: 'click Add twice', probeRounds: 2 });
   expect(lastPower.mode).toBe('debug');
 });
 
@@ -77,7 +77,7 @@ test('a preselected Debug mode is for that request only; a Change request has no
   const p = dialog();
   type('it crashes on start');
   btn('Ask AI')!.click();
-  expect((await p)?.debug).toEqual({ run: false, probeRounds: 2 });
+  expect((await p)?.debug).toEqual({ run: true, probeRounds: 2 });
   expect(lastPower.mode).toBe('change');
   const q = dialog();
   type('add a Save button');
@@ -85,7 +85,7 @@ test('a preselected Debug mode is for that request only; a Change request has no
   expect((await q)?.debug).toBeUndefined();
 });
 
-test('the run choice shows only for a form with a GameView, and can be turned off', async () => {
+test('the run choice is on by default and can be turned off', async () => {
   const form = withGame().forms[0];
   const p = dialog({ form });
   type('selection is broken');
@@ -182,12 +182,12 @@ test('"Let the AI look first" follows the Effort until picked, is code mode only
   effort.value = 'max'; effort.dispatchEvent(new Event('change'));
   expect(probes.value).toBe('1');
   btn('Ask AI')!.click();
-  expect((await p)?.debug).toEqual({ run: false, probeRounds: 1 });
+  expect((await p)?.debug).toEqual({ run: true, probeRounds: 1 });
 
   const q = showRequestDialog(document, { itemName: 'Form1', form: null, codeMode: false, vision: false, formPictureDefault: false,
     backend: {} as any, renderFormPicture: async () => null });
   type('the total is wrong');
   expect((document.querySelector('.ai-probes-row') as HTMLElement).style.display).toBe('none');
   btn('Ask AI')!.click();
-  expect((await q)?.debug).toEqual({ run: false });
+  expect((await q)?.debug).toEqual({ run: true });
 });

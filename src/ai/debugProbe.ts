@@ -13,26 +13,24 @@
 //   ? gTotal, lblTotal.Caption              read expressions inside the module the request is about
 //   END PROBE
 import type { Backend } from '../backend/backend';
-import type { ControlDef, Project } from '../model/types';
+import type { Project } from '../model/types';
 import { listProcedures, type ProcInfo } from '../model/procedures';
-import { clickControl, controlNamed, ref, vbString } from './runAndFix';
+import { keyCode, MAX_WAIT_MS, parseStep, playStep, type InputStep } from './inputSteps';
+import { vbString } from './runAndFix';
 import { openTry, settle } from './tryRun';
+
+export { keyCode, MAX_WAIT_MS };
 
 export type ProbeAt = 'start' | 'end' | { before: string };
 export type ProbeLine =
   | { kind: 'trace'; proc: string; module?: string; text: string }
   | { kind: 'print'; proc: string; module?: string; at: ProbeAt; exprs: string[]; text: string }
   | { kind: 'read'; exprs: string[]; text: string }
-  | { kind: 'click' | 'dblclick'; control: string; text: string }
-  | { kind: 'type'; control: string; value: string; text: string }
-  | { kind: 'key'; key: string; code: number; times: number; text: string }
-  | { kind: 'mouse'; button: 1 | 2; x: number; y: number; to?: [number, number]; text: string }
-  | { kind: 'wait'; ms: number; text: string };
+  | InputStep;
 export interface Probe { lines: ProbeLine[]; bad: string[] }
 
 /** The most lines of a PROBE block that are used, the longest wait, and how long one probe may run in all (ms). */
 export const MAX_PROBE_LINES = 30;
-export const MAX_WAIT_MS = 5000;
 export const PROBE_DEADLINE_MS = 15000;
 /** The most lines and characters of a report. */
 export const MAX_REPORT_LINES = 80;
@@ -42,20 +40,6 @@ export const PROBE_WARMUP_MS = 600;
 export const PROBE_STEP_MS = 250;
 /** Marks the Debug.Print lines VibeBasic added, so the report tells them from the program's own. */
 const MARK = '\u0002';
-
-const KEYS: Record<string, number> = {
-  left: 37, up: 38, right: 39, down: 40, space: 32, enter: 13, return: 13, escape: 27, esc: 27, tab: 9, backspace: 8, back: 8,
-  shift: 16, ctrl: 17, control: 17, alt: 18, delete: 46, insert: 45, home: 36, end: 35, pageup: 33, pagedown: 34,
-};
-/** The key code of a key name (Right, vbKeyRight, A, 5, F1), or null. */
-export function keyCode(name: string): number | null {
-  const k = name.trim().replace(/^vbKey/i, '').toLowerCase();
-  if (k in KEYS) return KEYS[k];
-  if (/^[a-z]$/.test(k)) return k.toUpperCase().charCodeAt(0);
-  if (/^[0-9]$/.test(k)) return k.charCodeAt(0);
-  const f = /^f([1-9]|1[0-2])$/.exec(k);
-  return f ? 111 + Number(f[1]) : null;
-}
 
 /** `text` without a ' comment (a ' inside a string stays). */
 function withoutComment(text: string): string {
@@ -103,21 +87,8 @@ function parseLine(raw: string): ProbeLine | string {
     const exprs = splitExprs(m[1]);
     return exprs.length ? { kind: 'read', exprs, text } : 'nothing to read';
   }
-  if ((m = /^(click|dblclick)\s+(\w+(?:\(\d+\))?)$/i.exec(text))) return { kind: m[1].toLowerCase() as 'click' | 'dblclick', control: m[2], text };
-  if ((m = /^type\s+(\w+(?:\(\d+\))?)\s+"((?:[^"]|"")*)"$/i.exec(text))) return { kind: 'type', control: m[1], value: m[2].replace(/""/g, '"'), text };
-  if ((m = /^key\s+(\w+)(?:\s*x\s*(\d+))?$/i.exec(text))) {
-    const code = keyCode(m[1]);
-    return code === null ? `unknown key ${m[1]}` : { kind: 'key', key: m[1], code, times: Math.min(20, Math.max(1, Number(m[2] ?? 1))), text };
-  }
-  if ((m = /^mouse\s+(click|right|drag)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+(?:to\s+)?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?))?$/i.exec(text))) {
-    const drag = m[1].toLowerCase() === 'drag';
-    if (drag !== (m[4] !== undefined)) return drag ? 'mouse drag needs two points: mouse drag x1, y1 to x2, y2' : 'a mouse click has one point';
-    return { kind: 'mouse', button: m[1].toLowerCase() === 'right' ? 2 : 1, x: Number(m[2]), y: Number(m[3]), ...(drag ? { to: [Number(m[4]), Number(m[5])] as [number, number] } : {}), text };
-  }
-  if ((m = /^wait\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds?)?$/i.exec(text))) {
-    const ms = /^ms$/i.test(m[2] ?? '') ? Number(m[1]) : Number(m[1]) * 1000;
-    return { kind: 'wait', ms: Math.min(MAX_WAIT_MS, ms), text };
-  }
+  const step = parseStep(text);
+  if (step) return step;
   return 'not a probe command';
 }
 
@@ -271,9 +242,6 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
   } });
   const stepMs = o.stepMs ?? PROBE_STEP_MS;
   const deadline = Date.now() + PROBE_DEADLINE_MS;
-  const gameDef = form?.controls.find(c => c.type === 'GameView');
-  const canvas = () => (gameDef ? t.box.querySelector<HTMLElement>(`[data-control-id="${gameDef.id}"] canvas`) : null);
-  const game = (detail: Record<string, unknown>) => canvas()?.dispatchEvent(new CustomEvent('vbuseraction', { bubbles: true, detail }));
   const stopped = () => o.signal?.aborted || t.ended() || !!t.found() || Date.now() > deadline;
   let timedOut = false;
   /** The last input played (empty: none yet), to say after what the program ended. */
@@ -294,42 +262,9 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
       o.onStep?.(line.text);
       log.push(`> ${line.text}`);
       lastAction = line.text;
-      const control = (name: string): ControlDef | undefined => {
-        const c = form ? controlNamed(form, name) : undefined;
-        if (!c) log.push(`  (there is no control ${name} on ${form?.name ?? 'the form'})`);
-        return c;
-      };
-      if (line.kind === 'click' || line.kind === 'dblclick') {
-        const c = control(line.control);
-        if (c && form) {
-          await clickControl(t, form.name, c);
-          if (line.kind === 'dblclick') await t.session.fire(form.name, `${ref(c).replace(/\(.*$/, '')}_DblClick`, []).catch(() => {});
-        }
-      } else if (line.kind === 'type') {
-        const c = control(line.control);
-        if (c && form) await t.session.immediate(`${form.name}.${ref(c)}.Text = ${vbString(line.value)}`).catch(() => '');
-      } else if (line.kind === 'key' || line.kind === 'mouse') {
-        if (!canvas()) { log.push('  (keys and the mouse are played in a GameView only, and this form has none)'); continue; }
-        if (line.kind === 'key') {
-          for (let i = 0; i < line.times; i++) {
-            game({ verb: 'key', code: line.code, down: true, shift: 0 });
-            await settle(60);
-            game({ verb: 'key', code: line.code, down: false, shift: 0 });
-            await settle(30);
-          }
-        } else {
-          const { button, x, y, to } = line;
-          game({ verb: 'mouse', kind: 'down', button, shift: 0, x, y });
-          await settle(30);
-          if (to) {
-            game({ verb: 'mouse', kind: 'move', button: 0, shift: 0, x: (x + to[0]) / 2, y: (y + to[1]) / 2 });
-            await settle(30);
-            game({ verb: 'mouse', kind: 'move', button: 0, shift: 0, x: to[0], y: to[1] });
-            await settle(30);
-          }
-          game({ verb: 'mouse', kind: 'up', button, shift: 0, x: to?.[0] ?? x, y: to?.[1] ?? y, ...(to || button === 2 ? { click: false } : {}) });
-        }
-      } else if (line.kind === 'wait') { await settle(line.ms); continue; }
+      if (form) await playStep(t, form, line, log);
+      else log.push('  (there is no form to play it on)');
+      if (line.kind === 'wait') continue;
       await settle(stepMs);
     }
     if (!stopped()) await settle(stepMs);

@@ -192,9 +192,9 @@ test('the probe rounds stop at the limit, and None sends no probe instructions',
   await vi.waitFor(() => expect(b.aiChat).toHaveBeenCalledTimes(2), { timeout: 8000 });
   expect(msgs(b, 1).at(-1)!.content).toContain('No more probes: answer with the fix now');
   // the second PROBE answer is not run: it is shown as the AI's answer
-  await vi.waitFor(() => expect(btn('OK') ?? btn('Close') ?? btn('Cancel')).toBeTruthy(), { timeout: 8000 });
+  await vi.waitFor(() => expect(document.body.textContent).toMatch(/AI Answer|AI Suggestion/), { timeout: 8000 });
   expect(b.aiChat).toHaveBeenCalledTimes(2);
-  (btn('Cancel') ?? btn('Close') ?? btn('OK'))!.click();
+  (btn('Close') ?? btn('Cancel') ?? btn('OK'))!.click();
   await done;
 
   const p2 = adder();
@@ -202,10 +202,10 @@ test('the probe rounds stop at the limit, and None sends no probe instructions',
   const done2 = askDebug(p2, b2, 'the total is wrong', '0');
   await vi.waitFor(() => expect(b2.aiChat).toHaveBeenCalled(), { timeout: 8000 });
   expect(msgs(b2, 0).at(-1)!.content).not.toContain('PROBE');
-  await vi.waitFor(() => expect(btn('Cancel')).toBeTruthy(), { timeout: 8000 });
+  await vi.waitFor(() => expect(document.body.textContent).toContain('AI Suggestion'), { timeout: 8000 });
   btn('Cancel')!.click();
   await done2;
-});
+}, 20000);
 
 test('a program that ends by itself says so, after the last input', async () => {
   const p = adder(CODE.replace('    AddTo 1\n', '    AddTo 1\n    End\n'));
