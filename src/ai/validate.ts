@@ -4,7 +4,7 @@
 import { gfxExprs, type Expr, type MissingArg, type ModuleAst, type Param, type PrintItem, type ProcDecl, type Stmt, type VBTypeName } from '../lang/ast';
 import { BUILTINS, CANONICAL_NAMES, PROG_IDS } from '../lang/builtins';
 import { formEvents, formObjectName } from '../model/mdi';
-import { compileProblems, type CheckModule } from '../lang/compileCheck';
+import { compileProblems, signatureProblem, type CheckModule } from '../lang/compileCheck';
 import { parseModuleLenient } from '../lang/parser';
 import { TYPE_KEYWORDS } from '../lang/parseStatements';
 import { CONTROL_TYPES, getPropDef } from '../model/controls';
@@ -31,36 +31,11 @@ for (const td of Object.values(CONTROL_TYPES)) for (const e of td.events) KNOWN_
 // ---------------------------------------------------------------------------------------------------------------
 // Event signatures
 
-interface SigParam { text: string; type?: VBTypeName }
-const INDEX_PARAM: SigParam = { text: 'Index As Integer', type: 'Integer' };
-
-/** 'KeyCode As Integer, Shift As Integer' (the registry's parameter list) -> the parameters, with the type when it is a plain type. */
-function signature(params: string): SigParam[] {
-  return params.split(',').map(t => t.trim()).filter(Boolean).map(text => {
-    const m = /\bAs\s+(\w+)$/i.exec(text);
-    return { text, type: m ? TYPE_KEYWORDS[lc(m[1])] : undefined };
-  });
-}
-
 /** The last line of a procedure header (a header may continue over lines with ` _`). */
 function headerEnd(lines: string[], line: number): number {
   let end = line;
   while (/\s_\s*$/.test(lines[end - 1] ?? '')) end++;
   return end;
-}
-
-/**
- * "Form_KeyPress needs (KeyAscii As Integer)." when the declared parameters differ from what the event passes in
- * number, or in a type that is declared; names may differ. `array` is undefined when it is not known whether the
- * control is an array: both forms are then accepted.
- */
-function signatureProblem(procName: string, declared: Param[], params: string, array: boolean | undefined): string | null {
-  const base = signature(params);
-  const fits = (expected: SigParam[]) => declared.length === expected.length && declared.every((p, i) =>
-    typeof p.type !== 'string' || expected[i].type === undefined || p.type === expected[i].type);
-  const options = array === undefined ? [base, [INDEX_PARAM, ...base]] : [array ? [INDEX_PARAM, ...base] : base];
-  if (options.some(fits)) return null;
-  return `${procName} needs (${options[options.length - 1].map(p => p.text).join(', ')}).`;
 }
 
 const eventsOf = (type: ControlType): Set<string> => new Set(CONTROL_TYPES[type].events.map(e => e.name.toLowerCase()));

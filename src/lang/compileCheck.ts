@@ -1,15 +1,52 @@
 // The compile errors VB6 finds in a whole program before it runs, beyond syntax: a variable of another type passed to a
 // typed ByRef parameter, an array or record passed in its own parentheses, New of anything but a class (a class module
-// or a built-in class such as Collection), LSet / RSet of a record, and RaiseEvent of an event the module does not declare. The interpreter raises the same errors when the statement runs (exec.ts bindParams, eval.ts bindArgs
-// and objectFactory, exec.ts execStringStmt); this pass finds them all at once, before the program starts (Program) and in
+// or a built-in class such as Collection), LSet / RSet of a record, RaiseEvent of an event the module does not declare, and an
+// event procedure (`Command1_Click`) whose parameters do not match its event. The interpreter raises the same errors when the
+// statement runs (exec.ts bindParams, eval.ts bindArgs and objectFactory, exec.ts execStringStmt); this pass finds them all at once, before the program starts (Program) and in
 // AI code (src/ai/validate.ts).
 //
 // Every rule stays silent when it is not sure: a name it cannot resolve to a declared variable, a callee that may be
 // something else than a procedure, a type it does not know.
 import { argNames, argumentIndex, gfxExprs, type Expr, type MissingArg, type ModuleAst, type Param, type PrintItem, type ProcDecl, type Stmt, type VarDecl, type VBTypeName } from './ast';
 import { BUILTIN_CLASSES } from './builtins';
+import { TYPE_KEYWORDS } from './parseStatements';
 
-export interface CheckModule { name: string; kind: 'form' | 'module' | 'class'; ast: ModuleAst }
+export interface CheckModule {
+  name: string; kind: 'form' | 'module' | 'class'; ast: ModuleAst;
+  /**
+   * The event procedures the module's objects have (a form's own events and its controls'), by lower-case procedure name
+   * (`command1_click`), with the parameters the event passes (`Index As Integer, ...` included for a control array).
+   */
+  eventParams?: ReadonlyMap<string, string>;
+}
+
+interface SigParam { text: string; type?: VBTypeName }
+const INDEX_PARAM: SigParam = { text: 'Index As Integer', type: 'Integer' };
+
+/** 'KeyCode As Integer, Shift As Integer' (the registry's parameter list) -> the parameters, with the type when it is a plain type. */
+function signature(params: string): SigParam[] {
+  return params.split(',').map(t => t.trim()).filter(Boolean).map(text => {
+    const m = /\bAs\s+(\w+)$/i.exec(text);
+    return { text, type: m ? TYPE_KEYWORDS[m[1].toLowerCase()] : undefined };
+  });
+}
+
+/**
+ * "Form_KeyPress needs (KeyAscii As Integer)." when the declared parameters differ from what the event passes in
+ * number, or in a type that is declared; names may differ. `array` is undefined when it is not known whether the
+ * control is an array: both forms are then accepted; true puts `Index As Integer` first.
+ */
+export function signatureProblem(procName: string, declared: Param[], params: string, array: boolean | undefined): string | null {
+  const base = signature(params);
+  const fits = (expected: SigParam[]) => declared.length === expected.length && declared.every((p, i) =>
+    typeof p.type !== 'string' || expected[i].type === undefined || p.type === expected[i].type);
+  const options = array === undefined ? [base, [INDEX_PARAM, ...base]] : [array ? [INDEX_PARAM, ...base] : base];
+  if (options.some(fits)) return null;
+  return `${procName} needs (${options[options.length - 1].map(p => p.text).join(', ')}).`;
+}
+
+/** VB6's compile error for an event procedure declared with other parameters than its event passes. */
+export const EVENT_MISMATCH = 'Procedure declaration does not match description of event or procedure having the same name';
 
 export interface CompileProblem {
   module: string;
@@ -121,6 +158,10 @@ export function compileProblems(modules: CheckModule[], opts: CompileCheckOption
     for (const proc of m.ast.procedures) {
       if (opts.only && !opts.only(m, proc)) continue;
       const unknown = opts.unknownLocals?.(m, proc) ?? new Set<string>();
+      // the event passes other arguments than the procedure takes: VB6 refuses to compile it (at run time it would be error 450)
+      const eventParams = proc.kind === 'sub' && !proc.property ? m.eventParams?.get(lc(proc.name)) : undefined;
+      const wrong = eventParams !== undefined ? signatureProblem(proc.name, proc.params, eventParams, false) : null;
+      if (wrong) report(proc.line, `${EVENT_MISMATCH}: ${wrong}`, `${EVENT_MISMATCH}: ${wrong}`);
       // the procedure's own names: parameters, Dim / Static / ReDim anywhere in it, constants (VB6 scope is the procedure)
       const locals = new Map<string, VarInfo | null>();
       for (const p of proc.params) locals.set(lc(p.name), { type: resolveType(p.type, m), isArray: p.isArray || !!p.paramArray });

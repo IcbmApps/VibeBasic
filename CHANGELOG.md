@@ -29,6 +29,7 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 - Describe with AI in the sprite and sound designers asks again at the server's default thinking level when the AI thinks until its budget is used up without answering. A model at Thinking "Low" can do that on a short request. Its budget is now 16K tokens, because drawing a grid can take a model 8K tokens of thinking.
 
 ### Fixed
+- An event procedure declared with other parameters than its event passes, such as `Private Sub Game1_Tick()` (Tick passes `ByVal DeltaTime As Single`) or `Private Sub cmd_Click(x As Integer)`, ended the program the first time the event fired: the IDE run showed "Wrong number of arguments" without pointing at the procedure, and the hidden run of Run, Test and Fix and Ask AI's game probe saw no error at all. It is now VB6's compile error before the program starts, with what to write: "Procedure declaration does not match description of event or procedure having the same name: Game1_Tick needs (ByVal DeltaTime As Single)." The IDE run opens the code at the procedure, and the hidden runs report it as the error to fix.
 - `Chr(n)` for a code above 255 now says to use `ChrW(n)`: models wrote `Chr(10084)` for a heart.
 - A property a program makes up on a GameView sprite (`s.PatrolLeft = 20`, `s.Health = 3`) gave run-time error 438 when set in a program; it is now kept on the sprite, as the AI notes say. Found by a live AI platform game.
 

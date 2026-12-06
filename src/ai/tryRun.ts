@@ -8,6 +8,8 @@ import type { Project } from '../model/types';
 import type { FileDialogRequest } from '../run/commonDialog';
 import { InlineFormHost } from '../run/inlineFormHost';
 import { RunSession } from '../run/session';
+import { VBSyntaxError } from '../lang/errors';
+import { listProcedures } from '../model/procedures';
 import type { ErrorToFix } from './askDialog';
 import { lineOperands } from './context';
 
@@ -102,7 +104,7 @@ export function openTry(project: Project, base: Backend, doc: Document, o: { onP
   let ended = false;
   const items = [...p.forms, ...p.modules];
   const host = new TryHost(box, sandbox.backend);
-  const session: RunSession = new RunSession(p, host, {
+  const open = (proj: Project): RunSession => new RunSession(proj, host, {
     debugPrint: text => { o.onPrint?.(text); }, onEnded: () => { ended = true; }, appPath: appPath(), silent: true,
     readFile: async () => { throw new Error('ENOENT'); },
     onBreak: async info => {
@@ -127,6 +129,24 @@ export function openTry(project: Project, base: Backend, doc: Document, o: { onP
       return 'end';
     },
   }, 'ide');
+  let session: RunSession;
+  try {
+    session = open(p);
+  } catch (e) {
+    // a compile error found before the run (an event procedure with the wrong parameters ...): that is the error found, and the
+    // try goes on with the forms but no code, so the callers' steps (start, Immediate, clicks) find nothing to do
+    if (!(e instanceof VBSyntaxError)) throw e;
+    const item = items.find(x => x.name.toLowerCase() === e.moduleName?.toLowerCase());
+    if (item) {
+      const procName = listProcedures(item.code).find(x => e.line >= x.line && e.line <= x.endLine)?.name ?? null;
+      found = { itemId: item.id, vars: [], error: { number: 0, description: e.message, compile: true, line: e.line, procName } };
+    }
+    ended = true;
+    const empty = structuredClone(p);
+    for (const x of [...empty.forms, ...empty.modules]) x.code = '';
+    empty.subMain = false;
+    session = open(empty);
+  }
   return {
     session, box, messages: host.messages,
     form: p.forms.find(f => f.name.toLowerCase() === p.startupForm.toLowerCase()) ?? p.forms[0],

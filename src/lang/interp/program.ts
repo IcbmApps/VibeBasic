@@ -36,7 +36,11 @@ import {
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** `kind` 'class': a class module (`New Name` makes an object of it). */
-export interface SourceModule { name: string; kind: 'form' | 'module' | 'class'; source: string }
+export interface SourceModule {
+  name: string; kind: 'form' | 'module' | 'class'; source: string;
+  /** A form's event procedures with the parameters their events pass (model/mdi.ts formEventParams): checked before the run. */
+  eventParams?: ReadonlyMap<string, string>;
+}
 export interface ProgramOptions {
   /**
    * Statements between clock checks (default 1000). Without `sliceMs` an
@@ -155,6 +159,8 @@ export class Runtime {
   private readonly sink = (c: RefContainer): void => this.queueDying(c);
   /** The source text each module runs now, by lower-case module name (Edit and Continue compares edits with it). */
   readonly sources = new Map<string, string>();
+  /** A form's event procedures with the parameters their events pass, by lower-case module name (SourceModule.eventParams). */
+  readonly eventParams = new Map<string, ReadonlyMap<string, string>>();
   /** The conditional compilation constants the modules were parsed with (edited code is parsed with them too). */
   readonly condConsts: CondConsts | undefined;
   /** Increased by every commit of Edit and Continue. */
@@ -205,7 +211,8 @@ export class Runtime {
     // objects of class modules can end (Class_Terminate): count references from the start, also in the Collections made first
     if (this.classes.size > 0) startCounting();
     // the compile errors VB6 finds before the program starts (a ByRef type mismatch, New of a record ...)
-    const problem = compileProblems(this.moduleList.map(m => ({ name: m.name, kind: m.kind, ast: m.ast })))[0];
+    for (const src of sources) if (src.eventParams) this.eventParams.set(lc(src.name), src.eventParams);
+    const problem = compileProblems(this.moduleList.map(m => ({ name: m.name, kind: m.kind, ast: m.ast, eventParams: this.eventParams.get(m.key) })))[0];
     if (problem) {
       const e = new VBSyntaxError(problem.message, problem.line, 1);
       e.moduleName = problem.module;

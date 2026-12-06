@@ -39,6 +39,21 @@ export function formEvents(f: Pick<FormDef, 'mdi'>): EventDef[] {
   return f.mdi ? CONTROL_TYPES.Form.events.filter(e => !NOT_MDI_EVENTS.has(lc(e.name))) : CONTROL_TYPES.Form.events;
 }
 
+/**
+ * Every event procedure the form's code may have (`form_load`, `command1_click` ...), by lower-case name, with the parameters the
+ * event passes: `Index As Integer` first for a control array. The compile check holds the code's event procedures against it.
+ */
+export function formEventParams(f: Pick<FormDef, 'mdi' | 'controls'>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of formEvents(f)) out.set(lc(`${formObjectName(f)}_${e.name}`), e.params);
+  for (const c of f.controls) {
+    for (const e of CONTROL_TYPES[c.type]?.events ?? []) {
+      out.set(lc(`${c.name}_${e.name}`), [c.index !== null ? 'Index As Integer' : '', e.params].filter(Boolean).join(', '));
+    }
+  }
+  return out;
+}
+
 /** The controls an MDI form may hold (VB6): those that align to an edge and those without a view at run time. */
 export function mdiAllows(type: ControlType): boolean {
   return type === 'PictureBox' || type === 'Toolbar' || type === 'StatusBar' || type === 'CoolBar' || type === 'Menu'
