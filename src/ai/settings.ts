@@ -25,13 +25,15 @@ export async function loadAiSettings(b: Pick<Backend, 'loadSettings'>): Promise<
   if (r.serverKind !== 'vllm' && r.serverKind !== 'openai') delete r.serverKind;
   if (typeof r.vision !== 'boolean') delete r.vision;
   if (r.formPicture !== 'off') delete r.formPicture;
+  if (typeof r.hardModel === 'string' && r.hardModel.trim()) r.hardModel = r.hardModel.trim(); else delete r.hardModel;
   return r;
 }
 
 export async function saveAiSettings(b: Pick<Backend, 'saveSettings'>, s: AiSettings): Promise<void> {
   await b.saveSettings('ai', { baseUrl: s.baseUrl, model: s.model, apiKey: s.apiKey, thinking: s.thinking, maxTokens: validMaxTokens(s.maxTokens) ? s.maxTokens : DEFAULT_MAX_TOKENS, ...(s.contextTokens ? { contextTokens: s.contextTokens } : {}),
     fastFollowUp: s.fastFollowUp === true, ...(s.serverKind ? { serverKind: s.serverKind } : {}),
-    ...(typeof s.vision === 'boolean' ? { vision: s.vision } : {}), ...(s.formPicture === 'off' ? { formPicture: 'off' } : {}) });
+    ...(typeof s.vision === 'boolean' ? { vision: s.vision } : {}), ...(s.formPicture === 'off' ? { formPicture: 'off' } : {}),
+    ...(s.hardModel?.trim() ? { hardModel: s.hardModel.trim() } : {}) });
 }
 
 /**

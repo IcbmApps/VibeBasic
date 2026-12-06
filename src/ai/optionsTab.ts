@@ -23,6 +23,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
   const d = defaultAiSettings();
   const baseUrl = h('input', { type: 'text', value: d.baseUrl });
   const model = createCombo({ items: [], value: d.model, editable: true, onChange: () => { dirty.model = true; } });
+  const hardModel = createCombo({ items: [], value: '', editable: true, onChange: () => { dirty.hardModel = true; } });
   const thinking = createCombo({ items: THINKING_LEVELS.map(t => THINKING_LABELS[t]), value: THINKING_LABELS[d.thinking], editable: false, onChange: () => { dirty.thinking = true; } });
   const apiKey = h('input', { type: 'password', value: '', autocomplete: 'off' });
   const fast = check('Fast follow-up rounds', false);
@@ -38,7 +39,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
     baseUrl.disabled = apiKey.disabled = value;
     for (const input of model.el.querySelectorAll('input')) input.disabled = value;
   };
-  const dirty = { baseUrl: false, apiKey: false, model: false, thinking: false, fast: false, picture: false, maxTokens: false };
+  const dirty = { baseUrl: false, apiKey: false, model: false, hardModel: false, thinking: false, fast: false, picture: false, maxTokens: false };
   maxTokens.addEventListener('input', () => { dirty.maxTokens = true; });
   baseUrl.addEventListener('input', () => { dirty.baseUrl = true; });
   fast.input.addEventListener('change', () => { dirty.fast = true; });
@@ -58,6 +59,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
     if (!dirty.maxTokens) maxTokens.value = String(s.maxTokens);
     if (!dirty.picture) picture.setValue(PICTURE_LABELS[s.formPicture ?? 'auto']);
     if (!dirty.model) { model.setValue(s.model); if (s.model) model.setItems([s.model]); }
+    if (!dirty.hardModel) { hardModel.setValue(s.hardModel ?? ''); hardModel.setItems(['', ...(s.hardModel ? [s.hardModel] : [])]); }
   }).catch(() => {});
 
   search.addEventListener('click', () => { void (async () => {
@@ -71,6 +73,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
       baseUrl.value = found.baseUrl; dirty.baseUrl = dirty.model = true;
       const previous = model.getValue();
       model.setItems(found.models); model.setValue(found.models.includes(previous) ? previous : found.models[0] ?? '');
+      hardModel.setItems(['', ...found.models]);
       testedUrl = found.baseUrl;
       tested = new Map(found.models.map(id => [id.toLowerCase(), { id, ...(found.kind === 'vLLM' ? { ownedBy: 'vllm' } : {}) }]));
       visionTested.clear();
@@ -89,6 +92,7 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
       const models = list.map(m => m.id);
       tested = new Map(list.map(m => [m.id.toLowerCase(), m]));
       model.setItems(models);
+      hardModel.setItems(['', ...models]);
       const typed = model.getValue().trim();
       const match = models.find(m => m.toLowerCase() === typed.toLowerCase());
       if (match) { if (match !== typed) model.setValue(match); }
@@ -149,12 +153,13 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
   return {
     label: 'AI',
     content: h('div', { class: 'dlgform98' },
-      field('Base URL:', baseUrl), field('Model:', model.el), field('API Key (optional):', apiKey), field('Thinking:', thinking.el),
+      field('Base URL:', baseUrl), field('Model:', model.el), field('Model for hard problems:', hardModel.el), field('API Key (optional):', apiKey), field('Thinking:', thinking.el),
       field('Output budget (tokens):', maxTokens), field('Send form picture:', picture.el), fast.el, h('div', { style: 'display:flex;gap:8px' }, test, search),
       h('div', {}, 'For Ollama on another PC use http://<its IP>:11434/v1'),
       h('div', {}, 'Thinking level is sent to vLLM/Qwen servers. Use Server default for other servers. Ask AI can change it per request.'),
       h('div', {}, 'Reasoning and the final answer share this budget. The context limit also includes input and images.'),
       h('div', {}, 'Fast follow-up rounds: the check-and-fix retry and Change... think Low.'),
+      h('div', {}, 'Model for hard problems (optional, same server): Ask AI picks it, at Effort Thorough, when you ask about the same thing a third time.'),
       h('div', {}, 'Send form picture: Auto shows form mode a picture of the form when the model can see pictures.')),
     validate,
     apply() {
@@ -162,14 +167,14 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
         .then(() => {
           const invalid = validate();
           if (invalid) return messageBox98(doc, { prompt: invalid, title: 'VibeBasic', buttons: 48 }).then(() => {});
-          const url = baseUrl.value.trim(), m = model.getValue().trim();
-          return updateAiSettings(backend, () => ({ baseUrl: url, model: m, apiKey: apiKey.value, thinking: thinkingOf(thinking.getValue()), maxTokens: Number(maxTokens.value), ...testedFor(url, m), fastFollowUp: fast.input.checked,
+          const url = baseUrl.value.trim(), m = model.getValue().trim(), hard = hardModel.getValue().trim();
+          return updateAiSettings(backend, () => ({ baseUrl: url, model: m, ...(hard ? { hardModel: hard } : {}), apiKey: apiKey.value, thinking: thinkingOf(thinking.getValue()), maxTokens: Number(maxTokens.value), ...testedFor(url, m), fastFollowUp: fast.input.checked,
             ...(picture.getValue() === PICTURE_LABELS.off ? { formPicture: 'off' as const } : {}) }));
         })
         .catch(async e => { await messageBox98(doc, { prompt: `Could not save the AI settings: ${e instanceof Error ? e.message : String(e)}`, title: 'VibeBasic', buttons: 48 }); });
     },
     // exposed for tests
-    controls: { maxTokens, baseUrl, model, apiKey, thinking, fast: fast.input, picture, test, testConnection },
+    controls: { maxTokens, baseUrl, model, hardModel, apiKey, thinking, fast: fast.input, picture, test, testConnection },
   };
 }
 

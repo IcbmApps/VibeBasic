@@ -10,6 +10,8 @@ export type AiLogStatus = 'ok' | 'cancelled' | 'error' | 'not understood' | 'loo
 export interface AiLogEntry {
   time: Date; mode: AiLogMode; model: string; seconds: number; status: AiLogStatus;
   requestId?: string; serverRequestId?: string; reasoningEffort?: string; maxTokens?: number;
+  /** The Ask AI Effort of the request (Quick, Normal, Thorough, Maximum), when it had one. */
+  effort?: string;
   promptTokens?: number; completionTokens?: number; reasoningTokens?: number; cachedTokens?: number;
   finishReason?: string; httpStatus?: number; errorKind?: AiErrorKind;
   /** Compatibility fields. Only metadata is retained; reply/reasoning are always empty. */
@@ -43,6 +45,7 @@ export function describeRequest(_baseUrl: string, model: string, _messages: Chat
 export function addAiLogEntry(e: Omit<AiLogEntry, 'time'> & { time?: Date }, _secret = ''): AiLogEntry {
   const entry: AiLogEntry = { time: e.time ?? new Date(), mode: e.mode, model: e.model, seconds: e.seconds, status: e.status,
     requestId: safeId(e.requestId) ?? newAiRequestId(), reasoningEffort: e.reasoningEffort, maxTokens: e.maxTokens,
+    ...(e.effort ? { effort: e.effort } : {}),
     promptTokens: e.promptTokens, completionTokens: e.completionTokens, reasoningTokens: e.reasoningTokens,
     finishReason: e.finishReason, httpStatus: e.httpStatus, sent: '', reply: '', reasoning: '' };
   if (e.error !== undefined) {
@@ -61,7 +64,7 @@ const httpStatusOf = (message: string): number | undefined => {
 };
 const safeFailure = (kind: AiErrorKind, status?: number): string => kind === 'http' ? `HTTP ${status ?? 'error'}` : kind.replaceAll('_', ' ');
 function metadata(e: AiLogEntry): string {
-  return [`Request ID: ${e.requestId}`, `Model: ${e.model}`, `Reasoning effort: ${e.reasoningEffort ?? 'unknown'}`,
+  return [`Request ID: ${e.requestId}`, `Model: ${e.model}`, ...(e.effort ? [`Effort: ${e.effort}`] : []), `Reasoning effort: ${e.reasoningEffort ?? 'unknown'}`,
     `max_tokens: ${e.maxTokens ?? 'not supplied'}`, `Server request ID: ${e.serverRequestId ?? 'not reported'}`,
     `HTTP status: ${e.httpStatus ?? 'not received'}`, `finish_reason: ${e.finishReason ?? 'not reported'}`,
     `Prompt tokens: ${e.promptTokens ?? 'not reported'}`, `Completion tokens: ${e.completionTokens ?? 'not reported'}`,

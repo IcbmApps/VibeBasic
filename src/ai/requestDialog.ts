@@ -28,10 +28,17 @@ export interface AskRequest {
   earlier?: AiNote[];
   /** Ask for a clean rewrite of what the earlier attempts changed instead of another patch. */
   rewrite?: boolean;
+  /** Another model for this request (Options' "Model for hard problems"); undefined: the one in Options. */
+  model?: string;
 }
+
+/** A request asked about this many times before goes out at Effort Thorough and, if there is one, with the model for hard problems. */
+export const ESCALATE_AFTER = 2;
 interface RequestDialogOptions {
   itemName: string; form: FormDef | null; codeMode: boolean; selection?: string; procName?: string;
   model?: string; vision?: boolean;
+  /** Options' "Model for hard problems" (offered in AI power when it is another model). */
+  hardModel?: string;
   /** The Options settings the AI power choices start from. */
   thinking?: Thinking; maxTokens?: number;
   /** The model's context size in tokens (as the server reports it now, or later); the output budgets offered stay below it. */
@@ -96,12 +103,15 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   const earlierList = h('ol', { class: 'ai-earlier-list' });
   const earlierBox = h('fieldset', { class: 'ai-earlier', hidden: true }, h('legend', {}, 'Asked before'),
     h('div', { class: 'ai-context-note' }, 'Answers to these requests were applied, and you are asking again:'), earlierList, tellEarlier.el, rewrite.el);
+  // filled in below, once the AI power controls exist (findEarlier runs only as the user types)
+  let escalate = () => {};
   let earlier: AiNote[] = [];
   const findEarlier = () => {
     earlier = o.earlierFor?.(box.value) ?? [];
     earlierBox.hidden = !earlier.length;
     earlierList.replaceChildren(...earlier.map(n => h('li', { title: n.changed.length ? `Changed ${n.changed.join(', ')}` : '' },
       `${new Date(n.time).toLocaleDateString()}: ${n.request.length > 90 ? `${n.request.slice(0, 87)}...` : n.request}`)));
+    escalate();
   };
   box.addEventListener('input', findEarlier);
   const effort = h('select', { class: 'ai-effort', 'aria-label': 'Effort' }, ...EFFORT_LEVELS.map(e => h('option', { value: e }, EFFORT_LABELS[e])));
@@ -148,6 +158,29 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   thinking.addEventListener('change', updatePower);
   effort.addEventListener('change', () => { updatePower(); fillBudgets(checkingLimit); });
   updatePower();
+  // asked again and again: Effort Thorough and the model for hard problems, unless the user picks otherwise
+  const hard = o.hardModel && o.hardModel.toLowerCase() !== (o.model ?? '').toLowerCase() ? o.hardModel : '';
+  const useHard = check(`Use ${hard} (model for hard problems)`, false);
+  if (!hard) useHard.el.style.display = 'none';
+  const escalateNote = h('div', { class: 'ai-context-note ai-escalate-note' });
+  earlierBox.append(escalateNote);
+  let effortTouched = false, hardTouched = false, autoEffort: EffortLevel | null = null;
+  effort.addEventListener('change', () => { effortTouched = true; escalate(); });
+  useHard.input.addEventListener('change', () => { hardTouched = true; escalate(); });
+  escalate = () => {
+    const on = earlier.length >= ESCALATE_AFTER;
+    if (on && !effortTouched && autoEffort === null && (effort.value === 'quick' || effort.value === 'normal')) {
+      autoEffort = effort.value as EffortLevel; effort.value = 'thorough'; updatePower(); fillBudgets(checkingLimit);
+    } else if (!on && autoEffort !== null) {
+      if (!effortTouched) { effort.value = autoEffort; updatePower(); fillBudgets(checkingLimit); }
+      autoEffort = null;
+    }
+    if (hard && !hardTouched) useHard.input.checked = on;
+    const using = [...(effort.value === 'thorough' || effort.value === 'max' ? [`Effort ${EFFORT_LABELS[effort.value as EffortLevel]}`] : []),
+      ...(hard && useHard.input.checked ? [hard] : [])];
+    escalateNote.textContent = !on ? '' : using.length ? `Asked ${earlier.length} times before, so this request uses ${using.join(' and ')}.`
+      : `Asked ${earlier.length} times before. A higher Effort or a stronger model may help.`;
+  };
   const thumbnail = h('div', { class: 'ai-form-attachment' });
   const referencesEl = h('div', { class: 'ai-reference-list' });
   const status = h('div', { class: 'ai-attachment-status', role: 'status', 'aria-live': 'polite' });
@@ -175,7 +208,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     earlierBox,
     h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, sprites.el),
     h('fieldset', { class: 'ai-power' }, h('legend', {}, 'AI power'),
-      h('label', { class: 'ai-power-row' }, 'Effort:', effort), effortNote,
+      h('label', { class: 'ai-power-row' }, 'Effort:', effort), effortNote, useHard.el,
       h('label', { class: 'ai-power-row' }, 'Thinking:', thinking), h('label', { class: 'ai-power-row' }, 'Output budget:', budget), limitNote, powerNote),
     h('fieldset', {}, h('legend', {}, 'Context to send'), summary, details),
     h('div', { class: 'ai-request-model' }, h('span', { class: 'ai-model-status' }, `Model: ${o.model || 'configured AI server'}`), visionStatus));
@@ -264,9 +297,11 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   }
   active = false;
   if (result !== 'ok' || !box.value.trim()) return null;
-  lastPower.thinking = thinking.value as Thinking | ''; lastPower.maxTokens = budget.value; lastPower.effort = effort.value as EffortLevel;
   findEarlier();
+  // a raised Effort is for this request only: the next dialog starts from the one the user picked
+  lastPower.thinking = thinking.value as Thinking | ''; lastPower.maxTokens = budget.value; lastPower.effort = !effortTouched && autoEffort ? autoEffort : effort.value as EffortLevel;
   return { prompt: box.value.trim(),
+    ...(hard && useHard.input.checked ? { model: hard } : {}),
     ...(earlier.length && tellEarlier.input.checked ? { earlier } : {}),
     ...(earlier.length && rewrite.input.checked ? { rewrite: true } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,

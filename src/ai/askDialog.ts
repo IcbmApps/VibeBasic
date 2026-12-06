@@ -260,7 +260,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
   const form = project.forms.find(f => f.id === itemId) ?? null;
   const proc = codeWin ? listProcedures(codeWin.getSource()).find(p => codeWin.getCursorLine() >= p.line && codeWin.getCursorLine() <= p.endLine) : undefined;
   const request = customPrompt === undefined ? await showRequestDialog(doc, {
-    itemName: item.name, model: stored.model, thinking: stored.thinking, maxTokens: stored.maxTokens, contextTokens: limit, form, codeMode, selection: codeWin?.getSelection?.()?.text, procName: proc?.name,
+    itemName: item.name, model: stored.model, hardModel: stored.hardModel, thinking: stored.thinking, maxTokens: stored.maxTokens, contextTokens: limit, form, codeMode, selection: codeWin?.getSelection?.()?.text, procName: proc?.name,
     vision: imagesAvailable(stored) ? stored.vision : false, detected: detecting.done,
     formPictureDefault: stored.formPicture !== 'off', backend,
     earlierFor: text => earlierAttempts(project, itemId, text, proc?.name),
@@ -278,6 +278,8 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     settings = withEffort(settings, request ? request.effort : o.effort?.(), request?.thinking);
     if (request) settings = { ...settings, formPicture: request.formPicture || request.references.length ? undefined : 'off',
       ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}) };
+    // the model for hard problems: same server, but its context size and whether it sees pictures are not known
+    if (request?.model && request.model !== settings.model) settings = { ...settings, model: request.model, contextTokens: undefined, vision: undefined };
     // the AI Wizard at Thorough or Maximum plans first; a plan that failed leaves the request as it was
     let plan: WizardPlan | undefined;
     if (o.plan && !codeMode && effortProfile(settings.effort).plan) {
@@ -668,7 +670,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     const requestId = newAiRequestId();
     let response: AiResponseMetadata = {};
     const entry = addAiLogEntry({
-      requestId, reasoningEffort: level ?? 'server', maxTokens: x.maxTokens,
+      requestId, reasoningEffort: level ?? 'server', maxTokens: x.maxTokens, effort: settings.effort ?? 'normal',
       mode, model: settings.model, seconds: 0, status: 'ok', reply: '', reasoning: '',
       sent: describeRequest(settings.baseUrl, settings.model, messages, {
         reasoning_effort: level, max_tokens: x.maxTokens,
