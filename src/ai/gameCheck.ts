@@ -3,9 +3,11 @@
 // - ScreenWidth / ScreenHeight in twips (the form description's Width=9600 copied into the game's pixels);
 // - a look literal that would quietly show as text ("triangle:20:red", "circle:big:red");
 // - a Sprite property that does not exist and is never assigned (s.Position), with the closest real one;
-// - a Sprite variable that is used but never Set (no AddSprite in Form_Load: error 91 in the first Tick).
+// - a Sprite variable that is used but never Set (no AddSprite in Form_Load: error 91 in the first Tick);
+// - the camera added to a mouse position, which is already in the world (cameraCheck.ts).
 // Looks and names made at run time (variables, concatenations) are not checked.
 import { closest } from '../audio/recipe';
+import { cameraMouseProblems } from './cameraCheck';
 import { gameScreen, lookProblem } from '../model/game';
 import { twipsToPx } from '../model/twips';
 import type { ControlDef, FormDef } from '../model/types';
@@ -128,5 +130,6 @@ export function gameProblems(form: FormDef | null, code: string, allCode = code)
     const game = [...games.values()][0].name;
     report(`${name} is used but never Set, so it is Nothing (run-time error 91). Create it first, such as Set ${name} = ${game}.AddSprite("${name}", "box:32:white", 100, 100) in Form_Load.`);
   }
+  for (const m of cameraMouseProblems([...games.values()], code, allCode)) report(m);
   return out;
 }
