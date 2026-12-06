@@ -142,11 +142,15 @@ export const GAME_NOTES = [
   'Game1:',
   '- Sprite("name") (the first, or Nothing), Sprites("nameOrTag") (For Each s In Game1.Sprites("rock")), Count("nameOrTag"), Remove "nameOrTag", Clear,'
     + ' Touching(s, "nameOrTag"), SpriteAt(x, y), Nearest("nameOrTag", x, y).',
-  '- Keys: KeyDown(vbKeyLeft) (held now), KeyPressed(vbKeySpace) (pressed since the last Tick), KeyReleased. Mouse in game px: MouseX, MouseY, MouseButton,'
+  '- Keys: KeyDown(vbKeyLeft) (held now), KeyPressed(vbKeySpace) (pressed since the last Tick), KeyReleased. Mouse: MouseX, MouseY, MouseButton,'
     + ' Game1_Click, Game1_MouseDown / MouseUp / MouseMove(Button As Integer, Shift As Integer, X As Single, Y As Single).',
+  '- MouseX, MouseY and the X, Y of the mouse events are world positions: the camera (CameraX, CameraY) and Zoom are already applied, so compare them'
+    + ' directly with sprite X, Y, SpriteAt or Nearest. Never add CameraX or CameraY to them.',
   '- Drawing on the screen lasts one frame, so call it in Tick every time: DrawText x, y, text, [color], [size], DrawLine x1, y1, x2, y2, [color], [width],'
-    + ' DrawRect x, y, w, h, [color], [filled], DrawCircle x, y, radius, [color], [filled]. What is drawn after Game1.Stop stays.',
-  '- Camera: Follow s, CameraX, CameraY, Zoom, WorldWidth, WorldHeight (camera limits). Also Start, Stop, Running, FPS, Time (seconds), Distance(x1, y1, x2, y2).',
+    + ' DrawRect x, y, w, h, [color], [filled], DrawCircle x, y, radius, [color], [filled]. What is drawn after Game1.Stop stays.'
+    + ' Drawing is in screen px and ignores the camera: to draw at a world position use ((x - Game1.CameraX) * Game1.Zoom, (y - Game1.CameraY) * Game1.Zoom).',
+  '- Camera: Follow s, CameraX, CameraY (the world position at the left and top edge of the view; setting them scrolls), Zoom, WorldWidth, WorldHeight'
+    + ' (camera limits). With no camera code the world is the screen. Also Start, Stop, Running, FPS, Time (seconds), Distance(x1, y1, x2, y2).',
   '- Game1_Collision(ByVal A As Object, ByVal B As Object) is raised once when two sprites start to overlap. A is the older one, so check both, as the example does.',
   '- Colours: "red", "#rrggbb" or RGB(...).',
   SPRITE_NOTES,
