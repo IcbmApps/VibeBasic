@@ -1,5 +1,6 @@
 import type { Backend } from '../backend/backend';
 import { SOUND_INSTRUCTION } from './soundNotes';
+import { SPRITE_INSTRUCTION } from './spriteNotes';
 import type { FormDef } from '../model/types';
 import { check } from '../ide/projectDialogs';
 import { h } from '../ui98/dom';
@@ -17,6 +18,8 @@ export interface AskRequest {
   minimal: boolean; preserveLayout: boolean; explain: boolean;
   /** Add sound effects with a SoundFX (the notes go with the request). */
   sound?: boolean;
+  /** Give the sprites pixel-art looks (the GameView notes go with the request). */
+  sprites?: boolean;
   /** Thinking level and output budget for this request only; undefined: as the Effort says, else as in Tools > Options > AI. */
   thinking?: Thinking; maxTokens?: number;
   /** How hard the AI works on this request (effortLevels.ts). */
@@ -74,6 +77,12 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   const sound = check('Add sound effects (SoundFX)', false);
   sound.input.disabled = o.codeMode && !hasSfx;
   if (sound.input.disabled) sound.el.title = 'Ask AI on the form to add a SoundFX first; code can only play sounds of one that exists.';
+  // the same for pixel-art sprites: code can only give looks to the sprites of a GameView that exists
+  const hasGame = !!o.form?.controls.some(c => c.type === 'GameView');
+  const sprites = check('Pixel-art sprites (GameView)', false);
+  sprites.input.disabled = o.codeMode && !hasGame;
+  sprites.el.title = sprites.input.disabled ? 'Ask AI on the form to add a GameView first; sprites live in a GameView.'
+    : 'Players, enemies and items get looks such as "sprite:alien:color=red", drawn as pixel art (Tools > Sprite Designer edits them).';
   const effort = h('select', { class: 'ai-effort', 'aria-label': 'Effort' }, ...EFFORT_LEVELS.map(e => h('option', { value: e }, EFFORT_LABELS[e])));
   effort.value = lastPower.effort;
   const effortNote = h('div', { class: 'ai-context-note ai-effort-note' });
@@ -142,7 +151,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
       ...(!o.form ? [h('div', { class: 'ai-context-note' }, 'No form belongs to this code file. You can still attach reference images.')] : []),
       h('div', { class: 'ai-attachments' }, thumbnail, referencesEl), add,
       h('div', { class: 'ai-context-note' }, 'Reference images: PNG, JPEG or WebP · up to 2 files · 5 MiB each. Click an image to enlarge.'), status),
-    h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el),
+    h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, sprites.el),
     h('fieldset', { class: 'ai-power' }, h('legend', {}, 'AI power'),
       h('label', { class: 'ai-power-row' }, 'Effort:', effort), effortNote,
       h('label', { class: 'ai-power-row' }, 'Thinking:', thinking), h('label', { class: 'ai-power-row' }, 'Output budget:', budget), limitNote, powerNote),
@@ -237,6 +246,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   return { prompt: box.value.trim(), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),
+    ...(sprites.input.checked ? { sprites: true } : {}),
     effort: effort.value as EffortLevel,
     ...(thinking.value ? { thinking: thinking.value as Thinking } : {}),
     ...(budget.value === 'max' && context ? { maxTokens: context } : budget.value && budget.value !== 'max' ? { maxTokens: Number(budget.value) } : {}) };
@@ -251,6 +261,7 @@ export function requestInstructions(request: AskRequest, procName?: string): str
     request.preserveLayout ? 'Preserve the existing layout, control positions and sizes unless the request explicitly requires changing them.' : '',
     request.scope === 'form' ? 'Set fixed appearance (fonts, colors and captions) in design-time ops, not only in Form_Load, so the designer matches the running program.' : '',
     request.sound ? SOUND_INSTRUCTION : '',
+    request.sprites ? SPRITE_INSTRUCTION : '',
     request.explain ? 'Explain the changes in at most three sentences. In form mode put this in an optional "explanation" string field next to "ops" and "code". In code mode put it outside the code block; this request permits up to three sentences instead of the usual one.' : '',
   ].filter(Boolean);
 }

@@ -3,6 +3,7 @@
 import { gameProblems } from './gameCheck';
 import { soundProblems } from './soundCheck';
 import { SOUND_INSTRUCTION } from './soundNotes';
+import { SPRITE_INSTRUCTION } from './spriteNotes';
 import type { Backend } from '../backend/backend';
 import { showOptions } from '../ide/optionsDialog';
 import type { CodeWindow } from '../ide/codeWindow';
@@ -296,7 +297,9 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const selection = sel && sel.text.trim() && (!request || request.scope === 'selection') ? sel : null;
   // sound effects asked for (Ask AI's box, or the wizard's option): the SoundFX notes go along, unless a plan already carries them
   const sound = (!!request?.sound || prompt.includes(SOUND_INSTRUCTION)) && !prompt.includes('SoundFX notes:');
-  const opts = { contextTokens: settings.contextTokens, selection: selection?.text, sound };
+  // pixel-art sprites asked for: the GameView notes (they hold the sprite looks) go along, unless the plan already carries them
+  const game = (!!request?.sprites || prompt.includes(SPRITE_INSTRUCTION)) && !prompt.includes('GameView notes:');
+  const opts = { contextTokens: settings.contextTokens, selection: selection?.text, sound, game };
   const first = (() => { try { return codeMode ? buildCodeRequest(project, itemId, codeWin!.getCursorLine(), prompt, opts) : buildFormRequest(project, itemId, prompt, opts); } catch { return null; } })();
   if (!first) { await warn(doc, 'Could not build the request.'); return false; }
   if (request) {

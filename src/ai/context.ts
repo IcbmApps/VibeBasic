@@ -1,4 +1,5 @@
 // Builds the text the AI sees: control type reference, form descriptions and chat messages.
+import { SPRITE_NOTES } from './spriteNotes';
 import { projectHasSound, SOUND_NOTES } from './soundNotes';
 import type { Expr, ModuleAst, Param, ProcDecl, VarDecl, VBTypeName } from '../lang/ast';
 import { fileManagerName, isMac, osName, winPaths } from '../platform';
@@ -69,7 +70,7 @@ Dim score As Long, coinWait As Single, gameOver As Boolean
 Private Sub Form_Load()
     Game1.ScreenWidth = 800
     Game1.ScreenHeight = 600
-    Set player = Game1.AddSprite("player", "circle:20:yellow", 400, 300)
+    Set player = Game1.AddSprite("player", "sprite:hero", 400, 300)
     player.Tag = "player"
     coinWait = 1
 End Sub
@@ -83,13 +84,14 @@ Private Sub Game1_Tick(ByVal DeltaTime As Single)
     If Game1.KeyDown(vbKeyRight) Then player.VX = 250
     If Game1.KeyDown(vbKeyUp) Then player.VY = -250
     If Game1.KeyDown(vbKeyDown) Then player.VY = 250
+    If player.VX <> 0 Or player.VY <> 0 Then player.Animate "walk" Else player.Animate "idle"
     If player.Left < 0 Then player.Left = 0
     If player.Right > 800 Then player.Right = 800
     If player.Top < 0 Then player.Top = 0
     If player.Bottom > 600 Then player.Bottom = 600
     coinWait = coinWait - DeltaTime
     If coinWait <= 0 Then
-        Set c = Game1.AddSprite("coin", "circle:10:gold", 20 + Rnd * 760, 20 + Rnd * 560)
+        Set c = Game1.AddSprite("coin", "sprite:coin", 20 + Rnd * 760, 20 + Rnd * 560)
         c.Tag = "coin"
         coinWait = 1
     End If
@@ -110,6 +112,7 @@ Private Sub Game1_Collision(ByVal A As Object, ByVal B As Object)
     If A.Tag = "coin" And B.Tag = "player" Then Set coin = A
     If B.Tag = "coin" And A.Tag = "player" Then Set coin = B
     If Not coin Is Nothing Then
+        Game1.AddSprite "sparkle", "sprite:spark", coin.X, coin.Y
         coin.Remove
         score = score + 1
     End If
@@ -127,7 +130,8 @@ export const GAME_NOTES = [
   '- Form_Load creates every sprite that the other procedures use (Set player = Game1.AddSprite(...)) and gives every module-level variable its starting value.',
   '- Game1.Sprites("tag") is the list of those sprites: use it, not arrays or Collections of your own.',
   'Sprites:',
-  '- Set s = Game1.AddSprite("name", look, x, y) returns a Sprite (Dim s As Sprite). The look is "rect:40x20:red", "box:32:#ff8800", "circle:16:yellow" (radius 16),'
+  '- Set s = Game1.AddSprite("name", look, x, y) returns a Sprite (Dim s As Sprite). The look is pixel art such as "sprite:hero" (see Pixel art below: the best'
+    + ' choice for players, enemies and items), "rect:40x20:red", "box:32:#ff8800", "circle:16:yellow" (radius 16),'
     + ' "ellipse:40x20:blue", "text:Hi:24:white", an emoji such as "🚀", or a picture file "ship.png" (a sprite sheet: s.SetFrames 32, 32, then s.Animate "0-3", 8).'
     + ' Many sprites may share a name; s.Tag groups them.',
   '- Properties: X, Y (the centre), Left, Top, Right, Bottom, Width, Height, VX, VY (px per second), AX, AY (px per second per second), Speed, Direction, Angle,'
@@ -145,6 +149,7 @@ export const GAME_NOTES = [
   '- Camera: Follow s, CameraX, CameraY, Zoom, WorldWidth, WorldHeight (camera limits). Also Start, Stop, Running, FPS, Time (seconds), Distance(x1, y1, x2, y2).',
   '- Game1_Collision(ByVal A As Object, ByVal B As Object) is raised once when two sprites start to overlap. A is the older one, so check both, as the example does.',
   '- Colours: "red", "#rrggbb" or RGB(...).',
+  SPRITE_NOTES,
   'Example (collect coins for 30 seconds; keep its shape):',
   GAME_EXAMPLE,
 ].join('\n');
@@ -499,6 +504,8 @@ function cutToFit(out: string[], from: number, budget: number): string {
 export interface RequestOptions { contextTokens?: number; selection?: string | null;
   /** Sound effects were asked for: the SoundFX notes go with the request even when no form has a SoundFX yet. */
   sound?: boolean;
+  /** Pixel-art sprites were asked for: the GameView notes (they hold the sprite looks) go with the request even when no form has a GameView yet. */
+  game?: boolean;
   /** A fix request: the values of the failing line's operands in the stopped frame ("Text1.Text = \"twelve\""). */
   lineValues?: string[] }
 
@@ -510,10 +517,10 @@ const codeSystemPrompt = (): string => codeSystem ??= `${forOs(CODE_SYSTEM_PROMP
 const formSystemPrompt = (): string => formSystem ??= `${forOs(FORM_SYSTEM_PROMPT)}${describeControlTypes()}\n${LANGUAGE_REFERENCE}`;
 
 /** The form description (or, for a module, the project's forms) followed by the project symbols, when there are any. */
-function projectContext(p: Project, itemId: string, form: FormDef | undefined, map = false, sound = false): string {
+function projectContext(p: Project, itemId: string, form: FormDef | undefined, map = false, sound = false, gameAsked = false): string {
   const head = form ? `Form description:\n${describeForm(form, { map })}` : `Forms in the project:\n${describeProjectForms(p)}`;
   const symbols = describeProjectSymbols(p, itemId, !!form);
-  const game = p.forms.some(f => f.controls.some(c => c.type === 'GameView')) ? `\n\nGameView notes:\n${GAME_NOTES}` : '';
+  const game = gameAsked || p.forms.some(f => f.controls.some(c => c.type === 'GameView')) ? `\n\nGameView notes:\n${GAME_NOTES}` : '';
   const notes = sound || projectHasSound(p) ? `\n\nSoundFX notes:\n${SOUND_NOTES}` : '';
   return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + notes;
 }
@@ -523,7 +530,7 @@ export function buildCodeRequest(p: Project, itemId: string, cursorLine: number,
   const code = (form ?? module)?.code ?? '';
   const proc = listProcedures(code).find(pr => cursorLine >= pr.line && cursorLine <= pr.endLine);
   const parts = [
-    projectContext(p, itemId, form, false, opts.sound),
+    projectContext(p, itemId, form, false, opts.sound, opts.game),
     `Code of ${codeOf(form, module)}:\n${codeForPrompt(code, { procName: proc?.name ?? null, mention: userPrompt }, codeBudget(opts.contextTokens))}`,
   ];
   if (opts.selection?.trim()) {
@@ -575,7 +582,7 @@ export function buildFixRequest(p: Project, itemId: string, err: FixError, vars:
   const what = err.compile ? `Compile error: ${err.description}` : `Run-time error ${err.number}: ${err.description}`;
   const lineText = (lines[err.line - 1] ?? '').trim();
   const parts = [
-    projectContext(p, itemId, form, false, opts.sound),
+    projectContext(p, itemId, form, false, opts.sound, opts.game),
     `Code of ${codeOf(form, module)}:\n${codeForPrompt(code, { procName: proc?.name ?? null, mention: callers.join(' ') }, codeBudget(opts.contextTokens))}`,
     `Error: ${what}`,
     `Line ${err.line} in ${proc?.name ?? '(declarations)'}: ${lineText}`,
@@ -590,7 +597,7 @@ export function buildFixRequest(p: Project, itemId: string, err: FixError, vars:
 export function buildFormRequest(p: Project, formId: string, userPrompt: string, opts: RequestOptions = {}): TextMessage[] {
   const form = p.forms.find(f => f.id === formId);
   if (!form) throw new Error(`Unknown form ${formId}`);
-  const user = `${projectContext(p, formId, form, true, opts.sound)}\n\nForm code:\n${codeForPrompt(form.code, { procName: null, mention: userPrompt }, codeBudget(opts.contextTokens))}\n\nRequest: ${userPrompt}`;
+  const user = `${projectContext(p, formId, form, true, opts.sound, opts.game)}\n\nForm code:\n${codeForPrompt(form.code, { procName: null, mention: userPrompt }, codeBudget(opts.contextTokens))}\n\nRequest: ${userPrompt}`;
   return [{ role: 'system', content: formSystemPrompt() }, { role: 'user', content: user }];
 }
 

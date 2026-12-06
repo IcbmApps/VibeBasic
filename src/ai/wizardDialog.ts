@@ -2,6 +2,7 @@
 // add (check boxes) and how much (sliders). Each choice adds a clear instruction to the request, which the dialog shows as it is
 // built. The request then goes the usual Ask AI way, in form mode, to the new project's Form1.
 import { SOUND_INSTRUCTION, soundsLikeGame } from './soundNotes';
+import { SPRITE_INSTRUCTION } from './spriteNotes';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { check } from '../ide/projectDialogs';
@@ -31,6 +32,7 @@ export const WIZARD_OPTIONS: readonly WizardOption[] = [
   { id: 'confirm', label: 'Ask before closing', on: false,
     instruction: 'Ask before closing when there is unsaved work (Form_QueryUnload).' },
   { id: 'sound', label: 'Sound effects', on: false, instruction: SOUND_INSTRUCTION },
+  { id: 'sprites', label: 'Pixel-art sprites', on: false, instruction: SPRITE_INSTRUCTION },
 ];
 
 export const EXAMPLES: readonly { label: string; text: string }[] = [
@@ -157,15 +159,17 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
   // what to add
   const checks = WIZARD_OPTIONS.map(w => ({ w, c: check(w.label, checked.has(w.id)) }));
   for (const { w, c: ch } of checks) ch.el.title = w.instruction;
-  // a game gets sound effects unless the user has chosen otherwise (the box was ticked or unticked by hand)
-  const sound = checks.find(x => x.w.id === 'sound')!.c;
-  let soundChosen = last !== null;
-  sound.input.addEventListener('change', () => { soundChosen = true; });
-  box.addEventListener('input', () => {
-    if (soundChosen || sound.input.checked || !soundsLikeGame(box.value)) return;
-    sound.input.checked = true;
-    update();
-  });
+  // a game gets sound effects and pixel-art sprites unless the user has chosen otherwise (the box was ticked or unticked by hand)
+  for (const id of ['sound', 'sprites']) {
+    const box1 = checks.find(x => x.w.id === id)!.c;
+    let chosen = last !== null;
+    box1.input.addEventListener('change', () => { chosen = true; });
+    box.addEventListener('input', () => {
+      if (chosen || box1.input.checked || !soundsLikeGame(box.value)) return;
+      box1.input.checked = true;
+      update();
+    });
+  }
 
   // how much
   const slider = (label: string, lo: string, hi: string, min: number, max: number, value: number) => {

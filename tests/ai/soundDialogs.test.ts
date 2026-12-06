@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { showRequestDialog } from '../../src/ai/requestDialog';
 import { SOUND_INSTRUCTION } from '../../src/ai/soundNotes';
+import { SPRITE_INSTRUCTION } from '../../src/ai/spriteNotes';
 import { wizardDialog } from '../../src/ai/wizardDialog';
 import { newControl, newProject } from '../../src/model/controls';
 
@@ -10,9 +11,10 @@ const checkbox = (label: string) => {
   const el = [...document.querySelectorAll('label')].find(l => l.textContent === label)!;
   return document.getElementById(el.htmlFor) as HTMLInputElement;
 };
-const options = (codeMode: boolean, withSfx: boolean) => {
+const options = (codeMode: boolean, withSfx: boolean, withGame = false) => {
   const f = newProject().forms[0];
   if (withSfx) f.controls.push(newControl(f, 'SoundFX', { left: 0, top: 0 }, null));
+  if (withGame) f.controls.push(newControl(f, 'GameView', { left: 0, top: 0 }, null));
   return { itemName: 'Form1', form: f, codeMode, vision: false, formPictureDefault: false, backend: {} as never, renderFormPicture: vi.fn(async () => null) };
 };
 afterEach(() => { document.body.innerHTML = ''; });
@@ -62,6 +64,43 @@ test('the wizard example "Space shooter with sound" ticks Sound effects', async 
   select.value = String(EXAMPLES.findIndex(e => e.label === 'Space shooter with sound'));
   select.dispatchEvent(new Event('change'));
   expect(checkbox('Sound effects').checked).toBe(true);
+  button('Cancel').click();
+  await r;
+});
+
+test('Ask AI: "Pixel-art sprites" on a form, or in code when the form has a GameView', async () => {
+  let p = showRequestDialog(document, options(false, false));
+  const box = checkbox('Pixel-art sprites (GameView)');
+  expect([box.checked, box.disabled]).toEqual([false, false]);
+  box.click();
+  (document.querySelector('.ai-prompt') as HTMLTextAreaElement).value = 'Make it a game';
+  button('Ask AI').click();
+  expect(await p).toMatchObject({ sprites: true });
+
+  p = showRequestDialog(document, options(true, false));
+  expect(checkbox('Pixel-art sprites (GameView)').disabled).toBe(true);
+  button('Cancel').click(); await p;
+
+  p = showRequestDialog(document, options(true, false, true));
+  expect(checkbox('Pixel-art sprites (GameView)').disabled).toBe(false);
+  button('Cancel').click(); await p;
+});
+
+test('the wizard ticks Pixel-art sprites for a game too, until the user decides', async () => {
+  vi.resetModules();   // a first wizard of the session: no remembered choices
+  const { wizardDialog } = await import('../../src/ai/wizardDialog');
+  const r = wizardDialog(document);
+  const desc = document.querySelector<HTMLTextAreaElement>('.aiw-desc')!;
+  const type = (t: string) => { desc.value = t; desc.dispatchEvent(new Event('input', { bubbles: true })); };
+  const sprites = checkbox('Pixel-art sprites');
+  type('A tip calculator');
+  expect(sprites.checked).toBe(false);
+  type('A space shooter game');
+  expect(sprites.checked).toBe(true);
+  expect(document.querySelector('.aiw-preview')!.textContent).toContain(SPRITE_INSTRUCTION);
+  sprites.click();
+  type('A space shooter game with levels');
+  expect(sprites.checked).toBe(false);
   button('Cancel').click();
   await r;
 });

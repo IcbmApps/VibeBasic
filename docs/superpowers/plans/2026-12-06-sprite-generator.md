@@ -106,19 +106,24 @@ Set Picture1.Picture = Game1.LoadSprite("sprite:tree:seed=2")
 - [ ] Not checked yet: a Make App build on Windows, and SaveSprite to a real file in the Tauri app.
 
 ### Task 3: Sprite designer
-**Files:** `src/ide/spriteDesigner.ts` (+ css), opened from GameView's property pages (a new **Sprites** tab) and from a look string in the code window (right-click, "Edit sprite...").
-- [ ] Preset picker, colour pickers, seed with a "next" button, size, detail, shade; the recipe text box kept in sync both ways; the animation played large.
-- [ ] **Variants:** a 4 x 4 grid of seeds to pick from (the quickest way to a good enemy).
-- [ ] **Pixel editor** for `pixels:` looks: a grid with a palette, pencil, fill, mirror, frames; it writes the `pixels:` text. "Convert to pixels" turns a preset into an editable grid.
-- [ ] Copy look (to paste in code), Export PNG / sprite sheet.
-- [ ] **Describe with AI:** "a small purple bat with big eyes" → 3 recipes to choose from (presets first; a `pixels:` grid only when no preset fits). A tiny prompt, as `soundPrompt.ts`.
+**Files:** `src/ide/spriteDesigner.ts` (+ css), opened from Tools > Sprite Designer... and from the code window's menu (Edit Sprite...: edits the string at the cursor, or inserts one; without a code window OK copies the look). No Sprites tab: looks live in code, not in properties.
+- [x] Preset picker, colour pickers, seed with a "next" button, size, detail, shade; the recipe text box kept in sync both ways; the animation played large.
+- [x] **Variants:** a 4 x 4 grid of seeds to pick from (the quickest way to a good enemy).
+- [x] **Pixel editor** for `pixels:` looks: a grid with a palette, pencil, fill, mirror, frames; it writes the `pixels:` text. "Convert to pixels" turns a preset into an editable grid.
+- [x] Copy look (to paste in code), Export PNG / sprite sheet.
+- [x] **Describe with AI:** "a small purple bat with big eyes" → 3 recipes to choose from (presets first; a `pixels:` grid only when no preset fits). A tiny prompt, as `soundPrompt.ts`.
+- Done: variants are 2 rows of 8 with More; the look text is the one source of truth; Describe with AI is tested with a mocked server only, not a live model yet.
 
 ### Task 4: AI integration
 **Files:** `src/ai/context.ts` (a few lines in `GAME_NOTES`, or `SPRITE_NOTES` sent with GameView projects if the budget test needs it), `src/ai/gameCheck.ts`, `src/ai/wizardPlan.ts`, `src/ai/wizardDialog.ts`, `src/ai/askDialog.ts`, new `src/ai/spritePrompt.ts`.
-- [ ] Notes: the preset list, the tweak table in short form, the `pixels:` rule (same length rows), and the game example uses `sprite:` looks instead of plain boxes.
-- [ ] Wizard: an option **"Pixel-art sprites"** (on by default for games): "Give every sprite a `sprite:` look from the preset list". Ask AI: a checkbox the same way.
-- [ ] Answer checks: string literals that are looks go through the recipe parser (already done for looks by `gameCheck.ts`); errors go to the repair loop.
-- [ ] Budget: the system prompt for projects without GameView does not grow.
+- [x] Notes: the preset list, the tweak table in short form, the `pixels:` rule (same length rows), and the game example uses `sprite:` looks instead of plain boxes.
+- [x] Wizard: an option **"Pixel-art sprites"** (on by default for games): "Give every sprite a `sprite:` look from the preset list". Ask AI: a checkbox the same way.
+- [x] Answer checks: string literals that are looks go through the recipe parser (already done for looks by `gameCheck.ts`); errors go to the repair loop.
+- [x] Budget: the system prompt for projects without GameView does not grow.
+- Done: `src/ai/spriteNotes.ts` (SPRITE_NOTES inside GAME_NOTES, SPRITE_INSTRUCTION); the example game uses sprite:hero (walk/idle), sprite:coin and sprite:spark.
+  The wizard ticks "Pixel-art sprites" for a game like "Sound effects"; Ask AI has "Pixel-art sprites (GameView)" (off in code without a GameView).
+  Either one sends the GameView notes even before a form has a GameView (RequestOptions.game). shade and detail are left out of the notes (budget).
+  Not checked yet: a live model's answers with the sprite notes.
 
 ### Task 5: Docs and examples
 - [ ] README: sprite looks in the GameView section and the AI section; a screenshot of the sprite designer.
