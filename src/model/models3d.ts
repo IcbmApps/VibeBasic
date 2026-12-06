@@ -1,0 +1,194 @@
+// Ready-made low-poly models for Game3DView ("model:soldier", "model:barrel:color=red"), so that a program, and above all a small
+// local AI model, need not build a soldier or a house out of boxes every time. A model is a few parts (boxes, spheres, cylinders,
+// cones and pyramids) that the run session adds as one object: an invisible root the size of the whole model, which moves,
+// collides and is picked, with the parts riding on it (run/objects/game3dControl.ts).
+//
+// Settings after the name, separated by commas: color= (the main colour), color2= (the second one), size= (a scale factor). A bare
+// colour is the main colour: "model:car:blue". Models stand on the ground at Y = 0 and face +Z (Yaw 0), as objects do.
+
+import { parseColor } from '../sprite/colors';
+import { SHAPE } from './game3d';
+
+/** A part's colour: the model's main or second colour, or a fixed one. */
+type PartColor = 'main' | 'second' | string;
+
+/** One part: its shape, its whole size (W x H x D), where its centre is (Y from the ground), its turn and its colour. */
+export interface ModelPart {
+  kind: number; w: number; h: number; d: number; x: number; y: number; z: number;
+  yaw: number; pitch: number; roll: number;
+  color: PartColor; texture?: string; tile?: number; glow?: boolean;
+}
+
+/** A model as the run session adds it: the size of the whole (W x H x D, for the root's box), and the parts with their centres
+ *  relative to the centre of that box. */
+export interface Model { w: number; h: number; d: number; main: number; second: number; scale: number; parts: (Omit<ModelPart, 'color'> & { color: number; role: 'main' | 'second' | 'fixed' })[] }
+
+interface Def { main: string; second: string; parts: ModelPart[] }
+
+const P = (kind: number, w: number, h: number, d: number, x: number, bottom: number, z: number, color: PartColor,
+  more: Partial<Pick<ModelPart, 'yaw' | 'pitch' | 'roll' | 'texture' | 'tile' | 'glow'>> = {}): ModelPart =>
+  ({ kind, w, h, d, x, y: bottom + h / 2, z, yaw: 0, pitch: 0, roll: 0, color, ...more });
+/** A box standing on `bottom`. */
+const box = (w: number, h: number, d: number, x: number, bottom: number, z: number, color: PartColor, more = {}): ModelPart =>
+  P(SHAPE.box, w, h, d, x, bottom, z, color, more);
+/** A sphere of radius r (or squashed: w, h, d) standing on `bottom`. */
+const ball = (w: number, h: number, d: number, x: number, bottom: number, z: number, color: PartColor, more = {}): ModelPart =>
+  P(SHAPE.sphere, w, h, d, x, bottom, z, color, more);
+/** An upright cylinder of radius r. */
+const cyl = (r: number, h: number, x: number, bottom: number, z: number, color: PartColor, more = {}): ModelPart =>
+  P(SHAPE.cylinder, r * 2, h, r * 2, x, bottom, z, color, more);
+/** A cylinder lying along X (wheels) or along Z (gun barrels), centred at height y. */
+const rodX = (r: number, len: number, x: number, y: number, z: number, color: PartColor): ModelPart =>
+  ({ kind: SHAPE.cylinder, w: r * 2, h: len, d: r * 2, x, y, z, yaw: 0, pitch: 0, roll: 90, color });
+const rodZ = (r: number, len: number, x: number, y: number, z: number, color: PartColor): ModelPart =>
+  ({ kind: SHAPE.cylinder, w: r * 2, h: len, d: r * 2, x, y, z, yaw: 0, pitch: 90, roll: 0, color });
+const cone = (r: number, h: number, x: number, bottom: number, z: number, color: PartColor): ModelPart =>
+  P(SHAPE.cone, r * 2, h, r * 2, x, bottom, z, color);
+const pyramid = (w: number, h: number, d: number, x: number, bottom: number, z: number, color: PartColor): ModelPart =>
+  P(SHAPE.pyramid, w, h, d, x, bottom, z, color);
+
+const SKIN = '#d9a77e', BOOT = '#2a2018', WOOD = '#6b4a2b', DARK = '#26262a', GLASS = '#9ec7e0', STEEL = '#55585e';
+
+/** A standing figure facing +Z, 1.8 tall; `rifle`: holding one in front. */
+function figure(rifle: boolean): ModelPart[] {
+  const parts = [
+    box(0.2, 0.8, 0.22, -0.12, 0.1, 0, 'second'), box(0.2, 0.8, 0.22, 0.12, 0.1, 0, 'second'),       // legs
+    box(0.22, 0.12, 0.3, -0.12, 0, 0.04, BOOT), box(0.22, 0.12, 0.3, 0.12, 0, 0.04, BOOT),          // boots
+    box(0.5, 0.6, 0.3, 0, 0.88, 0, 'main'),                                                       // body
+    box(0.52, 0.08, 0.32, 0, 0.88, 0, DARK),                                                      // belt
+    box(0.14, 0.58, 0.16, -0.33, 0.9, 0, 'main'), box(0.14, 0.58, 0.16, 0.33, 0.9, 0, 'main'),       // arms
+    box(0.24, 0.26, 0.24, 0, 1.5, 0, SKIN),                                                       // head
+  ];
+  if (rifle) {
+    parts.push(ball(0.36, 0.2, 0.38, 0, 1.66, 0, 'main'));                                        // helmet
+    parts.push(box(0.07, 0.1, 0.9, 0.18, 1.12, 0.3, WOOD), box(0.04, 0.04, 0.3, 0.18, 1.17, 0.85, DARK));   // rifle and barrel
+  } else parts.push(box(0.26, 0.08, 0.26, 0, 1.74, 0, 'second'));                                  // hair
+  return parts;
+}
+
+const MODELS: Record<string, Def> = {
+  soldier: { main: '#5b6b3a', second: '#4a5530', parts: figure(true) },
+  person: { main: '#3a6ea5', second: '#2d3a4f', parts: figure(false) },
+  tree: { main: '#3f8f3a', second: WOOD, parts: [cyl(0.2, 1.6, 0, 0, 0, 'second'), ball(2.2, 2, 2.2, 0, 1.3, 0, 'main'), ball(1.4, 1.3, 1.4, 0.3, 2.6, 0.1, 'main')] },
+  pine: { main: '#2f6b3a', second: WOOD, parts: [cyl(0.15, 0.9, 0, 0, 0, 'second'), cone(1.2, 1.6, 0, 0.6, 0, 'main'), cone(0.9, 1.4, 0, 1.5, 0, 'main'), cone(0.6, 1.2, 0, 2.3, 0, 'main')] },
+  bush: { main: '#4a8f3a', second: '#3a7a30', parts: [ball(1.2, 0.8, 1.1, -0.2, 0, 0, 'main'), ball(0.9, 0.7, 0.9, 0.35, 0, 0.1, 'second')] },
+  rock: { main: '#7d7a72', second: '#68655e', parts: [ball(1.4, 0.9, 1.2, 0, 0, 0, 'main'), ball(0.7, 0.5, 0.7, 0.6, 0, 0.3, 'second')] },
+  house: {
+    main: '#c8b48c', second: '#8b3a2a', parts: [
+      box(4, 2.5, 4, 0, 0, 0, 'main'), pyramid(4.6, 1.6, 4.6, 0, 2.5, 0, 'second'),
+      box(0.9, 1.8, 0.1, 0, 0, 2.02, WOOD), box(0.8, 0.7, 0.1, -1.25, 1.1, 2.02, GLASS), box(0.8, 0.7, 0.1, 1.25, 1.1, 2.02, GLASS),
+    ],
+  },
+  barracks: {
+    main: '#7a6040', second: '#4f4a3a', parts: [
+      box(6, 2.4, 3, 0, 0, 0, 'main', { texture: 'wood', tile: 2 }), pyramid(6.4, 1.2, 3.4, 0, 2.4, 0, 'second'),
+      box(1, 1.9, 0.1, 0, 0, 1.52, DARK), box(0.9, 0.6, 0.1, -1.9, 1.2, 1.52, GLASS), box(0.9, 0.6, 0.1, 1.9, 1.2, 1.52, GLASS),
+    ],
+  },
+  tent: { main: '#8f8a5a', second: '#5d5a3a', parts: [pyramid(3, 2, 3, 0, 0, 0, 'main'), box(0.7, 1.1, 0.05, 0, 0, 1.2, 'second')] },
+  tower: {
+    main: '#6b4a2b', second: '#4f3a24', parts: [
+      box(0.25, 4, 0.25, -1, 0, -1, 'main'), box(0.25, 4, 0.25, 1, 0, -1, 'main'), box(0.25, 4, 0.25, -1, 0, 1, 'main'), box(0.25, 4, 0.25, 1, 0, 1, 'main'),
+      box(2.8, 0.2, 2.8, 0, 4, 0, 'second'),
+      box(2.8, 0.6, 0.08, 0, 4.2, -1.36, 'main'), box(2.8, 0.6, 0.08, 0, 4.2, 1.36, 'main'), box(0.08, 0.6, 2.8, -1.36, 4.2, 0, 'main'), box(0.08, 0.6, 2.8, 1.36, 4.2, 0, 'main'),
+      box(0.15, 1.3, 0.15, -1.3, 4.2, -1.3, 'main'), box(0.15, 1.3, 0.15, 1.3, 4.2, -1.3, 'main'), box(0.15, 1.3, 0.15, -1.3, 4.2, 1.3, 'main'), box(0.15, 1.3, 0.15, 1.3, 4.2, 1.3, 'main'),
+      pyramid(3.4, 1.1, 3.4, 0, 5.5, 0, 'second'),
+    ],
+  },
+  bunker: {
+    main: '#8a8a80', second: '#b8a878', parts: [
+      box(4, 1.6, 3, 0, 0, 0, 'main', { texture: 'stone', tile: 2 }), box(2.4, 0.25, 0.1, 0, 0.95, 1.52, DARK),
+      ...[-1.5, -0.9, -0.3, 0.3, 0.9, 1.5].map(x => box(0.58, 0.3, 0.4, x, 0, 2, 'second')),
+      ...[-1.2, -0.6, 0, 0.6, 1.2].map(x => box(0.58, 0.3, 0.4, x, 0.3, 2, 'second')),
+    ],
+  },
+  wall: { main: '#9a5a44', second: '#7d7a72', parts: [box(4, 2, 0.4, 0, 0, 0, 'main', { texture: 'bricks', tile: 1 }), box(4.1, 0.15, 0.5, 0, 2, 0, 'second')] },
+  fence: {
+    main: '#8a6a44', second: '#6b4a2b', parts: [
+      box(0.12, 1, 0.12, -1.5, 0, 0, 'second'), box(0.12, 1, 0.12, 0, 0, 0, 'second'), box(0.12, 1, 0.12, 1.5, 0, 0, 'second'),
+      box(3.1, 0.1, 0.06, 0, 0.35, 0, 'main'), box(3.1, 0.1, 0.06, 0, 0.75, 0, 'main'),
+    ],
+  },
+  barrel: {
+    main: '#8b2a1a', second: DARK, parts: [
+      cyl(0.35, 1, 0, 0, 0, 'main'), cyl(0.37, 0.05, 0, 0.2, 0, 'second'), cyl(0.37, 0.05, 0, 0.75, 0, 'second'), cyl(0.3, 0.02, 0, 1, 0, 'second'),
+    ],
+  },
+  crate: { main: '#a07840', second: WOOD, parts: [box(1, 1, 1, 0, 0, 0, 'main', { texture: 'crate', tile: 0 })] },
+  sandbags: { main: '#b8a878', second: '#a49668', parts: [...[-0.9, -0.3, 0.3, 0.9].map(x => box(0.58, 0.3, 0.4, x, 0, 0, 'main')), ...[-0.6, 0, 0.6].map(x => box(0.58, 0.3, 0.4, x, 0.3, 0, 'second'))] },
+  lamp: { main: '#ffe08a', second: DARK, parts: [cyl(0.08, 3, 0, 0, 0, 'second'), ball(0.5, 0.5, 0.5, 0, 2.9, 0, 'main', { glow: true })] },
+  flag: { main: '#c8302a', second: '#c0c0c0', parts: [cyl(0.05, 4, 0, 0, 0, 'second'), box(1.2, 0.8, 0.03, 0.62, 3.1, 0, 'main')] },
+  car: {
+    main: '#c8302a', second: GLASS, parts: [
+      box(1.8, 0.6, 4, 0, 0.3, 0, 'main'), box(1.6, 0.55, 2, 0, 0.9, -0.2, 'second'),
+      rodX(0.35, 0.25, -0.95, 0.35, 1.3, DARK), rodX(0.35, 0.25, 0.95, 0.35, 1.3, DARK), rodX(0.35, 0.25, -0.95, 0.35, -1.3, DARK), rodX(0.35, 0.25, 0.95, 0.35, -1.3, DARK),
+    ],
+  },
+  truck: {
+    main: '#5b6b3a', second: '#4a5530', parts: [
+      box(2, 1.2, 1.6, 0, 0.4, 1.7, 'main'), box(1.8, 0.5, 0.1, 0, 1.0, 2.52, GLASS), box(2.1, 1.4, 3, 0, 0.5, -0.8, 'second'),
+      rodX(0.4, 0.3, -1.05, 0.4, 1.7, DARK), rodX(0.4, 0.3, 1.05, 0.4, 1.7, DARK), rodX(0.4, 0.3, -1.05, 0.4, -1.4, DARK), rodX(0.4, 0.3, 1.05, 0.4, -1.4, DARK),
+    ],
+  },
+  tank: {
+    main: '#5b6b3a', second: '#3a3f2a', parts: [
+      box(2.8, 0.9, 4.4, 0, 0.3, 0, 'main'), box(0.7, 0.8, 4.8, -1.55, 0, 0, 'second'), box(0.7, 0.8, 4.8, 1.55, 0, 0, 'second'),
+      box(1.8, 0.7, 2, 0, 1.2, -0.2, 'main'), rodZ(0.12, 2.6, 0, 1.55, 2.1, 'second'),
+    ],
+  },
+  plane: {
+    main: '#8a9aa8', second: '#5d6b78', parts: [
+      rodZ(0.4, 5, 0, 1, 0, 'main'), box(7, 0.12, 1.4, 0, 0.95, 0.4, 'second'), box(2.4, 0.1, 0.8, 0, 1.1, -2.2, 'second'), box(0.1, 1, 0.8, 0, 1.2, -2.2, 'second'),
+      cone(0.4, 0.6, 0, 0.7, 2.8, DARK),
+    ],
+  },
+  gun: {
+    main: '#3a3a3e', second: WOOD, parts: [
+      box(0.1, 0.14, 0.6, 0, 0.1, 0, 'main'), box(0.09, 0.18, 0.32, 0, 0.04, -0.42, 'second'), rodZ(0.025, 0.45, 0, 0.19, 0.5, 'main'),
+      box(0.06, 0.2, 0.08, 0, -0.06, 0.08, 'main'),
+    ],
+  },
+  medkit: { main: '#f0f0f0', second: '#d02a2a', parts: [box(0.6, 0.4, 0.4, 0, 0, 0, 'main'), box(0.4, 0.12, 0.02, 0, 0.14, 0.21, 'second'), box(0.12, 0.3, 0.02, 0, 0.05, 0.21, 'second')] },
+  ammo: { main: '#4a5530', second: '#c8a040', parts: [box(0.6, 0.35, 0.3, 0, 0, 0, 'main'), box(0.62, 0.06, 0.32, 0, 0.29, 0, 'second')] },
+};
+
+export const MODEL_NAMES = Object.keys(MODELS);
+
+/** Whether a look is a model ("model:soldier ..."). */
+export const isModelLook = (s: string): boolean => /^\s*model\s*:/i.test(s);
+
+/** The model a look names, or a message saying what is wrong with it. */
+export function parseModel(spec: string): Model | string {
+  const parts = spec.trim().split(':').map(s => s.trim());
+  const name = (parts[1] ?? '').toLowerCase();
+  const def = MODELS[name];
+  if (!def) return `"${spec.trim()}" is not a model. The models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}.`;
+  let main = def.main, second = def.second, scale = 1;
+  for (const item of (parts.slice(2).join(':')).split(',').map(s => s.trim()).filter(Boolean)) {
+    const eq = item.indexOf('=');
+    const key = eq < 0 ? 'color' : item.slice(0, eq).trim().toLowerCase(), value = eq < 0 ? item : item.slice(eq + 1).trim();
+    if (key === 'color' || key === 'colour') { if (!parseColor(value)) return `"${value}" is not a colour (in "${spec.trim()}").`; main = value; }
+    else if (key === 'color2' || key === 'colour2') { if (!parseColor(value)) return `"${value}" is not a colour (in "${spec.trim()}").`; second = value; }
+    else if (key === 'size' || key === 'scale') { const n = Number(value); if (!(n > 0)) return `size= needs a number above 0 (in "${spec.trim()}").`; scale = n; }
+    else return `A model takes color=, color2= and size= (in "${spec.trim()}"), not ${key}=.`;
+  }
+  const rgb = (t: string): number => { const c = parseColor(t)!; return (c[0] << 16) | (c[1] << 8) | c[2]; };
+  // the box around the parts (rotation ignored but for the rods, whose length lies along X or Z)
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of def.parts) {
+    const [w, h, d] = p.roll ? [p.h, p.w, p.d] : p.pitch ? [p.w, p.d, p.h] : [p.w, p.h, p.d];
+    x0 = Math.min(x0, p.x - w / 2); x1 = Math.max(x1, p.x + w / 2);
+    y0 = Math.min(y0, p.y - h / 2); y1 = Math.max(y1, p.y + h / 2);
+    z0 = Math.min(z0, p.z - d / 2); z1 = Math.max(z1, p.z + d / 2);
+  }
+  y0 = Math.min(y0, 0);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  return {
+    w: x1 - x0, h: y1 - y0, d: z1 - z0, main: rgb(main), second: rgb(second), scale,
+    parts: def.parts.map(p => ({
+      ...p, x: p.x - cx, y: p.y - cy, z: p.z - cz,
+      role: p.color === 'main' ? 'main' as const : p.color === 'second' ? 'second' as const : 'fixed' as const,
+      color: p.color === 'main' ? rgb(main) : p.color === 'second' ? rgb(second) : rgb(p.color),
+    })),
+  };
+}

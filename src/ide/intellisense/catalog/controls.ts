@@ -109,7 +109,7 @@ GameView.Start: Starts the game (Tick events, movement and collisions).
 GameView.Stop: Stops the game.
 GameView.SaveSprite: Writes a sprite look such as "sprite:ship" to a PNG file: every frame, left to right.
 GameView.LoadSprite: Returns one frame of a sprite look such as "sprite:tree" as a Picture, for a PictureBox or an Image.
-Game3DView.AddObject: Adds a 3D object, such as "cube:2:red", "plane:40x40:green" or "sprite:tree", and returns it.
+Game3DView.AddObject: Adds a 3D object, such as "cube:2:red", "sprite:tree" or "model:soldier", and returns it.
 Game3DView.Object: Returns the first object with this name or tag, or Nothing.
 Game3DView.Objects: Returns an array of the objects with this name or tag (all without one).
 Game3DView.Count: Returns how many objects have this name or tag (all without one).
@@ -122,6 +122,7 @@ Game3DView.KeyDown: Returns whether a key is held down now.
 Game3DView.KeyPressed: Returns whether a key went down since the last Tick.
 Game3DView.KeyReleased: Returns whether a key was let go since the last Tick.
 Game3DView.Follow: Keeps the camera behind an object, looking at it (Nothing: stops).
+Game3DView.FirstPerson: Puts the camera at an object's eyes, turning with its Yaw and Pitch (Nothing: stops).
 Game3DView.LookAt: Turns the camera to look at a point or an object.
 Game3DView.SetLight: Sets the direction the light comes from, its colour and how bright the shadows are (0 to 100).
 Game3DView.DrawText: Draws text on the screen for one frame.

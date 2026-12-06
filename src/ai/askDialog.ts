@@ -25,7 +25,7 @@ import { newProblems, playComplaint, playGame, playNote, type PlayResult } from 
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
-import { learnedOutputLimit, retryOutputLimit } from './outputLimit';
+import { learnedOutputLimit, learnOutputLimit, outputLimits, retryOutputLimit } from './outputLimit';
 import { renderFormImage } from './formImage';
 import { fitText, layoutProblems, snapNearMisses } from './layoutCheck';
 import { LoopWatch } from './loopDetect';
@@ -865,21 +865,28 @@ const noPenalties = new Set<string>();
 const loopProne = new Set<string>();
 /**
  * loopProne is kept between sessions (settings key LEARNED_KEY): otherwise the first form request of every start looped
- * again, about 70 seconds lost each time (live 2026-12-05, three starts in three).
+ * again, about 70 seconds lost each time (live 2026-12-05, three starts in three). So are the output limits servers named
+ * (outputLimit.ts): otherwise the first request of every start was refused once (DeepSeek, live 2026-12-06).
  */
 export const LEARNED_KEY = 'ai-learned';
 const MAX_LEARNED = 20;
 let learnedLoad: Promise<void> | null = null;
 const loadLearned = (backend: Backend): Promise<void> => (learnedLoad ??= (async () => {
   try {
-    const v = await backend.loadSettings<{ loopProne?: unknown }>(LEARNED_KEY);
+    const v = await backend.loadSettings<{ loopProne?: unknown; outputLimits?: unknown }>(LEARNED_KEY);
     if (Array.isArray(v?.loopProne)) for (const s of v.loopProne) if (typeof s === 'string') loopProne.add(s);
+    const limits = v?.outputLimits;
+    if (limits && typeof limits === 'object') for (const [server, n] of Object.entries(limits)) if (typeof n === 'number') learnOutputLimit(server, n);
   } catch { /* nothing learnt yet */ }
 })());
 const rememberLoopProne = (backend: Backend, server: string): void => {
   if (loopProne.has(server)) return;
   loopProne.add(server);
-  void Promise.resolve().then(() => backend.saveSettings(LEARNED_KEY, { loopProne: [...loopProne].slice(-MAX_LEARNED) })).catch(() => {});
+  saveLearned(backend);
+};
+const saveLearned = (backend: Backend): void => {
+  const limits = Object.entries(outputLimits()).slice(-MAX_LEARNED);
+  void Promise.resolve().then(() => backend.saveSettings(LEARNED_KEY, { loopProne: [...loopProne].slice(-MAX_LEARNED), outputLimits: Object.fromEntries(limits) })).catch(() => {});
 };
 /** Tests: forget what was learnt, and read it again on the next request. */
 export const resetLearned = (): void => { loopProne.clear(); learnedLoad = null; };
@@ -1138,8 +1145,10 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         const message = e instanceof Error ? e.message : String(e);
         if (o.signal?.aborted || classifyAiError(message) === 'output_limit') throw e;
         if (retryEffort(settings.baseUrl, sent, message)) return capped(request, x, 'retry');
+        const known = learnedOutputLimit(server);
         const limit = retryOutputLimit(server, maxTokens, message);
         if (limit !== undefined) {
+          if (learnedOutputLimit(server) !== known) saveLearned(backend);
           request.outputLimit = limit;
           return capped(request, x, 'retry');
         }

@@ -45,7 +45,13 @@ export function game3dView(c: Ctx): Renderer {
   let dirty = true;
   let painted: PaintState | null = null;
 
+  /** Mouse movement not yet sent (css px): MouseDX and MouseDY, for looking around. */
+  let lookDx = 0, lookDy = 0;
+  let stopLook: (() => void) | null = null;
+  const locked = (): boolean => !!canvas && c.el.ownerDocument.pointerLockElement === canvas;
+
   function logical(e: MouseEvent): [number, number] {
+    if (locked()) { const f = queue.pick()?.b.f; return f ? [Math.round(f.scr[0] / 2), Math.round(f.scr[1] / 2)] : [0, 0]; }   // held: the centre
     const r = canvas!.getBoundingClientRect();
     return [Math.round((e.clientX - r.left - view.x) / view.k), Math.round((e.clientY - r.top - view.y) / view.k)];
   }
@@ -64,9 +70,24 @@ export function game3dView(c: Ctx): Renderer {
     const win = c.el.ownerDocument.defaultView ?? window;
     input = gameInput(c, canvas, logical, acceptsInput);
     painted = null;
+    // MouseDX / MouseDY: every move over the game; with MouseLook a click also holds the pointer (pointer lock; Esc lets it go)
+    const cv = canvas;
+    const onMove = (e: MouseEvent): void => { if (acceptsInput()) { lookDx += e.movementX || 0; lookDy += e.movementY || 0; } };
+    const onDown = (): void => {
+      if (!acceptsInput() || !c.bool('MouseLook') || locked()) return;
+      try { void (cv.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* not offered here */ }
+    };
+    cv.addEventListener('mousemove', onMove);
+    cv.addEventListener('mousedown', onDown);
+    stopLook = () => {
+      cv.removeEventListener('mousemove', onMove);
+      cv.removeEventListener('mousedown', onDown);
+      if (locked()) c.el.ownerDocument.exitPointerLock?.();
+    };
     const loop = (): void => {
       raf = win.requestAnimationFrame(loop);
       input?.flushMove();
+      if (lookDx || lookDy) { c.fire('vbuseraction', { verb: 'look', dx: lookDx, dy: lookDy }); lookDx = 0; lookDy = 0; }
       paint();
     };
     raf = win.requestAnimationFrame(loop);
@@ -161,6 +182,7 @@ export function game3dView(c: Ctx): Renderer {
   return {
     build() {
       input?.dispose(); input = null;
+      stopLook?.(); stopLook = null;
       if (raf) (c.el.ownerDocument.defaultView ?? window).cancelAnimationFrame(raf);
       raf = 0;
       if (c.mode === 'run') { buildRun(); return; }
@@ -180,6 +202,7 @@ export function game3dView(c: Ctx): Renderer {
     },
     destroy() {
       input?.dispose(); input = null;
+      stopLook?.(); stopLook = null;
       if (raf) (c.el.ownerDocument.defaultView ?? window).cancelAnimationFrame(raf);
       raf = 0;
     },

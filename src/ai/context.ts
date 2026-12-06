@@ -8,6 +8,7 @@ import { parseModuleLenient } from '../lang/parser';
 import { CONTROL_TYPES, FONT_ALIASES, type PropDef } from '../model/controls';
 import { absoluteRect, shownInDesign } from '../ide/designerLogic';
 import { gameScreen } from '../model/game';
+import { MODEL_NAMES } from '../model/models3d';
 import { formClientTwips, isLine } from '../model/geometry';
 import { twipsToPx } from '../model/twips';
 import { hasMenuBar, isMenu, shortcutText } from '../model/menus';
@@ -213,6 +214,67 @@ Private Sub Game3D1_Collision(ByVal A As Object, ByVal B As Object)
     End If
 End Sub`;
 
+/** A whole small first-person shooter for Game3DView (a test runs it): mouse look, WASD, solid walls, ready-made models, shooting at
+ *  the crosshair with ObjectAt. */
+export const GAME3D_FPS_EXAMPLE = `Option Explicit
+Dim player As Object3D, score As Long, health As Integer
+
+Private Sub Form_Load()
+    Dim i As Integer, o As Object3D
+    Randomize
+    Game3D1.MouseLook = True
+    Set o = Game3D1.AddObject("ground", "plane:80x80:white", 0, 0, 0)
+    o.Texture = "sand": o.TextureSize = 4
+    For i = 1 To 6
+        Set o = Game3D1.AddObject("wall", "model:wall", Rnd * 50 - 25, , Rnd * 30)
+        o.Yaw = Int(Rnd * 2) * 90
+        o.Solid = True
+    Next
+    Set o = Game3D1.AddObject("barracks", "model:barracks", 15, , 25)
+    o.Solid = True
+    For i = 1 To 5
+        Set o = Game3D1.AddObject("enemy" & i, "model:soldier:color=gray", Rnd * 50 - 25, , 20 + Rnd * 15)
+        o.Tag = "enemy"
+    Next
+    Set player = Game3D1.AddObject("player", "box:0.6x1.8x0.6:blue", 0, , -20)
+    Game3D1.FirstPerson player
+    health = 100
+End Sub
+
+Private Sub Game3D1_Tick(ByVal DeltaTime As Single)
+    Dim e As Object3D, w As Single, h As Single
+    player.Turn Game3D1.MouseDX * 0.2
+    player.Pitch = player.Pitch - Game3D1.MouseDY * 0.2
+    If player.Pitch > 60 Then player.Pitch = 60
+    If player.Pitch < -60 Then player.Pitch = -60
+    If Game3D1.KeyDown(vbKeyLeft) Then player.Turn -120 * DeltaTime
+    If Game3D1.KeyDown(vbKeyRight) Then player.Turn 120 * DeltaTime
+    If Game3D1.KeyDown(vbKeyW) Or Game3D1.KeyDown(vbKeyUp) Then player.Move 6 * DeltaTime
+    If Game3D1.KeyDown(vbKeyS) Or Game3D1.KeyDown(vbKeyDown) Then player.Move -4 * DeltaTime
+    If Game3D1.KeyDown(vbKeyA) Then player.Strafe -5 * DeltaTime
+    If Game3D1.KeyDown(vbKeyD) Then player.Strafe 5 * DeltaTime
+    For Each e In Game3D1.Objects("enemy")
+        e.PointTo player
+        If e.DistanceTo(player) > 3 Then e.Speed = 2 Else e.Speed = 0
+    Next
+    w = Game3D1.ScreenWidth: h = Game3D1.ScreenHeight
+    Game3D1.DrawLine w / 2 - 6, h / 2, w / 2 + 6, h / 2, "white"
+    Game3D1.DrawLine w / 2, h / 2 - 6, w / 2, h / 2 + 6, "white"
+    Game3D1.DrawText 8, 8, "Score: " & score & "   Health: " & health, "white", 14
+End Sub
+
+Private Sub Game3D1_MouseDown(Button As Integer, Shift As Integer, X As Single, Y As Single)
+    Dim hit As Object3D
+    Set hit = Game3D1.ObjectAt(Game3D1.ScreenWidth / 2, Game3D1.ScreenHeight / 2)
+    If Not hit Is Nothing Then
+        If hit.Tag = "enemy" Then hit.Remove: score = score + 100
+    End If
+End Sub
+
+Private Sub Game3D1_Collision(ByVal A As Object, ByVal B As Object)
+    If (A.Tag = "enemy" And B = "player") Or (A = "player" And B.Tag = "enemy") Then health = health - 10
+End Sub`;
+
 /** How to program a Game3DView: sent with the project context when a form has one (not in the system prompt: its budget). */
 export const GAME3D_NOTES = [
   'A Game3DView is VibeBasic\'s 3D game control, drawn like a 1990s console game (low resolution, chunky pixels, fog). Use it for any 3D game.',
@@ -224,6 +286,11 @@ export const GAME3D_NOTES = [
   '- Set o = Game3D1.AddObject("name", shape, x, y, z) returns an Object3D (Dim o As Object3D). X, Y, Z is the centre; without Y it stands on the ground (Y = 0).'
     + ' Shapes: "cube:2:red", "box:4x1x2:gray" (W x H x D), "sphere:1:yellow" (radius), "cylinder:0.5x2:blue" (radius x height), "cone:1x3:green",'
     + ' "pyramid:2:orange", "plane:40x40:green" (flat: the ground, a floor, water), and pictures that always face the camera: "sprite:tree", "sprite:coin" (pixel art, see the sprite notes if given), "@name", "tree.png".',
+  `- Ready-made models, one object each (it moves, collides and is picked as one; they stand on the ground and face +Z): ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}.`
+    + ' Settings: "model:soldier:color=gray", "model:barrel:color=red,size=1.5" (color2= is the second colour). Use them for people, enemies, buildings, vehicles and props:'
+    + ' never build those out of many boxes yourself.',
+  '- o.Solid = True: other objects cannot move into it; they stop against it or stand on it (walls, buildings, floors, platforms; a Solid ground plane holds objects with gravity).'
+    + ' o.OnGround is True while o stands on a Solid object (jump only then). Collision is still raised once when they meet.',
   '- o.Texture = "grass" (also "checker", "bricks", "stone", "wood", "water", "sand", "dirt", "metal", "tiles", "lava", "crate"; "bricks:gray" tints it; or "sprite:..." or a picture file).'
     + ' o.TextureSize = 4 repeats it every 4 units (0: once per face).',
   '- Properties: X, Y, Z, VX, VY, VZ, AX, AY, AZ (gravity: AY = -15), Speed (forward along Yaw), Yaw, Pitch, Roll, Spin (degrees per second of Yaw), Scale,'
@@ -233,13 +300,20 @@ export const GAME3D_NOTES = [
     + ' o.Stop, o.DistanceTo(x, y, z) (or an object), o.Overlaps(other), o.Touching("nameOrTag"), o.Animate "walk" (a sprite).',
   'Game3D1:',
   '- Object("name"), Objects("nameOrTag") (For Each o In Game3D1.Objects("coin")), Count, Remove "nameOrTag", Clear, Touching(o, "tag"), Nearest("tag", x, y, z), ObjectAt(mouseX, mouseY).',
-  '- Camera: Follow o, [distance], [height] (behind o, looking at it; the usual choice), or CameraX, CameraY, CameraZ, CameraYaw, CameraPitch, LookAt x, y, z.'
+  '- Camera: Follow o, [distance], [height] (behind o, looking at it: a third-person game), FirstPerson o, [eyeHeight] (a first-person game or shooter: the camera at'
+    + ' o\'s eyes, turning with o.Yaw and looking up with o.Pitch; o is not drawn and ObjectAt skips it), or CameraX, CameraY, CameraZ, CameraYaw, CameraPitch, LookAt x, y, z.'
     + ' FieldOfView, ViewDistance, FogStart; BackColor is the sky and fog. SetLight x, y, z, [color], [ambient] (where the light comes from).',
-  '- Keys: KeyDown(vbKeyLeft), KeyPressed(vbKeySpace), KeyReleased. Mouse: MouseX, MouseY (screen px), Click, MouseDown(Button, Shift, X, Y).',
+  '- Keys: KeyDown(vbKeyLeft), KeyPressed(vbKeySpace), KeyReleased (WASD: vbKeyW, vbKeyA, vbKeyS, vbKeyD). Mouse: MouseX, MouseY (screen px), Click, MouseDown(Button, Shift, X, Y).',
+  '- Looking with the mouse: Game3D1.MouseLook = True (a click holds the pointer, Esc lets it go); MouseDX, MouseDY are the px it moved since the last Tick:'
+    + ' player.Turn Game3D1.MouseDX * 0.2, and player.Pitch = player.Pitch - Game3D1.MouseDY * 0.2 (keep Pitch within -60 to 60).',
+  '- Shooting at the crosshair: Set hit = Game3D1.ObjectAt(Game3D1.ScreenWidth / 2, Game3D1.ScreenHeight / 2) is the nearest object there (a wall in front stops the shot);'
+    + ' check If Not hit Is Nothing, then hit.Tag. Draw the crosshair with two DrawLine calls in Tick.',
   '- Drawing on the screen lasts one frame, so call it in Tick: DrawText x, y, text, [color], [size], DrawRect, DrawLine, DrawCircle (screen px).',
   '- Game3D1_Collision(ByVal A As Object, ByVal B As Object) is raised once when two objects start to overlap (boxes; rotation other than Yaw is ignored). Check both orders.',
   'Example (drive a crate, collect coins; keep its shape):',
   GAME3D_EXAMPLE,
+  'Example of a first-person shooter (mouse look, WASD, solid walls, models; keep its shape for any first-person game):',
+  GAME3D_FPS_EXAMPLE,
 ].join('\n');
 
 /** Control types left out of the system prompt (its budget): their members come with their notes, sent only with a project

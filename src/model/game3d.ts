@@ -88,7 +88,7 @@ const NUM = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
 const SIZE_RE = new RegExp(`^${NUM}(?:\\s*x\\s*${NUM})?(?:\\s*x\\s*${NUM})?$`, 'i');
 const PICTURE_RE = /\.(png|gif|jpe?g|bmp|webp|svg)$/i;
 export const SHAPE_FORMS = '"cube:2:red", "box:4x1x2:gray", "sphere:1:yellow" (radius), "cylinder:0.5x2:blue" (radius x height), '
-  + '"cone:0.5x2:green", "pyramid:2:orange", "plane:40x40:green" (the ground), or a picture that faces the camera: "sprite:tree", "@name" or a picture file';
+  + '"cone:0.5x2:green", "pyramid:2:orange", "plane:40x40:green" (the ground), a picture that faces the camera: "sprite:tree", "@name" or a picture file, or a ready-made model such as "model:soldier"';
 
 const sizes = (t: string | undefined): number[] | null => {
   const m = SIZE_RE.exec((t ?? '').trim());

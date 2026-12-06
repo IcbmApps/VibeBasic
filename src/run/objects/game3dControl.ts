@@ -14,6 +14,7 @@ import {
   DEG, ENV, FLAG3D, SHAPE, SHAPE_NAMES, apply3, encodeFrame3d, focal, parseShape, rgbOf, rotation, shapeProblem, viewRotation, transpose3,
   type FrameObject,
 } from '../../model/game3d';
+import { isModelLook, parseModel } from '../../model/models3d';
 import { isTextureName, makeTexture, TEXTURE_NAMES } from '../../model/textures3d';
 import type { PictureRef, PropValue } from '../../model/types';
 import { lookName, unknownSpriteText } from '../../sprite/library';
@@ -53,6 +54,12 @@ class Thing {
   anims: Record<string, SpriteAnim> | null = null;
   target: { x: number; y: number; z: number; speed: number } | null = null;
   parent: Thing | null = null;
+  /** A model's root ("model:soldier"): not drawn itself, its parts are. A model's part: hidden from Objects, Count, ObjectAt and the like. */
+  group = false; inner = false;
+  /** A model part's colour role: the main or second colour follows the root's Color. */
+  role: 'main' | 'second' | 'fixed' = 'fixed';
+  /** Solid: other objects cannot move into it (walls, floors, buildings). onGround: it rests on a solid object this tick. */
+  solid = false; onGround = false;
   tag = '';
   value: VBValue = Empty;
   extra = new Map<string, VBValue>();
@@ -67,13 +74,16 @@ class Thing {
 }
 
 /** Where an object is in the world: its own place, or its place on its Parent. */
-interface Placed { x: number; y: number; z: number; yaw: number; pitch: number; roll: number }
+interface Placed { x: number; y: number; z: number; yaw: number; pitch: number; roll: number;
+  /** The Scale of its parents multiplied (1 without one): a part of a scaled model is that much bigger and farther out. */
+  s: number }
 
 function placed(t: Thing, depth = 0): Placed {
-  if (!t.parent || depth > 32) return { x: t.x, y: t.y, z: t.z, yaw: t.yaw, pitch: t.pitch, roll: t.roll };
+  if (!t.parent || depth > 32) return { x: t.x, y: t.y, z: t.z, yaw: t.yaw, pitch: t.pitch, roll: t.roll, s: 1 };
   const p = placed(t.parent, depth + 1);
-  const [ox, oy, oz] = apply3(rotation(p.yaw, p.pitch, p.roll), t.x, t.y, t.z);
-  return { x: p.x + ox, y: p.y + oy, z: p.z + oz, yaw: p.yaw + t.yaw, pitch: p.pitch + t.pitch, roll: p.roll + t.roll };
+  const k = p.s * t.parent.scale;
+  const [ox, oy, oz] = apply3(rotation(p.yaw, p.pitch, p.roll), t.x * k, t.y * k, t.z * k);
+  return { x: p.x + ox, y: p.y + oy, z: p.z + oz, yaw: p.yaw + t.yaw, pitch: p.pitch + t.pitch, roll: p.roll + t.roll, s: k };
 }
 
 /** The box an object takes in the world (rotation: only Yaw turns it), and whether it is a ball. */
@@ -118,7 +128,7 @@ function rayHit(o: number[], d: number[], b: Bounds): number | null {
 
 export const OBJECT3D_PROPS = new Set(['name', 'tag', 'value', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'ax', 'ay', 'az', 'speed', 'yaw', 'pitch', 'roll',
   'spin', 'scale', 'alpha', 'visible', 'glow', 'flipx', 'width', 'height', 'depth', 'bottom', 'top', 'color', 'texture', 'texturesize',
-  'shape', 'frame', 'framecount', 'parent', 'removed', 'moving']);
+  'shape', 'frame', 'framecount', 'parent', 'removed', 'moving', 'solid', 'onground']);
 export const OBJECT3D_METHODS = new Set(['remove', 'moveto', 'stop', 'pointto', 'turn', 'move', 'strafe', 'distanceto', 'overlaps', 'touching',
   'animate']);
 
@@ -168,12 +178,14 @@ export class Object3D implements VBObject {
       case 'color': return hex(t.color);
       case 'texture': return t.texture;
       case 'texturesize': return t.tile;
-      case 'shape': return SHAPE_NAMES[t.kind];
+      case 'shape': return t.group ? 'model' : SHAPE_NAMES[t.kind];
       case 'frame': return t.frame;
       case 'framecount': return t.frames;
       case 'parent': return t.parent ? t.parent.obj : Nothing;
       case 'removed': return t.removed;
       case 'moving': return t.target !== null;
+      case 'solid': return t.solid;
+      case 'onground': return t.onGround;
     }
     if (t.extra.has(l)) return t.extra.get(l)!;
     throw new VBRuntimeError(438, `Object3D has no property ${name} (set it first, e.g. o.${name} = 0)`);
@@ -210,7 +222,14 @@ export class Object3D implements VBObject {
       case 'depth': t.d = Math.max(0, n()) / (t.scale || 1); return;
       case 'bottom': t.y = n() + (t.kind === SHAPE.plane ? 0 : t.dh / 2); return;
       case 'top': t.y = n() - (t.kind === SHAPE.plane ? 0 : t.dh / 2); return;
-      case 'color': t.color = rgbArg(value, t.color); return;
+      case 'color': {
+        const old = t.color;
+        t.color = rgbArg(value, t.color);
+        // a model: its parts in the main colour take the new one
+        if (t.group) for (const q of t.game.partsOf(t)) if (q.role === 'main' && q.color === old) q.color = t.color;
+        return;
+      }
+      case 'solid': t.solid = toBool(value); return;
       case 'texture': return t.game.setTexture(t, toStr(value));
       case 'texturesize': t.tile = Math.max(0, n()); return;
       case 'frame': t.frame = Math.max(0, Math.floor(n())); t.anim = null; return;
@@ -222,7 +241,7 @@ export class Object3D implements VBObject {
         t.parent = p;
         return;
       }
-      case 'shape': case 'framecount': case 'removed': case 'moving': throw new VBRuntimeError(383);
+      case 'shape': case 'framecount': case 'removed': case 'moving': case 'onground': throw new VBRuntimeError(383);
     }
     t.extra.set(lc(name), value);   // a property of the program's own (Health, Ammo ...)
   }
@@ -314,6 +333,13 @@ export class Game3DControl implements RichControl {
   private fpsWindow: number[] = [];
   private cam = { x: 0, y: 3, z: -10, yaw: 0, pitch: -10 };
   private follow: { t: Thing; distance: number; height: number; snap: boolean } | null = null;
+  /** FirstPerson: the camera at the object's eyes, turning with its Yaw and Pitch; the object itself is not drawn. */
+  private fp: { t: Thing; eye: number | null } | null = null;
+  /** How far the mouse moved (screen px of the window), since the last Tick and as the running Tick sees it. */
+  private look = { dx: 0, dy: 0 };
+  private tickLook: { dx: number; dy: number } | null = null;
+  /** Pairs pushed apart by a Solid object this tick (they touch, but no longer overlap): Collision still sees them. */
+  private blocked: [Thing, Thing][] = [];
   private light = { x: 0.4, y: 1, z: -0.6, color: 0xffffff };
   private disposed = false;
 
@@ -395,8 +421,11 @@ export class Game3DControl implements RichControl {
       this.draw = [];
       this.tickEdges = this.keyEdges;
       this.keyEdges = { pressed: new Set(), released: new Set() };
+      this.tickLook = this.look;
+      this.look = { dx: 0, dy: 0 };
       await this.h.raise('Tick', [new VBRef(dt)]);
       this.tickEdges = null;
+      this.tickLook = null;
       const arrived = this.step(dt);
       for (const t of arrived) if (!t.removed) await this.h.raise('Arrived', [new VBRef(t.obj)]);
       await this.collide();
@@ -404,6 +433,7 @@ export class Game3DControl implements RichControl {
       this.emit();
     } finally {
       this.tickEdges = null;
+      this.tickLook = null;
       this.busy = false;
       this.plan();
     }
@@ -434,7 +464,45 @@ export class Game3DControl implements RichControl {
       }
     }
     for (const t of done) this.removeThing(t);
+    this.blocked = this.solids();
     return arrived;
+  }
+
+  /** Pushes every moving object out of the Solid objects it went into, along the shortest way, and stops its speed that way. An
+   *  object pushed up rests on the solid one (OnGround). Returns the pairs (the older object first, as Collision raises them). */
+  private solids(): [Thing, Thing][] {
+    const walls = this.things.filter(t => t.solid && t.visible && !t.parent);
+    for (const t of this.things) t.onGround = false;
+    if (!walls.length) return [];
+    const boxes = walls.map(bounds);
+    const pairs: [Thing, Thing][] = [];
+    for (const t of this.things) {
+      if (t.solid || t.parent || !t.visible || t.kind === SHAPE.plane) continue;
+      for (let i = 0; i < walls.length; i++) {
+        const s = walls[i], b = bounds(t), w = boxes[i];
+        const px = b.hx + w.hx - Math.abs(b.x - w.x), py = b.hy + w.hy - Math.abs(b.y - w.y), pz = b.hz + w.hz - Math.abs(b.z - w.z);
+        if (px > 0 && pz > 0 && py <= 0 && py > -0.02 && b.y > w.y) t.onGround = true;   // standing on it
+        if (px <= 0 || py <= 0 || pz <= 0) continue;
+        // landing on top wins when it is a small step (stairs, a floor), else the side that needs the least push
+        const up = b.y >= w.y && py <= Math.max(0.35, Math.min(px, pz));
+        if (up || (py <= px && py <= pz)) {
+          const dir = b.y >= w.y ? 1 : -1;
+          t.y += dir * py;
+          if (dir * t.vy < 0) t.vy = 0;
+          if (dir > 0) t.onGround = true;
+        } else if (px <= pz) {
+          const dir = b.x > w.x || (b.x === w.x && t.vx < 0) ? 1 : -1;
+          t.x += dir * px;
+          if (dir * t.vx < 0) t.vx = 0;
+        } else {
+          const dir = b.z > w.z || (b.z === w.z && t.vz < 0) ? 1 : -1;
+          t.z += dir * pz;
+          if (dir * t.vz < 0) t.vz = 0;
+        }
+        pairs.push(s.id < t.id ? [s, t] : [t, s]);
+      }
+    }
+    return pairs;
   }
 
   /** Raises Collision(A, B) once for every pair that started to overlap (A the older object). Parts (objects with a Parent) do not
@@ -457,6 +525,15 @@ export class Game3DControl implements RichControl {
         if (!this.touchingPairs.has(key)) fresh.push([lo, hi]);
       }
     }
+    for (const [a, b] of this.blocked) {   // pushed apart by a Solid object: they touch
+      const ai = live.indexOf(a), bi = live.indexOf(b);
+      if (ai < 0 || bi < 0) continue;
+      const key = `${a.id}:${b.id}`;
+      if (now.has(key)) continue;
+      now.add(key);
+      if (!this.touchingPairs.has(key)) fresh.push(ai < bi ? [ai, bi] : [bi, ai]);
+    }
+    this.blocked = [];
     this.touchingPairs = now;
     fresh.sort(([ai, aj], [bi, bj]) => ai - bi || aj - bj);
     for (const [i, j] of fresh) {
@@ -467,6 +544,16 @@ export class Game3DControl implements RichControl {
 
   /** Follow: the camera behind the object, looking at it; it glides there (dt 0: at once). */
   private camera(dt: number): void {
+    const e = this.fp;
+    if (e) {
+      if (e.t.removed) { this.fp = null; return; }
+      const p = placed(e.t), c = this.cam;
+      c.x = p.x; c.z = p.z;
+      c.y = p.y - e.t.dh / 2 + (e.eye ?? e.t.dh * 0.9);
+      c.yaw = norm(p.yaw);
+      c.pitch = Math.max(-89, Math.min(89, p.pitch));
+      return;
+    }
     const f = this.follow;
     if (!f) return;
     if (f.t.removed) { this.follow = null; return; }
@@ -491,12 +578,13 @@ export class Game3DControl implements RichControl {
 
   /** The frame as the window gets it. */
   frame(sequence = this.frames, time = Math.round(this.now())): string {
-    const list = this.things.filter(t => t.visible && t.alpha > 0 && this.shown(t));
+    const me = this.fp?.t;
+    const list = this.things.filter(t => t.visible && t.alpha > 0 && !t.group && this.shown(t) && (!me || t.root() !== me));
     const o: FrameObject[] = list.map(t => {
       const p = placed(t);
       const flags = (t.flipX ? FLAG3D.flipX : 0) | (t.glow ? FLAG3D.glow : 0);
       const sheet: FrameObject[13] = t.image >= 0 && t.frameW > 0 ? [t.frame % Math.max(1, t.frames), t.frameW, t.frameH] : 0;
-      return [t.id, t.kind, r3(p.x), r3(p.y), r3(p.z), r3(p.yaw), r3(p.pitch), r3(p.roll), r3(t.dw), r3(t.dh), r3(t.dd), t.color, t.image, sheet, t.tile, flags, t.alpha];
+      return [t.id, t.kind, r3(p.x), r3(p.y), r3(p.z), r3(p.yaw), r3(p.pitch), r3(p.roll), r3(t.dw * p.s), r3(t.dh * p.s), r3(t.dd * p.s), t.color, t.image, sheet, t.tile, flags, t.alpha];
     });
     const c = this.cam;
     const ambient = Math.max(0, Math.min(100, Number(this.p.Ambient ?? 40))) / 100;
@@ -534,8 +622,11 @@ export class Game3DControl implements RichControl {
     if (v instanceof Object3D) return v.t.removed ? null : v.t;
     if (isObject(v)) return null;
     const name = toStr(v);
-    return this.things.find(t => t.is(name)) ?? null;
+    return this.things.find(t => !t.inner && t.is(name)) ?? null;
   }
+
+  /** The parts of a model (its own, not those of objects a program put on it). */
+  partsOf(t: Thing): Thing[] { return this.things.filter(q => q.inner && q.parent === t); }
 
   /** A point given as (X, Y, Z) or as an object (its centre); and the index of the next argument. */
   pointArg(args: VBValue[], i: number): [number, number, number, number] {
@@ -550,9 +641,9 @@ export class Game3DControl implements RichControl {
   }
 
   private matching(nameOrTag: VBValue | undefined): Thing[] {
-    if (nameOrTag === undefined || nameOrTag === Empty || toStr(nameOrTag) === '') return this.things.slice();
+    if (nameOrTag === undefined || nameOrTag === Empty || toStr(nameOrTag) === '') return this.things.filter(t => !t.inner);
     const n = toStr(nameOrTag);
-    return this.things.filter(t => t.is(n));
+    return this.things.filter(t => !t.inner && t.is(n));
   }
 
   touching(t: Thing, nameOrTag: string): Thing | null {
@@ -569,6 +660,7 @@ export class Game3DControl implements RichControl {
     t.removed = true;
     this.things = this.things.filter(x => x !== t);
     if (this.follow?.t === t) this.follow = null;
+    if (this.fp?.t === t) this.fp = null;
     for (const c of this.things.filter(x => x.parent === t)) this.removeThing(c);   // its parts go with it
   }
 
@@ -577,6 +669,7 @@ export class Game3DControl implements RichControl {
     if (name === '') name = `Object${this.ids + 1}`;
     const t = new Thing(++this.ids, name, this);
     const spec = opt(args, 1) === undefined ? 'cube:1:white' : this.named(toStr(args[1]));
+    if (isModelLook(spec)) return this.addModel(t, spec, args);
     const shape = parseShape(spec);
     if (!shape) throw new VBRuntimeError(5, `Invalid procedure call or argument: ${shapeProblem(spec)}`);
     t.kind = shape.kind; t.w = shape.w; t.h = shape.h; t.d = shape.d; t.color = shape.color;
@@ -593,6 +686,27 @@ export class Game3DControl implements RichControl {
     t.y = opt(args, 3) !== undefined ? num(args[3]) : (shape.kind === SHAPE.plane ? 0 : t.h / 2);
     t.z = opt(args, 4) !== undefined ? num(args[4]) : 0;
     this.things.push(t);
+    return t.obj;
+  }
+
+  /** A ready-made model ("model:soldier"): an invisible root the size of the whole, with its parts on it. */
+  private async addModel(t: Thing, spec: string, args: VBValue[]): Promise<VBValue> {
+    const m = parseModel(spec);
+    if (typeof m === 'string') throw new VBRuntimeError(5, `Invalid procedure call or argument: ${m}`);
+    t.group = true; t.kind = SHAPE.box; t.w = m.w; t.h = m.h; t.d = m.d; t.color = m.main; t.scale = m.scale;
+    t.x = opt(args, 2) !== undefined ? num(args[2]) : 0;
+    t.y = opt(args, 3) !== undefined ? num(args[3]) : t.dh / 2;
+    t.z = opt(args, 4) !== undefined ? num(args[4]) : 0;
+    this.things.push(t);
+    let i = 0;
+    for (const part of m.parts) {
+      const q = new Thing(++this.ids, `${t.name}.part${++i}`, this);
+      q.inner = true; q.parent = t; q.role = part.role;
+      q.kind = part.kind; q.w = part.w; q.h = part.h; q.d = part.d; q.color = part.color;
+      q.x = part.x; q.y = part.y; q.z = part.z; q.yaw = part.yaw; q.pitch = part.pitch; q.roll = part.roll; q.glow = !!part.glow;
+      if (part.texture) { await this.setTexture(q, part.texture); q.tile = part.tile ?? 0; }
+      this.things.push(q);
+    }
     return t.obj;
   }
 
@@ -677,6 +791,8 @@ export class Game3DControl implements RichControl {
       case 'MouseX': return this.mouse.x;
       case 'MouseY': return this.mouse.y;
       case 'MouseButton': return this.mouse.buttons;
+      case 'MouseDX': return (this.tickLook ?? this.look).dx;
+      case 'MouseDY': return (this.tickLook ?? this.look).dy;
       case 'CameraX': return this.cam.x;
       case 'CameraY': return this.cam.y;
       case 'CameraZ': return this.cam.z;
@@ -694,11 +810,11 @@ export class Game3DControl implements RichControl {
 
   set(name: string, v: VBValue): boolean {
     switch (name) {
-      case 'CameraX': this.cam.x = num(v); this.follow = null; return true;
-      case 'CameraY': this.cam.y = num(v); this.follow = null; return true;
-      case 'CameraZ': this.cam.z = num(v); this.follow = null; return true;
-      case 'CameraYaw': this.cam.yaw = norm(num(v)); this.follow = null; return true;
-      case 'CameraPitch': this.cam.pitch = Math.max(-89, Math.min(89, num(v))); this.follow = null; return true;
+      case 'CameraX': this.cam.x = num(v); this.follow = null; this.fp = null; return true;
+      case 'CameraY': this.cam.y = num(v); this.follow = null; this.fp = null; return true;
+      case 'CameraZ': this.cam.z = num(v); this.follow = null; this.fp = null; return true;
+      case 'CameraYaw': this.cam.yaw = norm(num(v)); this.follow = null; this.fp = null; return true;
+      case 'CameraPitch': this.cam.pitch = Math.max(-89, Math.min(89, num(v))); this.follow = null; this.fp = null; return true;
       case 'Running': if (toBool(v)) this.start(); else this.stop(); return true;
     }
     return false;
@@ -748,10 +864,19 @@ export class Game3DControl implements RichControl {
         const v = opt(args, 0);
         const t = v === undefined || v === Nothing ? null : this.thingArg(v);
         this.follow = t ? { t, distance: opt(args, 1) !== undefined ? num(args[1]) : 6, height: opt(args, 2) !== undefined ? num(args[2]) : 3, snap: true } : null;
+        this.fp = null;
         this.camera(0);
         return Empty;
       }
-      case 'lookat': { const [x, y, z] = this.pointArg(args, 0); this.follow = null; this.lookAt(x, y, z); return Empty; }
+      case 'firstperson': {   // the camera at the object's eyes (EyeHeight above its bottom; 0.9 of its height without one)
+        const v = opt(args, 0);
+        const t = v === undefined || v === Nothing ? null : this.thingArg(v);
+        this.fp = t ? { t, eye: opt(args, 1) !== undefined ? num(args[1]) : null } : null;
+        this.follow = null;
+        this.camera(0);
+        return Empty;
+      }
+      case 'lookat': { const [x, y, z] = this.pointArg(args, 0); this.follow = null; this.fp = null; this.lookAt(x, y, z); return Empty; }
       case 'setlight': {
         const [x, y, z] = [num(args[0] ?? 0), num(args[1] ?? 1), num(args[2] ?? 0)];
         if (x || y || z) Object.assign(this.light, { x, y, z });
@@ -794,8 +919,9 @@ export class Game3DControl implements RichControl {
     const l = Math.hypot(d[0], d[1], d[2]);
     const dir = d.map(x => x / l), o = [this.cam.x, this.cam.y, this.cam.z];
     let best: Thing | null = null, bd = Infinity;
+    const me = this.fp?.t;
     for (const t of this.matching(nameOrTag)) {
-      if (!t.visible || !this.shown(t)) continue;
+      if (!t.visible || !this.shown(t) || (me && t.root() === me)) continue;
       const at = rayHit(o, dir, bounds(t));
       if (at !== null && at < bd) { bd = at; best = t; }
     }
@@ -818,6 +944,8 @@ export class Game3DControl implements RichControl {
         this.keyEdges.released.add(code);
         void this.h.raise('KeyUp', [new VBRef(code), new VBRef(shift)]);
       }
+    } else if (a.verb === 'look') {   // the mouse moved by this much (MouseLook, or any move over the game)
+      this.look.dx += Number(a.dx) || 0; this.look.dy += Number(a.dy) || 0;
     } else if (a.verb === 'blur') {
       for (const k of this.keys) this.keyEdges.released.add(k);
       this.keys.clear();

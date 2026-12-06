@@ -4,6 +4,14 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **Ready-made 3D models** for Game3DView: `Game3D1.AddObject("e1", "model:soldier", 5, 0, 10)` adds a soldier built from parts, as one object. There are 25: soldier, person, tree, pine, bush, rock, house, barracks, tent, tower, bunker, wall, fence, barrel, crate, sandbags, lamp, flag, car, truck, tank, plane, gun, medkit and ammo. `"model:tank:color=olive,size=2"` sets the colour, a second colour (color2=) and the size, and Color recolours a model later.
+- **Solid objects**: `o.Solid = True` makes walls, houses and crates block other objects, which stop against them or stand on them (OnGround), and the Collision event still fires.
+- **First-person camera**: `Game3D1.FirstPerson player` puts the camera at the player's eyes, turning with its Yaw and Pitch. The player is not drawn, and ObjectAt skips it, so a shot at the crosshair finds what is in front.
+- **Mouse look**: with MouseLook = True a click holds the mouse pointer in the game (Esc lets it go), and MouseDX / MouseDY say how far the mouse moved since the last tick, for turning and looking up and down.
+- The Game3DView notes for the AI now teach first-person shooters, with a whole example (mouse look, WASD, enemies that walk to the player, shooting at the crosshair), and tell the model to use the ready-made models rather than building them from boxes.
+- **The AI remembers a server's output limit.** When a server turns down the output budget (DeepSeek's HTTP 400 for too many max_tokens), the limit it names is kept between sessions, so the next request no longer fails first.
+
 ### Fixed
 - **The AI Wizard and Ask AI can make a 3D game.** A request for a 3D game (a Game3DView by name, a first-person game or shooter, or "3D" with a game word, also in Norwegian) was planned as a 2D GameView, and the model never got the Game3DView notes, since they went only with a form that already had one. The wizard now plans a Game3DView named Game3D1 for it, and the Game3DView notes go with the request before the form has one. Pixel-art sprites asked for in a 3D game bring the sprite notes alone, no longer the 2D GameView notes, and the sprite instruction no longer points the model to them.
 

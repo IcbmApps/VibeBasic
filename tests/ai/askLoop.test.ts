@@ -186,7 +186,7 @@ test('a loop-prone model is remembered between sessions: the first request of th
   await vi.waitFor(() => expect(text()).toContain('AI Suggestion'));
   btn('Cancel')!.click();
   await a.p;
-  await vi.waitFor(() => expect(store.get(LEARNED_KEY)).toEqual({ loopProne: ['http://x/v1|persist-model'] }));
+  await vi.waitFor(() => expect(store.get(LEARNED_KEY)).toMatchObject({ loopProne: ['http://x/v1|persist-model'] }));
 
   // a new start: what was learnt in this session is gone, what was saved is read
   resetLearned();

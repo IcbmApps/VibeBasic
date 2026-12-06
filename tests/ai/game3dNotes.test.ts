@@ -29,3 +29,13 @@ test('the wizard plans a Game3DView for a 3D game', () => {
   const system = buildPlanRequest('A first-person shooter')[0].content as string;
   expect(system).toContain('gets one Game3DView, type "Game3DView", named Game3D1');
 });
+
+test('an output limit learnt from a server is kept for later sessions, the lowest one winning', async () => {
+  const { learnOutputLimit, learnedOutputLimit, outputLimits, resetOutputLimits } = await import('../../src/ai/outputLimit');
+  resetOutputLimits();
+  learnOutputLimit('https://api.deepseek.com/v1|deepseek-flash', 393216);
+  learnOutputLimit('https://api.deepseek.com/v1|deepseek-flash', 400000);
+  expect(learnedOutputLimit('https://api.deepseek.com/v1|deepseek-flash')).toBe(393216);
+  expect(outputLimits()).toEqual({ 'https://api.deepseek.com/v1|deepseek-flash': 393216 });
+  resetOutputLimits();
+});

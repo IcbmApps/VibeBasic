@@ -59,5 +59,14 @@ export function retryOutputLimit(server: string, sent: number, message: string):
   return limit.tokens;
 }
 
+/** The model-wide limits learnt so far ("baseUrl|model" → tokens), to keep between sessions. */
+export const outputLimits = (): Record<string, number> => Object.fromEntries(limits);
+
+/** A limit learnt in an earlier session; a lower one already known wins. */
+export function learnOutputLimit(server: string, tokens: number): void {
+  const t = valid(tokens);
+  if (t !== undefined) limits.set(server, Math.min(t, limits.get(server) ?? t));
+}
+
 /** Forgets every learnt limit (tests). */
 export const resetOutputLimits = (): void => limits.clear();
