@@ -4,6 +4,10 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-07
+
+**Varied 3D worlds, and an AI that sees the game.** Game3DView draws at 640 x 480 and gets PlayStation 1 style terrain, generated trees, rocks, houses, creatures and vehicles, and four new low-poly shapes. A model that sees pictures now gets pictures of the running game, Improve the Program runs in one window, and the AI gets project rules, sampling settings per preset, a fallback server and time limits that follow the output budget.
+
 ### Added
 - **The AI finds its server elsewhere.** When the AI server cannot be reached (a LAN address away from home, a server that is off), VibeBasic tries the other AI presets that serve the same model, such as the same server over Tailscale, and uses the first that answers for the rest of the session, with a short note saying so. Server errors, time-outs during an answer and Test Connection are not redirected.
 - **Project rules for the AI.** Project Properties has a new AI tab for rules the AI follows in every request about the project, such as "comments in Norwegian", "always WASD" or "never change Form2": Ask AI, Improve the Program, Test and Fix, the wizard's rounds and the designers all get them, so they need not be written into each request. They are saved with the project.
