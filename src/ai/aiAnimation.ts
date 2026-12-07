@@ -1,18 +1,22 @@
 // A small 1998-style animation for the AI waiting dialog (in the spirit of the Win98 "Copying files" dialog): a pixel-art
-// robot at a Win98 desktop whose face shows what is happening (waiting for the server, thinking, writing, stalled, wrapping
-// up), files that fly to a monitor and look like what is being generated (form, code, plan, text), and a taskbar that names
-// it. The monitor types at the pace of the stream: it advances on tokens, not on time. Its Start menu works, and Minesweeper
+// robot at its desk on a Win98 desktop whose face and arms show what is happening (waiting for the server, thinking, writing,
+// stalled, wrapping up), Win98 files that fly to a monitor and belong to what is being generated (form, code, plan, text),
+// and a taskbar that names it. The desk, the files and the visitors (a sheep drops in now and then) are in aiScenery.ts. The monitor types at the pace of the stream: it advances on tokens, not on time. Its Start menu works, and Minesweeper
 // and Pinball under Games can be played on its desktop while the AI works (aiGames.ts). Inline SVG, no images; the scene is
 // laid out for the height the dialog gives it, and driven by one timer that `dispose` stops.
 
 import { fitGames, isGame, openGame } from './aiGames';
+import {
+  W, rect, type Geo, type Mood, type Sheep, armsArt, backArt, ballArt, chairMarkup, deskMarkup, fileArt, fileFor, iconsMarkup, newSheep, postIt,
+  propsArt, sheepArt, stepSheep, trayArt,
+} from './aiScenery';
 
 export type AiPhase = 'thinking' | 'writing';
 /** What the answer being written is, for the flying files and the monitor. */
 export type AiWork = 'form' | 'code' | 'plan' | 'text';
 
 const TICK_MS = 90;
-const W = 325, MIN_H = 260, MAX_H = 600;   // the scene fills its row however tall the numbers beside it make it
+const MIN_H = 260, MAX_H = 600;              // the scene fills its row however tall the numbers beside it make it
 const BORDER = 2;                               // the sunken edge around the scene
 const BAR = 14;                                 // the taskbar
 const SHEETS = 4;
@@ -22,8 +26,6 @@ const STALL_TICKS = 30;                         // no tokens for this long: the 
 const SCREEN_W = 60, SCREEN_H = 40;
 const FONT = `font-family="Tahoma,'MS Sans Serif',Arial,sans-serif" font-size="8"`;
 
-const rect = (x: number, y: number, w: number, hh: number, fill: string, extra = '') =>
-  `<rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="${fill}" ${extra}/>`;
 /** A raised Win98 button face. */
 const raised = (x: number, y: number, w: number, hh: number) =>
   rect(x, y, w, hh, '#000') + rect(x, y, w - 1, hh - 1, '#fff') + rect(x + 1, y + 1, w - 2, hh - 2, '#808080') + rect(x + 1, y + 1, w - 3, hh - 3, '#c0c0c0');
@@ -31,11 +33,14 @@ const raised = (x: number, y: number, w: number, hh: number) =>
 const sunken = (x: number, y: number, w: number, hh: number, fill: string) =>
   rect(x, y, w, hh, '#fff') + rect(x, y, w - 1, hh - 1, '#808080') + rect(x + 1, y + 1, w - 2, hh - 2, fill);
 
-interface Geo { h: number; ground: number; hx: number; hy: number; mx: number; my: number; cloudX: number; cloudY: number }
-/** Where things stand in a scene `h` pixels high: robot and monitor sit on the taskbar, the sky above them takes the rest. */
+const SHEEP_FIRST = 250, SHEEP_GAP = 900;       // ticks until the sheep's first visit, and at least this many between two
+const BALL_STEP = 0.07, BIN_ROOM = 5;           // a paper ball's pace to the bin, and how many the bin shows
+
+/** Where things stand in a scene `h` pixels high: the robot sits on its chair at the desk, the monitor stands on the desk,
+ *  and the sky above them takes the rest. */
 function geometry(h: number): Geo {
-  const ground = h - BAR, hy = ground - 56;
-  return { h, ground, hx: 14, hy, mx: W - 80, my: ground - 66, cloudX: 72, cloudY: Math.max(3, hy - 30) };
+  const ground = h - BAR, deskY = ground - 26, hy = ground - 72;
+  return { h, ground, hx: 14, hy, mx: W - 80, my: deskY - 65, cloudX: 72, cloudY: Math.max(3, hy - 30), deskY };
 }
 
 /** The robot, drawn from the top left corner of its head. */
@@ -70,19 +75,6 @@ function monitorMarkup(): string {
     + rect(28, 56, 16, 4, '#808080') + rect(16, 60, 40, 5, '#000') + rect(17, 61, 38, 3, '#c0c0c0');
 }
 
-/** A flying file, 16 x 15 at most: a tiny form window, or a sheet of code, checklist or text. */
-function sheetArt(kind: AiWork): string {
-  if (kind === 'form') {
-    return rect(0, 0, 16, 13, '#000') + rect(1, 1, 14, 11, '#c0c0c0') + rect(1, 1, 14, 3, '#000080') + rect(12, 2, 2, 1, '#c0c0c0')
-      + rect(3, 6, 7, 2, '#fff') + rect(9, 9, 5, 2, '#808080');
-  }
-  let lines = '';
-  if (kind === 'code') lines = rect(2, 3, 6, 1, '#000080') + rect(4, 5, 5, 1, '#000') + rect(4, 7, 6, 1, '#008000') + rect(4, 9, 3, 1, '#000') + rect(2, 11, 5, 1, '#000080');
-  else if (kind === 'plan') for (let i = 0; i < 3; i++) lines += rect(2, 3 + i * 4, 2, 2, '#008000') + rect(5, 3 + i * 4, 5, 1, '#000');
-  else for (let i = 0; i < 5; i++) lines += rect(2, 3 + i * 2, [8, 8, 6, 8, 4][i], 1, '#000');
-  return rect(0, 0, 12, 15, '#000') + rect(1, 1, 10, 13, '#fff') + lines;
-}
-
 const LINE_W = [26, 34, 22, 40, 30, 14, 36, 24, 42, 18];
 const LINE_INDENT = [0, 6, 6, 12, 12, 6, 6, 0, 0, 6];
 const LINE_COLOR = ['#000080', '#000', '#008000', '#000', '#000', '#000080', '#000', '#000080', '#008000', '#000'];
@@ -99,7 +91,13 @@ const CONTROLS: [number, number, number, number, string][] = [
 ];
 
 /** What the monitor shows: a prompt (`work` null), or the answer so far as `step` tokens of a form, code, a plan or text. */
-function screenArt(work: AiWork | null, step: number, tick: number, thinking: boolean): string {
+function screenArt(work: AiWork | null, step: number, tick: number, thinking: boolean, saver: boolean): string {
+  if (saver) {
+    // nothing comes in: a screen saver bounces around
+    const bounce = (v: number, room: number) => room - Math.abs((Math.floor(v) % (2 * room)) - room);
+    const x = bounce(tick * 2, 50), y = bounce(tick * 1.3, 32);
+    return rect(x, y, 10, 8, ['#ff0000', '#00ff00', '#ffff00', '#00ffff'][Math.floor(tick / 25) % 4]) + rect(x + 2, y + 2, 6, 1, '#000') + rect(x + 2, y + 5, 4, 1, '#000');
+  }
   if (!work) {
     let out = rect(4, 4, 2, 2, '#00ff00') + rect(6, 6, 2, 2, '#00ff00') + rect(8, 8, 2, 2, '#00ff00') + rect(6, 10, 2, 2, '#00ff00') + rect(4, 12, 2, 2, '#00ff00');
     if (tick % 8 < 4) out += rect(12, 12, 6, 2, '#00ff00');
@@ -286,13 +284,15 @@ function sceneMarkup(g: Geo): string {
   const taskbar = rect(0, 0, W, BAR, '#c0c0c0') + rect(0, 1, W, 1, '#fff')
     + startFace(false)
     + sunken(42, 3, 112, 10, '#dfdfdf') + `<text class="ai-task" x="46" y="11" ${FONT} font-weight="bold" fill="#000"></text>`
-    + sunken(W - 36, 3, 34, 10, '#c0c0c0') + `<text class="ai-clock" x="${W - 19}" y="11" ${FONT} text-anchor="middle" fill="#000"></text>`;
+    + sunken(W - 58, 3, 56, 10, '#c0c0c0') + `<g class="ai-tray" transform="translate(${W - 54} 0)"></g>` + `<text class="ai-clock" x="${W - 19}" y="11" ${FONT} text-anchor="middle" fill="#000"></text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${g.h}" viewBox="0 0 ${W} ${g.h}" shape-rendering="crispEdges" aria-hidden="true" style="position:absolute;left:${BORDER}px;top:${BORDER}px">`
-    + rect(0, 0, W, g.h, '#008080') + sky('ai-sky') + sky('ai-sky')
-    + `<g class="ai-robot" transform="translate(${g.hx} ${g.hy})">${robotMarkup()}</g>`
-    + `<g transform="translate(${g.mx} ${g.my})">${monitorMarkup()}</g>`
+    + rect(0, 0, W, g.h, '#008080') + sky('ai-sky') + sky('ai-sky') + iconsMarkup() + '<g class="ai-back"></g>'
+    + chairMarkup(g) + `<g class="ai-robot" transform="translate(${g.hx} ${g.hy})">${robotMarkup()}</g>`
+    + deskMarkup(g) + '<g class="ai-props"></g>'
+    + `<g transform="translate(${g.mx} ${g.my})">${monitorMarkup()}${postIt()}</g>`
+    + '<g class="ai-arms"></g>'
     + bubbles + `<g class="ai-cloud" transform="translate(${g.cloudX} ${g.cloudY})" opacity="0">${cloud}</g>`
-    + sheets
+    + sheets + '<g class="ai-front"></g>'
     + `<g transform="translate(0 ${g.ground})">${taskbar}</g>`
     + '</svg>';
 }
@@ -336,7 +336,14 @@ export function createAiAnimation(doc: Document): AiAnimation {
   let work: AiWork | null = null;
   let started = false, hurry = false;
   let tick = 0, tokens = 0, seen = 0, step = 0, idle = 0, sinceLaunch = SHEET_GAP;
-  const flying: { t: number; kind: AiWork }[] = [];
+  const flying: { t: number; kind: AiWork; n: number }[] = [];
+  let launched = 0;
+  const balls: number[] = [];                   // paper balls on their way to the bin, each 0 to 1
+  let binFill = 0;
+  let sheep: Sheep | null = null, sheepIn = SHEEP_FIRST, sheepVisits = 0;
+  // What the redrawn groups show, so that a tick that changes nothing touches nothing.
+  const drawn = new WeakMap<Element, string>();
+  const draw = (e: Element, html: string): void => { if (drawn.get(e) !== html) { drawn.set(e, html); e.innerHTML = html; } };
 
   let geo = geometry(MIN_H);
   let parts!: ReturnType<typeof find>;
@@ -348,6 +355,7 @@ export function createAiAnimation(doc: Document): AiAnimation {
       zig: one('.ai-zig'), sweat: all('.ai-sweat'), bulb: one('.ai-bulb'), waves: all('.ai-wave'), leds: all('.ai-led'), bubbles: all('.ai-bubble'),
       cloud: one('.ai-cloud'), dots: all('.ai-dot'), idea: one('.ai-idea'), sheets: all('.ai-sheet'), screen: one('.ai-screen'), power: one('.ai-power'),
       sky: all('.ai-sky'), task: one('.ai-task'), clock: one('.ai-clock'), menus: one('.ai-menus'),
+      back: one('.ai-back'), props: one('.ai-props'), arms: one('.ai-arms'), front: one('.ai-front'), tray: one('.ai-tray'),
     };
   };
   let screenShown = '';
@@ -373,6 +381,7 @@ export function createAiAnimation(doc: Document): AiAnimation {
     fitGames(desk);
     parts = find();
     screenShown = '';
+    sheep = null;                               // its route was laid out for the old height
     parts.menus.innerHTML = menuMarkup(menu, geo);
   };
   const itemPath = (t: Element): number[] | null => t.getAttribute('data-ai-item')?.split('.').map(Number) ?? null;
@@ -401,7 +410,6 @@ export function createAiAnimation(doc: Document): AiAnimation {
   doc.addEventListener('mousedown', onMouseDown);
   el.addEventListener('mouseover', onMouseOver);
 
-  type Mood = 'waiting' | 'thinking' | 'writing' | 'stalled' | 'hurry';
   const mood = (): Mood => (!started ? 'waiting' : hurry ? 'hurry' : idle > STALL_TICKS ? 'stalled' : phase);
 
   const render = (): void => {
@@ -478,14 +486,36 @@ export function createAiAnimation(doc: Document): AiAnimation {
     p.sheets.forEach((e, i) => {
       const s = flying[i];
       if (!s) { show(e, false); return; }
-      if (e.getAttribute('data-kind') !== s.kind) { e.innerHTML = sheetArt(s.kind); e.setAttribute('data-kind', s.kind); }
-      const x = Math.round(x0 + s.t * (x1 - x0)), y = Math.round(y0 + s.t * (y1 - y0) - arc * 4 * s.t * (1 - s.t));
-      attr(e, 'transform', `translate(${x} ${y})`);
+      const file = fileFor(s.kind, s.n), plane = file === 'plane';
+      if (e.getAttribute('data-file') !== file) { e.innerHTML = fileArt(file); e.setAttribute('data-file', file); }
+      e.setAttribute('data-kind', s.kind);
+      // each file has its own height and tumble (a paper plane glides), and shrinks into the screen at the end
+      const lift = arc * (plane ? 0.35 : 0.55 + 0.45 * ((s.n * 7) % 5) / 4);
+      const x = Math.round(x0 + s.t * (x1 - x0)), y = Math.round(y0 + s.t * (y1 - y0) - lift * 4 * s.t * (1 - s.t));
+      const turn = plane ? 0 : Math.round((s.n % 2 ? 1 : -1) * s.t * 360 * (1 + (s.n % 3) * 0.5) / 45) * 45;
+      const size = s.t > 0.75 ? Math.max(0.3, 1 - (s.t - 0.75) * 2.6) : 1;
+      attr(e, 'transform', `translate(${x} ${y}) rotate(${turn} 6 7) scale(${size.toFixed(2)})`);
       show(e, true);
     });
 
+    // Around the robot: its arms, the things on the desk, the visitors, and what lies in front of it all.
+    draw(p.back, backArt(tick, binFill > 0));
+    draw(p.props, propsArt(geo, { tick, step, binFill, mood: m, flowing }));
+    draw(p.arms, armsArt(geo, m, tick, idea, flowing, sinceLaunch < 2));
+    draw(p.tray, trayArt(tick, m, flowing));
+    let front = '';
+    // the screen's edge lights up as a file lands
+    if (flying.some(s => s.t > 0.88)) front += `<rect x="${geo.mx + 3}" y="${geo.my + 3}" width="66" height="46" fill="none" stroke="#ffff00" stroke-width="2"/>`;
+    for (const t of balls) front += ballArt(geo, t);
+    if (m === 'stalled') {
+      const up = Math.floor(tick / 3) % 8;
+      front += `<text x="${geo.hx + 46}" y="${geo.hy - up}" ${FONT} fill="#fff">z</text><text x="${geo.hx + 53}" y="${geo.hy - 8 - up}" ${FONT} font-weight="bold" fill="#fff">Z</text>`;
+    }
+    if (sheep) front += `<g class="ai-sheep">${sheepArt(sheep, tick)}</g>`;
+    draw(p.front, front);
+
     // The monitor: a prompt until the answer starts, then the answer so far.
-    const art = screenArt(started && phase === 'writing' ? work ?? 'text' : null, step, tick, thinking);
+    const art = screenArt(started && phase === 'writing' ? work ?? 'text' : null, step, tick, thinking, m === 'stalled');
     if (art !== screenShown) { screenShown = art; p.screen.innerHTML = art; }
     attr(p.power, 'fill', flowing && tick % 2 ? '#00ff00' : '#008000');
 
@@ -511,8 +541,17 @@ export function createAiAnimation(doc: Document): AiAnimation {
     while (flying.length && flying[0].t >= 1) flying.shift();
     if (fresh > 0 && phase === 'writing') {
       step += Math.min(fresh, 3);
-      if (sinceLaunch >= SHEET_GAP && flying.length < SHEETS) { flying.push({ t: 0, kind: work ?? 'text' }); sinceLaunch = 0; }
+      if (sinceLaunch >= SHEET_GAP && flying.length < SHEETS) { flying.push({ t: 0, kind: work ?? 'text', n: launched++ }); sinceLaunch = 0; }
     }
+    // In a hurry the robot throws paper balls at the bin.
+    if (hurry && started && tick % 16 === 0) balls.push(0);
+    for (let i = balls.length - 1; i >= 0; i--) {
+      balls[i] += BALL_STEP;
+      if (balls[i] >= 1) { balls.splice(i, 1); binFill = Math.min(BIN_ROOM, binFill + 1); }
+    }
+    // The sheep visits now and then.
+    if (sheep) { if (!stepSheep(sheep)) { sheep = null; sheepIn = SHEEP_GAP + Math.floor(Math.random() * SHEEP_GAP); } }
+    else if (--sheepIn <= 0) sheep = newSheep(geo, sheepVisits++, Math.random());
     render();
   };
   const setAttr = (): void => { el.dataset.phase = phase; el.classList.toggle('ai-anim-writing', phase === 'writing'); };

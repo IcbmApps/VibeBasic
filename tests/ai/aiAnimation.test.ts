@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { createAiAnimation } from '../../src/ai/aiAnimation';
 import { answerProgress, workKind } from '../../src/ai/progress';
+import { fileFor } from '../../src/ai/aiScenery';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -119,4 +120,33 @@ test('prefers-reduced-motion gives a still picture without a timer', () => {
   const a = createAiAnimation(document);
   expect(vi.getTimerCount()).toBe(0);
   a.dispose();
+});
+
+test('the flying files are Win98 file types of the work, with another kind every sixth; the robot has arms', () => {
+  expect([0, 1, 2].map(n => fileFor('code', n))).toEqual(['bas', 'txt', 'bat']);
+  expect(fileFor('form', 0)).toBe('frm');
+  expect(fileFor('code', 5)).toBe('zip');
+  expect(fileFor('code', 6)).toBe('dll');
+  vi.useFakeTimers();
+  const a = createAiAnimation(document);
+  a.setWork('plan');
+  a.setPhase('writing');
+  vi.advanceTimersByTime(90);
+  expect(a.el.querySelector('.ai-sheet')!.getAttribute('data-file')).toBe('doc');
+  expect(a.el.querySelectorAll('.ai-arms polyline').length).toBe(4);
+  a.dispose();
+});
+
+test('a sheep visits after a while and leaves again', () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const a = createAiAnimation(document);
+  const sheep = () => a.el.querySelector('.ai-sheep');
+  expect(sheep()).toBeNull();
+  vi.advanceTimersByTime(90 * 260);
+  expect(sheep()).not.toBeNull();
+  vi.advanceTimersByTime(90 * 600);
+  expect(sheep()).toBeNull();
+  a.dispose();
+  vi.restoreAllMocks();
 });
