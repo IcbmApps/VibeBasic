@@ -57,6 +57,10 @@ const STREAM_IDLE_SECS = 90;
  *  silent in its queue (Effort Maximum sends three at once). As in src-tauri/src/ai.rs. */
 const FIRST_WAIT_FACTOR = 8;
 const STREAM_TOTAL_SECS = 20 * 60;
+/** The cap of one whole streamed answer (as stream_total in src-tauri/src/ai.rs): the first wait plus the budget at 15 tokens a
+ *  second, from 20 minutes to 4 hours. A dead server is caught by the idle limit long before. */
+export const streamTotalSecs = (maxTokens?: number): number =>
+  Math.min(4 * 3600, Math.max(STREAM_TOTAL_SECS, STREAM_IDLE_SECS * FIRST_WAIT_FACTOR + Math.floor((maxTokens && maxTokens > 0 ? maxTokens : 65536) / 15)));
 
 /** A successful text response requires an explicit stop and a final answer. */
 function answerText(content: string, reasoning: string, finish: string | undefined, tools = false): string {
@@ -102,7 +106,8 @@ async function aiStream(baseUrl: string, apiKey: string, body: string, opts: AiC
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
   const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => stop('idle'), STREAM_IDLE_SECS * (started ? 1 : FIRST_WAIT_FACTOR) * 1000); };
-  const totalTimer = setTimeout(() => stop('total'), STREAM_TOTAL_SECS * 1000);
+  const total = streamTotalSecs(opts.maxTokens);
+  const totalTimer = setTimeout(() => stop('total'), total * 1000);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     touch();
@@ -149,7 +154,7 @@ async function aiStream(baseUrl: string, apiKey: string, body: string, opts: AiC
     if (outputLimit) throw new Error(AI_CUT_OFF);
     if (reason === 'idle') throw new Error(started ? `The AI server stopped sending for ${STREAM_IDLE_SECS} seconds.`
       : `The AI server did not answer within ${STREAM_IDLE_SECS * FIRST_WAIT_FACTOR} seconds (timeout).`);
-    if (reason === 'total') throw new Error(`The AI server did not finish within ${STREAM_TOTAL_SECS / 60} minutes.`);
+    if (reason === 'total') throw new Error(`The AI server did not finish within ${Math.round(total / 60)} minutes.`);
     if (e instanceof TypeError && !reason) throw new Error(AI_CONNECT_ERROR(baseUrl));
     if (e instanceof ServerError || (e instanceof Error && (e.message.startsWith('The AI server') || e.message === AI_CUT_OFF || e.message === AI_INTERRUPTED))) throw e;
     throw new Error(AI_CONNECT_ERROR(baseUrl));

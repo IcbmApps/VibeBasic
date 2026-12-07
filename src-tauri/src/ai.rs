@@ -17,8 +17,22 @@ const STREAM_IDLE_SECS: u64 = 90;
 /// the others waiting silently in its queue (Effort Maximum sends three at once), so the first wait is long and only the later
 /// silences are held to `idle`.
 const FIRST_WAIT_FACTOR: u32 = 8;
-/// Streaming: safety cap for one whole answer.
+/// Streaming: safety cap for one whole answer, at least (stream_total: it grows with the output budget).
 const STREAM_TOTAL_SECS: u64 = 20 * 60;
+/// Streaming: the longest cap, whatever the budget.
+const STREAM_TOTAL_MAX_SECS: u64 = 4 * 60 * 60;
+/// Streaming: the slowest speed a whole answer is allowed (tokens a second), so a large budget on a slow local server can finish.
+const SLOW_TOKENS_PER_SEC: u64 = 15;
+/// The output budget assumed when the request sets none (src/ai/settings.ts DEFAULT_MAX_TOKENS).
+const DEFAULT_BUDGET: u64 = 65536;
+
+/// The cap for one whole streamed answer: the first wait (a queued request) plus the budget at a slow speed, from 20 minutes to
+/// 4 hours. A dead server is caught long before by the idle limit; this only stops an answer that never ends.
+fn stream_total(max_tokens: Option<u64>) -> Duration {
+  let first = STREAM_IDLE_SECS * FIRST_WAIT_FACTOR as u64;
+  let secs = first + max_tokens.filter(|n| *n > 0).unwrap_or(DEFAULT_BUDGET) / SLOW_TOKENS_PER_SEC;
+  Duration::from_secs(secs.clamp(STREAM_TOTAL_SECS, STREAM_TOTAL_MAX_SECS))
+}
 const LIST_TIMEOUT_SECS: u64 = 15;
 const CONNECT_TIMEOUT_SECS: u64 = 10;
 /// Size caps: a plain (non-streamed) body, one SSE line, and all bytes of one streamed answer.
@@ -448,7 +462,7 @@ pub async fn chat_stream(
   on_usage: &(dyn Fn(Usage) + Send + Sync),
 ) -> Result<String, String> {
   let idle = Duration::from_secs(STREAM_IDLE_SECS);
-  let total = Duration::from_secs(STREAM_TOTAL_SECS);
+  let total = stream_total(extra.max_tokens);
   chat_stream_with(base_url, api_key, model, messages, reasoning_effort, extra, on_delta, on_usage, idle, total).await
 }
 
@@ -791,7 +805,7 @@ pub async fn ai_chat(
       let _ = app_tools.emit_to("main", "ai:tool_call", json!({"id":tool_id,"tool_call":v}));
     };
     chat_stream_observed(&base_url, &api_key, &model, &messages, &reasoning_effort, &extra, &on_delta, &on_usage,
-      Some(&client_id), &on_response, &on_tool_call, Duration::from_secs(STREAM_IDLE_SECS), Duration::from_secs(STREAM_TOTAL_SECS)).await
+      Some(&client_id), &on_response, &on_tool_call, Duration::from_secs(STREAM_IDLE_SECS), stream_total(extra.max_tokens)).await
   });
   streams.register(&id, task.abort_handle());
   let res = task.await;
@@ -1225,6 +1239,9 @@ mod tests {
     assert_eq!(idle_error(Duration::from_secs(STREAM_IDLE_SECS)), "The AI server stopped sending for 90 seconds.");
     assert_eq!(CHAT_TIMEOUT_SECS, 600);
     assert_eq!(STREAM_TOTAL_SECS, 1200);
+    assert_eq!(stream_total(Some(4096)).as_secs(), 1200);   // small budgets keep 20 minutes
+    assert_eq!(stream_total(None).as_secs(), 720 + 65536 / 15);   // about 85 minutes for the default budget
+    assert_eq!(stream_total(Some(1_048_576)).as_secs(), 4 * 3600);
     assert_eq!(first_error(Duration::from_secs(STREAM_IDLE_SECS) * FIRST_WAIT_FACTOR), "The AI server did not answer within 720 seconds (timeout).");
   }
 
