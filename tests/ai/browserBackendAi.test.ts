@@ -188,7 +188,7 @@ test.each(['idle', 'total', 'cancel'] as const)('length survives %s unless expli
   } }), { headers: { 'content-type': 'text/event-stream' } })));
   try {
     const ctrl = new AbortController();
-    const pending = new BrowserBackend().aiChat('http://h/v1', '', 'x', [], undefined, { signal: ctrl.signal, onDelta() {} });
+    const pending = new BrowserBackend().aiChat('http://h/v1', '', 'x', [], undefined, { signal: ctrl.signal, onDelta() {}, maxTokens: 4096 });   // a small budget: 20 minutes
     const outcome = pending.then(value => value, error => (error as Error).message);
     await vi.advanceTimersByTimeAsync(1);
     if (termination === 'cancel') ctrl.abort();
