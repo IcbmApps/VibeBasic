@@ -505,6 +505,8 @@ test('a round that did something else than its step keeps its change, and the st
   const r = await improveLoop(ide, c, f.steps);
   expect(r.notes.map(n => [n.outcome, n.item])).toEqual([['kept', 'Align the HUD into one tidy panel'], ['kept', 'Align the HUD into one tidy panel'], ['kept', 'Green cash text']]);
   expect(didStep('Colour the HUD text consistently: cash in green', 'Gave the HUD one consistent colour palette')).toBe(true);
+  // VibeBasic's own list of the changes says nothing about what they are for: not taken for another change
+  expect(didStep('Add the road-network model: module arrays carAxis', 'Add code: (Declarations); Replace code: Form_Load; Replace code: CreateCityLayout')).toBe(true);
 });
 
 test('a second game view over the first, or a second SoundFX, is a problem of the answer', () => {

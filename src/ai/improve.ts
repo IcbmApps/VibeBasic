@@ -232,6 +232,9 @@ const keyWords = (text: string): Set<string> =>
  * into one tidy panel" came back as "Removed the duplicate game and sound controls", and the panel was never made).
  */
 export function didStep(title: string, what: string): boolean {
+  // VibeBasic's own list of the changes (describeOps: "Add code: Form_Load; Set Form.Caption = ..."), when the model wrote no
+  // summary: it does not say what the change is about, so it is not taken for another one (an unchanged code is skipsStep's)
+  if (what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code)$/.test(p.trim()))) return true;
   const done = keyWords(what);
   return [...keyWords(title)].some(w => done.has(w));
 }
