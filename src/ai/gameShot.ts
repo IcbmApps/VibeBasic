@@ -26,6 +26,12 @@ export const gameShots = {
   take(box: HTMLElement, controlId: string): string | null {
     const src = gameCanvas(box, controlId);
     if (!src || !src.width || !src.height) return null;
+    // the game runs on timers but paints only in animation frames, which stop while VibeBasic's window is hidden or minimised:
+    // the canvas would show an old frame (or nothing), and the model would take that for what the game shows now
+    const doc = src.ownerDocument;
+    if (doc.visibilityState === 'hidden') return null;
+    const dpr = doc.defaultView?.devicePixelRatio || 1;
+    if (src.width !== Math.round(src.clientWidth * dpr) || src.height !== Math.round(src.clientHeight * dpr)) return null;   // never painted at its size
     try {
       const k = Math.min(1, MAX_SHOT_EDGE / Math.max(src.width, src.height));
       const out = src.ownerDocument.createElement('canvas');

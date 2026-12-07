@@ -117,3 +117,20 @@ test('Ask AI: no game pictures for a model that does not see pictures, or with S
     document.body.innerHTML = '';
   }
 }, 40000);
+
+test('no picture while the window is hidden, or from a canvas never painted at its size (it would show an old frame)', () => {
+  const box = document.body.appendChild(document.createElement('div'));
+  box.innerHTML = '<div data-control-id="g1"><canvas></canvas></div>';
+  const cv = box.querySelector('canvas')!;
+  cv.width = 640; cv.height = 480;
+  Object.defineProperty(cv, 'clientWidth', { value: 640, configurable: true });
+  Object.defineProperty(cv, 'clientHeight', { value: 480, configurable: true });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage() {} } as any);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(PIC);
+  expect(gameShots.take(box, 'g1')).toBe(PIC);
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  expect(gameShots.take(box, 'g1')).toBeNull();
+  hidden.mockRestore();
+  cv.width = 300; cv.height = 150;   // the size of a canvas that was never painted
+  expect(gameShots.take(box, 'g1')).toBeNull();
+});
