@@ -87,7 +87,7 @@ export function zFightText(pairs: readonly ZPair[]): string {
   return 'Flickering surfaces (z-fighting): VibeBasic ran the game and found faces that lie exactly on each other, so the renderer cannot'
     + ' tell which is in front and the texture flickers:\n' + pairs.slice(0, MAX_PAIRS).map(p => `- ${p.text}`).join('\n')
     + (more > 0 ? `\n- ... and ${more} more ${more === 1 ? 'pair' : 'pairs'} like these.` : '')
-    + `\nKeep surfaces that lie on each other at least ${GAP} apart (the ground at Y 0, roads at ${GAP}, markings on them at ${2 * GAP}),`
+    + `\nKeep surfaces that lie on each other at least ${GAP} apart (the ground at Y 0, roads one way at ${GAP}, the roads that cross them at ${2 * GAP}, markings at ${3 * GAP}),`
     + ' and do not let boxes share a face.';
 }
 
@@ -95,7 +95,7 @@ export function zFightText(pairs: readonly ZPair[]): string {
 export const THIN = 0.5;
 
 /** The instruction Ask AI adds when the flicker check is ticked. */
-export const ZFIGHT_INSTRUCTION = `Avoid flickering surfaces (z-fighting) in the 3D view: never put two surfaces in the same plane where they overlap. Layer flat things that lie on each other at least ${GAP} apart in Y (ground 0, roads ${GAP}, markings ${2 * GAP}), and do not let boxes share a side, top or bottom face.`
+export const ZFIGHT_INSTRUCTION = `Avoid flickering surfaces (z-fighting) in the 3D view: never put two surfaces in the same plane where they overlap. Layer flat things that lie on each other at least ${GAP} apart in Y (ground 0, roads one way ${GAP}, the roads that cross them ${2 * GAP}, markings ${3 * GAP}: crossing roads at the same Y flicker where they cross), and do not let boxes share a side, top or bottom face.`
   + ' Other things that look like flicker in this renderer: Wobble = True snaps corners to whole pixels so everything jitters as the camera moves'
   + ` (Game3D1.Wobble = False for a steady picture), Dither = True makes a dot pattern that crawls (Dither = False), flat markings thinner than ${THIN}`
   + ' break up and shimmer in the distance, and a FogStart close to the ViewDistance makes things pop in at the horizon (FogStart about half the ViewDistance).';
@@ -140,7 +140,7 @@ export async function readScene3d(project: Project, base: Backend, doc: Document
   if (!form || !viewOf) return null;
   p.startupForm = form.name;
   let lines: string[] | null = null;
-  const t = openTry(p, base, doc, { onPrint: text => { if (text.startsWith(MARK)) lines?.push(text.slice(1)); } });
+  const t = openTry(p, base, doc, { noPaint: true, onPrint: text => { if (text.startsWith(MARK)) lines?.push(text.slice(1)); } });
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
     await settle(o.warmupMs ?? 800);

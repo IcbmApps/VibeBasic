@@ -6,7 +6,7 @@
 import { frameSceneKey } from '../model/game';
 import { decodeFrame3d, type FrameObject, type Game3DFrame } from '../model/game3d';
 import { h } from '../ui98/dom';
-import { FrameQueue, drawScreenOps, gameInput, lerp, lerpAngle, type GameInput, type Sample } from './gameShared';
+import { FrameQueue, NO_PAINT, drawScreenOps, gameInput, lerp, lerpAngle, type GameInput, type Sample } from './gameShared';
 import { Raster3D, type Texture } from './raster3d';
 import type { Ctx, Renderer } from './render';
 
@@ -99,7 +99,7 @@ export function game3dView(c: Ctx): Renderer {
       raf = win.requestAnimationFrame(loop);
       input?.flushMove();
       sendLook();
-      paint();
+      if (!cv.closest(`[${NO_PAINT}]`)) paint();
     };
     raf = win.requestAnimationFrame(loop);
   }

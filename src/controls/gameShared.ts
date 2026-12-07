@@ -11,6 +11,9 @@ const buttonOf = (e: MouseEvent): number => (e.button === 2 ? 2 : e.button === 1
 const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Tab']);
 const isTyping = (t: EventTarget | null): boolean =>
   t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
+/** On a box around game controls: they draw nothing (a hidden check run of the AI's, tryRun.ts, that takes no pictures). */
+export const NO_PAINT = 'data-vb-no-paint';
+
 export const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 /** The shorter way round from angle a to b (degrees). */
 export const lerpAngle = (a: number, b: number, k: number): number => a + ((((b - a) % 360) + 540) % 360 - 180) * k;

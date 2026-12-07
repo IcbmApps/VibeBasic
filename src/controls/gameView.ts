@@ -5,7 +5,7 @@
 
 import { FLAG, KIND, decodeFrame, frameSceneKey, type FrameSprite, type GameFrame } from '../model/game';
 import { h } from '../ui98/dom';
-import { FrameQueue, drawScreenOps, gameInput, lerp, lerpAngle, type GameInput, type Sample } from './gameShared';
+import { FrameQueue, NO_PAINT, drawScreenOps, gameInput, lerp, lerpAngle, type GameInput, type Sample } from './gameShared';
 import type { Ctx, Renderer } from './render';
 
 interface PaintState { sample: Sample<GameFrame> | null; width: number; height: number; dpr: number }
@@ -44,7 +44,7 @@ export function gameView(c: Ctx): Renderer {
     const loop = (): void => {
       raf = win.requestAnimationFrame(loop);
       input?.flushMove();
-      paint();
+      if (!canvas?.closest(`[${NO_PAINT}]`)) paint();
     };
     raf = win.requestAnimationFrame(loop);
   }

@@ -745,8 +745,11 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   } : undefined;
   const verify: Verify | undefined = playCheck || debugVerify || zCheck ? async (proposed, signal) => {
     const played = playCheck ? await playCheck(proposed, signal).catch(() => null) : null;
-    if (played?.complaint || signal.aborted) return played;
+    if (signal.aborted) return played;
     const z = zCheck ? await zCheck(proposed, signal).catch(() => null) : null;
+    // the game's problems and the flicker check's go back in one round (live 2026-12-07: the game check's complaints took every
+    // round of a 3D build, the flicker check never ran, and the city's crossing roads flickered)
+    if (played?.complaint) return z?.complaint ? { ...played, complaint: `${played.complaint}\n\n${z.complaint}`, failNote: `${played.failNote ?? ''} ${z.failNote ?? ''}`.trim() } : played;
     if (z?.complaint || signal.aborted || !debugVerify) return z ?? played;
     return (await debugVerify(proposed, signal)) ?? z ?? played;
   } : undefined;

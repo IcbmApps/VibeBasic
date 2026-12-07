@@ -70,7 +70,7 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
   const noun = is3d ? 'object' : 'sprite';
   p.startupForm = form.name;
   let collecting: string[] | null = null;
-  const t: TryRun = openTry(p, base, doc, { onPrint: text => { if (text.startsWith(MARK)) collecting?.push(text.slice(1)); } });
+  const t: TryRun = openTry(p, base, doc, { noPaint: !o.pictures, onPrint: text => { if (text.startsWith(MARK)) collecting?.push(text.slice(1)); } });
   const g = `${form.name}.${gameDef.name}`;
   const holdMs = o.holdMs ?? PLAY_HOLD_MS;
   const lines: string[] = [];

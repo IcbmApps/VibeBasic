@@ -12,6 +12,7 @@ import { VBSyntaxError } from '../lang/errors';
 import { listProcedures } from '../model/procedures';
 import type { ErrorToFix } from './askDialog';
 import { lineOperands } from './context';
+import { NO_PAINT } from '../controls/gameShared';
 
 /** The program's folder in a try, in the memory file system. */
 const APP_DIR = '/app';
@@ -81,8 +82,16 @@ export class TryHost extends InlineFormHost {
   override runtimeErrorBox(): Promise<'debug'> { return Promise.resolve('debug'); }
 }
 
+// in a page in the background the hops go through a MessageChannel: it holds chained timers for a second each, and the twenty
+// hops took twenty seconds per check (live 2026-12-07: a flicker check of 0.8 s took 14 s with the window behind others)
+const hidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+const hop = (): Promise<void> => typeof MessageChannel === 'undefined' || !hidden() ? new Promise(r => setTimeout(r, 0)) : new Promise(r => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => { ch.port1.close(); r(); };
+  ch.port2.postMessage(0);
+});
 export const settle = async (ms: number): Promise<void> => {
-  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+  for (let i = 0; i < 20; i++) await hop();
   await new Promise(r => setTimeout(r, ms));
 };
 
@@ -92,13 +101,17 @@ export interface TryRun {
   found(): ErrorToFix | null; ended(): boolean; blocked(): string | null; dispose(): void;
 }
 /** `onPrint`: told each Debug.Print line (the game probe shows them to the AI). */
-export function openTry(project: Project, base: Backend, doc: Document, o: { onPrint?: (text: string) => void; signal?: AbortSignal } = {}): TryRun {
+/** `noPaint`: the game controls in the run draw nothing (no pictures are taken, no mouse is played): a hidden 3D game drew every
+ *  frame for nobody, and the checks after an answer took half a minute (live 2026-12-07: the flicker check read a 104-object city
+ *  in 14 s, of which 0.8 s was the wait). */
+export function openTry(project: Project, base: Backend, doc: Document, o: { onPrint?: (text: string) => void; signal?: AbortSignal; noPaint?: boolean } = {}): TryRun {
   const p = structuredClone(project);
   const fs = new MemoryFs();
   fs.mkdirs(APP_DIR);
   const sandbox = sandboxBackend(base, fs);
   const box = doc.body.appendChild(doc.createElement('div'));
   box.setAttribute('aria-hidden', 'true');
+  if (o.noPaint) box.setAttribute(NO_PAINT, '');
   box.style.cssText = 'position:fixed;left:-30000px;top:0;width:2000px;height:1500px;overflow:hidden;pointer-events:none';
   let found: ErrorToFix | null = null;
   let ended = false;
