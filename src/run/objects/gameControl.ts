@@ -330,15 +330,24 @@ type CollisionBounds = ReturnType<typeof collisionBounds>;
 export function collisionProjection<Start extends string, End extends string, B extends Record<Start | End, number>>(
   bounds: readonly B[], start: Start, end: End,
 ) {
-  const list = bounds.slice().sort((a, b) => a[start] - b[start]);
-  const ends = list.map(b => b[end]).sort((a, b) => a - b);
+  // counted on sorted numbers (a typed array sorts natively, without a compare function: a 3D town tries up to three axes of
+  // thousands of objects every tick); the objects themselves are sorted only for the axis the sweep then takes (`list`)
+  const n = bounds.length;
+  const starts = new Float64Array(n), ends = new Float64Array(n);
+  for (let i = 0; i < n; i++) { starts[i] = bounds[i][start]; ends[i] = bounds[i][end]; }
+  starts.sort();
+  ends.sort();
   let ended = 0, pairs = 0;
-  for (let i = 0; i < list.length; i++) {
+  for (let i = 0; i < n; i++) {
     // Each earlier interval that has yet to end will be examined by this sweep.
-    while (ended < i && ends[ended] < list[i][start]) ended++;
+    while (ended < i && ends[ended] < starts[i]) ended++;
     pairs += i - ended;
   }
-  return { list, start, end, pairs };
+  let sorted: B[] | null = null;
+  return {
+    get list(): B[] { return (sorted ??= bounds.slice().sort((a, b) => a[start] - b[start])); },
+    start, end, pairs,
+  };
 }
 
 /** Choose the axis that will visit the fewest pairs, even when sprites are clustered. */

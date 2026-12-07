@@ -43,6 +43,16 @@ describe('Game3DView renderer', () => {
     expect(r.drawn).toBe(0);
   });
 
+  test('objects beside the view are skipped; one partly in view is still drawn', () => {
+    const r = new Raster3D(64, 48);
+    // 5 units ahead the view is about 2.9 units wide each side (fov 60, 4:3)
+    r.render({ cam: cam(), env: env({ ambient: 1 }), objects: [obj({ x: 8 }), obj({ id: 2, x: -8 }), obj({ id: 3, y: 6 })] }, none);
+    expect(r.drawn).toBe(0);
+    r.render({ cam: cam(), env: env({ ambient: 1 }), objects: [obj({ x: 3.6, z: 0, w: 2, rgb: 0x00ff00, flags: FLAG3D.glow })] }, none);
+    expect(r.drawn).toBeGreaterThan(0);
+    expect(at(r, 63, 24)).toEqual([0, 255, 0]);   // its left part reaches the right edge
+  });
+
   test('a near object hides a far one (depth buffer), whatever the order', () => {
     const r = new Raster3D(32, 24);
     const near = obj({ id: 1, z: 0, rgb: 0x00ff00 }), far = obj({ id: 2, z: 5, w: 4, h: 4, rgb: 0x0000ff });
