@@ -283,7 +283,9 @@ export class WaitWindow {
     ui.content.classList.add('ai-wait-end');
     ui.labelEl.hidden = true;
     ui.content.querySelector<HTMLElement>('.ai-progress')!.style.display = 'none';
-    ui.labelEl.before(h('div', { class: 'ai-wait-message' }, messageContent(prompt, 'exclamation')));
+    // a long message (Improve's summary of every round) scrolls in a text box; a short one stays plain
+    const long = prompt.length > 600 || prompt.split('\n').length > 12;
+    ui.labelEl.before(h('div', { class: long ? 'ai-wait-message ai-wait-long' : 'ai-wait-message' }, messageContent(prompt, 'exclamation')));
     const row = ui.content.closest('.dlg98')?.querySelector('.dlg98-buttons');
     let chosen: (value: string) => void = () => {};
     const picked = new Promise<string>(r => { chosen = r; });
