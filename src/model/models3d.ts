@@ -10,7 +10,8 @@
 // "box 6 3 5 0 0 0 main" (parseModelParts), and add them like the ready-made ones: "model:shop", "model:shop:color=red".
 
 import { parseColor } from '../sprite/colors';
-import { SHAPE } from './game3d';
+import { SHAPE, rotation } from './game3d';
+import { generate, GEN_NAMES, rng } from './generate3d';
 import { isTextureName } from './textures3d';
 
 /** A part's colour: the model's main or second colour, or a fixed one. */
@@ -160,7 +161,9 @@ const MODELS: Record<string, Def> = {
 export const MODEL_NAMES = Object.keys(MODELS);
 
 /** Whether a look is a model ("model:soldier ..."). */
-export const isModelLook = (s: string): boolean => /^\s*model\s*:/i.test(s);
+export const isModelLook = (s: string): boolean => /^\s*(?:model|gen)\s*:/i.test(s);
+/** A generated model's look ("gen:tree:kind=pine"). */
+export const isGenLook = (s: string): boolean => /^\s*gen\s*:/i.test(s);
 
 /** The most parts a model of a program's own may have. */
 export const MAX_MODEL_PARTS = 60;
@@ -224,32 +227,86 @@ export function parseModelParts(texts: readonly string[]): Def | string {
   return def;
 }
 
+/** The size of the box around a part as it is turned (yaw, pitch, roll). */
+function turnedSize(p: ModelPart): [number, number, number] {
+  if (!p.yaw && !p.pitch && !p.roll) return [p.w, p.h, p.d];
+  const m = rotation(p.yaw, p.pitch, p.roll);
+  const out: [number, number, number] = [0, 0, 0];
+  for (let r = 0; r < 3; r++) out[r] = Math.abs(m[r * 3]) * p.w + Math.abs(m[r * 3 + 1]) * p.h + Math.abs(m[r * 3 + 2]) * p.d;
+  return out;
+}
+
+/** A colour (#rrggbb) a little brighter or darker (`light`: a factor) and turned `hue` degrees around the colour wheel. */
+function shade(color: string, light: number, hue: number): string {
+  const c = parseColor(color);
+  if (!c) return color;
+  // a turn around the grey axis (a hue shift without a round trip through HSL)
+  const a = hue * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), k = 1 / 3, sq = Math.sqrt(k);
+  const m = [cos + (1 - cos) * k, k * (1 - cos) - sq * sin, k * (1 - cos) + sq * sin,
+    k * (1 - cos) + sq * sin, cos + k * (1 - cos), k * (1 - cos) - sq * sin,
+    k * (1 - cos) - sq * sin, k * (1 - cos) + sq * sin, cos + k * (1 - cos)];
+  const v = [0, 1, 2].map(i => Math.round(Math.min(255, Math.max(0, (m[i * 3] * c[0] + m[i * 3 + 1] * c[1] + m[i * 3 + 2] * c[2]) * light))));
+  return `#${v.map(x => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** `def` varied by up to `vary` (0 to 1): the whole scaled, its height stretched, its colours a little lighter or darker and turned. */
+function varied(def: Def, scale: number, main: string, second: string, vary: number, r: () => number): { def: Def; scale: number; main: string; second: string } {
+  const pm = () => r() * 2 - 1;
+  const k = 1 + pm() * vary, tall = 1 + pm() * vary / 2, light = 1 + pm() * vary / 2, hue = pm() * vary * 25;
+  const parts = def.parts.map(p => ({ ...p, h: p.h * tall, y: p.y * tall,
+    color: p.color === 'main' || p.color === 'second' ? p.color : shade(p.color, light, hue) }));
+  return { def: { ...def, parts }, scale: scale * k, main: shade(main, light, hue), second: shade(second, light, hue) };
+}
+
 /** A program's own models, by name in lower case (Game3DView.DefineModel). */
 export type CustomModels = ReadonlyMap<string, Def>;
 
-/** The model a look names, or a message saying what is wrong with it. `custom`: the program's own models, which come first. */
-export function parseModel(spec: string, custom?: CustomModels): Model | string {
+/** How much a generated model varies when its look says nothing (vary=). */
+export const GEN_VARY = 0.15;
+
+/**
+ * The model a look names, or a message saying what is wrong with it. `custom`: the program's own models, which come first.
+ * "model:name" and "gen:kind" take color=, color2=, size=, seed= and vary= (and a generator its own settings); without seed= a
+ * generator, and vary=, draw a seed from `random`, so each object comes out different.
+ */
+export function parseModel(spec: string, custom?: CustomModels, random: () => number = Math.random): Model | string {
   const parts = spec.trim().split(':').map(s => s.trim());
+  const gen = isGenLook(spec);
   const name = (parts[1] ?? '').toLowerCase();
-  const def = custom?.get(name) ?? MODELS[name];
-  if (!def) {
-    const own = custom?.size ? ` The program's own models are ${[...custom.keys()].map(n => `"model:${n}"`).join(', ')}.` : '';
-    return `"${spec.trim()}" is not a model.${own} The ready-made models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}; Game3DView.DefineModel makes others.`;
-  }
-  let main = def.main, second = def.second, scale = 1;
+  let main = '', second = '', scale = 1, seed: number | null = null, vary = gen ? GEN_VARY : 0;
+  const own: Record<string, string> = {};
   for (const item of (parts.slice(2).join(':')).split(',').map(s => s.trim()).filter(Boolean)) {
     const eq = item.indexOf('=');
     const key = eq < 0 ? 'color' : item.slice(0, eq).trim().toLowerCase(), value = eq < 0 ? item : item.slice(eq + 1).trim();
     if (key === 'color' || key === 'colour') { if (!parseColor(value)) return `"${value}" is not a colour (in "${spec.trim()}").`; main = value; }
     else if (key === 'color2' || key === 'colour2') { if (!parseColor(value)) return `"${value}" is not a colour (in "${spec.trim()}").`; second = value; }
     else if (key === 'size' || key === 'scale') { const n = Number(value); if (!(n > 0)) return `size= needs a number above 0 (in "${spec.trim()}").`; scale = n; }
-    else return `A model takes color=, color2= and size= (in "${spec.trim()}"), not ${key}=.`;
+    else if (key === 'seed') { const n = Number(value); if (!Number.isFinite(n)) return `seed= needs a number (in "${spec.trim()}").`; seed = Math.abs(Math.round(n)); }
+    else if (key === 'vary') { const n = Number(value); if (!(n >= 0 && n <= 1)) return `vary= needs a number from 0 to 1 (in "${spec.trim()}").`; vary = n; }
+    else if (gen) own[key] = value;
+    else return `A model takes color=, color2=, size=, seed= and vary= (in "${spec.trim()}"), not ${key}=.`;
   }
+  const s0 = seed ?? Math.floor(random() * 2147483647);
+  let def: Def;
+  if (gen) {
+    const made = generate(name, own, s0);
+    if (typeof made === 'string') return made;
+    def = made;
+  } else {
+    const found = custom?.get(name) ?? MODELS[name];
+    if (!found) {
+      const mine = custom?.size ? ` The program's own models are ${[...custom.keys()].map(n => `"model:${n}"`).join(', ')}.` : '';
+      return `"${spec.trim()}" is not a model.${mine} The ready-made models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}; generated ones are ${GEN_NAMES.map(n => `"gen:${n}"`).join(', ')}; Game3DView.DefineModel makes others.`;
+    }
+    def = found;
+  }
+  main ||= def.main; second ||= def.second;
+  if (vary > 0) ({ def, scale, main, second } = varied(def, scale, main, second, vary, rng(s0 ^ 0x5bd1e995)));
   const rgb = (t: string): number => { const c = parseColor(t)!; return (c[0] << 16) | (c[1] << 8) | c[2]; };
-  // the box around the parts (rotation ignored but for the rods, whose length lies along X or Z)
+  // the box around the parts, turned as they are
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const p of def.parts) {
-    const [w, h, d] = p.roll ? [p.h, p.w, p.d] : p.pitch ? [p.w, p.d, p.h] : [p.w, p.h, p.d];
+    const [w, h, d] = turnedSize(p);
     x0 = Math.min(x0, p.x - w / 2); x1 = Math.max(x1, p.x + w / 2);
     y0 = Math.min(y0, p.y - h / 2); y1 = Math.max(y1, p.y + h / 2);
     z0 = Math.min(z0, p.z - d / 2); z1 = Math.max(z1, p.z + d / 2);
