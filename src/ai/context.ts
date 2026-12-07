@@ -800,7 +800,7 @@ export function buildFixRequest(p: Project, itemId: string, err: FixError, vars:
 export function buildFormRequest(p: Project, formId: string, userPrompt: string, opts: RequestOptions = {}): TextMessage[] {
   const form = p.forms.find(f => f.id === formId);
   if (!form) throw new Error(`Unknown form ${formId}`);
-  const user = `${projectContext(p, formId, form, true, opts.sound, opts.game, opts.game3d)}\n\nForm code:\n${codeForPrompt(form.code, { procName: null, mention: userPrompt }, codeBudget(opts.contextTokens))}\n\nRequest: ${userPrompt}`;
+  const user = `${projectContext(p, formId, form, true, opts.sound, opts.game, opts.game3d)}\n\nForm code${form.code.trim() ? ' (in your "code", give only the procedures you add or change; the rest stays as it is)' : ''}:\n${codeForPrompt(form.code, { procName: null, mention: userPrompt }, codeBudget(opts.contextTokens))}\n\nRequest: ${userPrompt}`;
   return [{ role: 'system', content: formSystemPrompt() }, { role: 'user', content: user }];
 }
 

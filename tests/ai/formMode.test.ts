@@ -265,3 +265,13 @@ test('"place" inside props or as text is read; a new control with no position go
   expect(at('lblD').Top).toBe(at('lblC').Top + 255 + 120);
   expect(at('tmr1').Top).toBeUndefined();
 });
+
+test('an answer with only the changed procedure keeps the other procedures as they are', async () => {
+  const { newForm } = await import('../../src/model/controls');
+  const form = newForm('Form1', 'Private Sub Form_Load()\n    x = 1\nEnd Sub\n\nPrivate Sub Tick()\n    y = 2\nEnd Sub');
+  const r = parseFormOps(JSON.stringify({ ops: [], code: 'Private Sub Tick()\n    y = 3\nEnd Sub' }), form);
+  expect(r.ok && r.code).toContain('x = 1');
+  expect(r.ok && r.code).toContain('y = 3');
+  expect(r.ok && r.code).not.toContain('y = 2');
+  expect(r.ok && r.codeChanges?.map(c => c.name)).toEqual(['Tick']);
+});

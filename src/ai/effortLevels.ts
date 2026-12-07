@@ -67,7 +67,7 @@ export const REVIEW_REQUEST = [
   '- every name in the code matches a control or a declared variable, and every calculation gives the right result;',
   '- nothing overlaps or is cut off, and the tab order is sensible.',
   'If everything is right, answer with only the word OK.',
-  'Otherwise answer with the complete corrected result, in exactly the same format as your last answer.',
+  'Otherwise answer with the corrected result in exactly the same format as your last answer, with only the procedures you correct (each complete), not the unchanged ones.',
 ].join('\n');
 
 /** The review's layout line, and what replaces it when VibeBasic's layout checks passed (form mode: the review runs only then). */
