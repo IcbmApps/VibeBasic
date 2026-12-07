@@ -70,7 +70,10 @@ export function sameVersion(a: VersionInfo | undefined, b: VersionInfo | undefin
  */
 export interface Project { name: string; title: string; startupForm: string; forms: FormDef[]; modules: ModuleDef[];
   assets: Record<string, Asset>; iconAsset: string | null; components: string[]; condComp?: string;
-  subMain?: boolean; commandLine?: string; versionInfo?: VersionInfo; fileTypes?: string[]; watches?: WatchDef[]; aiNotes?: AiNote[];
+  subMain?: boolean; commandLine?: string; versionInfo?: VersionInfo;
+  /** Project rules for the AI (ai/projectRules.ts): sent with every AI request about this project. */
+  aiRules?: string;
+  fileTypes?: string[]; watches?: WatchDef[]; aiNotes?: AiNote[];
   sprites?: Record<string, string> }
 
 /** One applied Ask AI answer: when, about which form or module, what was asked, and which procedures the answer changed. */

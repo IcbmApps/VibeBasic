@@ -1,4 +1,5 @@
 // IDE shell: builds the main window and wires menus, toolbar, Toolbox and the first designer window.
+import { backendWithRules } from '../ai/projectRules';
 import type { Backend } from '../backend/backend';
 import { newProject } from '../model/controls';
 import { bindShortcuts, createMenubar } from '../ui98/menubar';
@@ -49,6 +50,8 @@ export interface Ide { state: IdeState; layout: IdeLayout; actions: IdeActions; 
 /** `prompt`: the New Project dialog at start (when Options > General, Prompt for project is on); the app's own start asks for it. */
 export function startIde(backend: Backend, root: HTMLElement = document.getElementById('app') ?? document.body, o: { prompt?: boolean } = {}): Ide {
   const state = new IdeState(newProject());
+  // every AI request about the open project carries its rules (Project Properties > AI)
+  backendWithRules(backend, () => state.project.aiRules);
   const layout = buildLayout(root);
   const doc = root.ownerDocument;
 

@@ -548,7 +548,7 @@ export function setProjectFieldCmd(field: 'name' | 'title' | 'startupForm', valu
 }
 
 /** The optional Project Properties fields (Startup Object Sub Main, Make tab). `undefined` in `patch` removes a field. */
-export type ProjectOptions = Pick<Project, 'subMain' | 'commandLine' | 'condComp' | 'versionInfo' | 'fileTypes'>;
+export type ProjectOptions = Pick<Project, 'subMain' | 'commandLine' | 'condComp' | 'versionInfo' | 'fileTypes' | 'aiRules'>;
 export function setProjectOptionsCmd(patch: ProjectOptions, label = 'Change project properties'): Command {
   let old: ProjectOptions = {};
   const keys = Object.keys(patch) as (keyof ProjectOptions)[];

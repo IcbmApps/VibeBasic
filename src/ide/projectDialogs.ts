@@ -1,4 +1,5 @@
 // Project Properties and Project > Components dialogs, and the shared tabbed-dialog runner (also used by Options).
+import { MAX_RULES } from '../ai/projectRules';
 import { getBackend } from '../backend/backend';
 import { assetUsedElsewhere } from '../model/assetRefs';
 import { addAssetCmd, compositeCmd, removeAssetCmd, setProjectFieldCmd, setProjectIconCmd, setProjectOptionsCmd, type Command, type ProjectOptions } from '../model/commands';
@@ -166,6 +167,28 @@ export function parseFileTypes(text: string): string[] | null {
   return out;
 }
 projectPropertiesTabs.push(makeTab);
+
+/** AI: the project's rules for the AI (ai/projectRules.ts). */
+function aiTab(ide: IdeState): DialogTab {
+  const p = ide.project;
+  const rules = h('textarea', { rows: '10', maxlength: String(MAX_RULES), class: 'ai-rules', 'aria-label': 'Project rules for the AI',
+    placeholder: 'Comments and messages in Norwegian.\nAlways move with WASD and the arrow keys.\nNever change Form2.',
+    style: 'width:100%;box-sizing:border-box;font:inherit;resize:vertical' }) as HTMLTextAreaElement;
+  rules.value = p.aiRules ?? '';
+  return {
+    label: 'AI',
+    content: h('div', { class: 'dlgform98' },
+      h('div', {}, 'Project rules: the AI follows these in every request about this project (Ask AI, Improve, Test and Fix), unless a request says otherwise.'),
+      rules,
+      h('div', {}, 'One rule per line. They are saved with the project.')),
+    validate: () => (rules.value.length > MAX_RULES ? `Project rules can be at most ${MAX_RULES} characters.` : null),
+    commands: () => {
+      const text = rules.value.trim();
+      return text === (p.aiRules ?? '') ? [] : [setProjectOptionsCmd({ aiRules: text || undefined })];
+    },
+  };
+}
+projectPropertiesTabs.push(aiTab);
 
 /** The Startup Object that runs Sub Main of a standard module. */
 export const SUB_MAIN = 'Sub Main';

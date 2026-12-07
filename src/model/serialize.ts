@@ -67,6 +67,7 @@ function isProjectShape(o: Record<string, unknown>): boolean {
     && (o.condComp === undefined || typeof o.condComp === 'string')
     && (o.subMain === undefined || typeof o.subMain === 'boolean')
     && (o.commandLine === undefined || typeof o.commandLine === 'string')
+    && (o.aiRules === undefined || typeof o.aiRules === 'string')
     && (o.versionInfo === undefined || isVersion(o.versionInfo))
     && (o.fileTypes === undefined || (Array.isArray(o.fileTypes) && o.fileTypes.every(e => typeof e === 'string')));
 }
