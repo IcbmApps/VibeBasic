@@ -56,7 +56,10 @@ export function soundProblems(form: FormDef | null, code: string, allCode = code
     }
     for (const m of line.matchAll(PLAY)) {
       const names = named.get(m[1].toLowerCase());
-      const s = m[3].trim();
+      // "crash:pitch=" & p: the value comes at run time, so the last setting is checked without it (live 2026-12-07: two
+      // rounds were asked to fix a pitch that was there)
+      const joined = /^\s*&/.test(line.slice((m.index ?? 0) + m[0].length));
+      const s = joined ? m[3].trim().replace(/[,:]?[A-Za-z]+=$/, '') : m[3].trim();
       if (!names || !s || names.has(s.toLowerCase())) continue;
       const call = `${m[1]}.${m[2]} "${m[3]}"`;
       if (s.includes(':') || presetOf(s)) {

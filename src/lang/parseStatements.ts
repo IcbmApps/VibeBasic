@@ -634,6 +634,22 @@ export class StatementParser extends Parser {
       // `Foo (x)` / `Foo (x), y` without Call: the parentheses are the first argument's own, so it is a value (a ByRef
       // parameter gets a copy, as in VB6)
       if ((args as ArgList).names) return { kind: 'call', target, args, explicitCall, line: start.line };   // `Foo(a:=1)`
+      // `Foo (a + b) / 2, c`: the parentheses open the first argument's expression, which goes on after them, as in VB6
+      // (live 2026-12-07: `SpawnSparks (car.X + cop.X) / 2, ...` was "Expected: end of statement", three times in one run)
+      const close = this.pos - 1;
+      if (!explicitCall && args.length === 1 && args[0].kind !== 'missing' && this.tokens[close]?.kind === 'op' && this.tokens[close].text === ')' && this.binaryOpNext()) {
+        let open = close, depth = 0;
+        for (; open >= 0; open--) {
+          const t = this.tokens[open];
+          if (t.kind !== 'op') continue;
+          if (t.text === ')') depth++;
+          else if (t.text === '(' && --depth === 0) break;
+        }
+        if (open >= 0 && depth === 0) {
+          this.pos = open;
+          return { kind: 'call', target, args: this.parseArgList(false), explicitCall, line: start.line };
+        }
+      }
       if (!explicitCall && args.length === 1 && args[0].kind !== 'missing') args = [parenthesised(args[0])];
       if (this.isOp(',') && args.length === 1 && args[0].kind !== 'missing') {
         this.advance();
@@ -646,6 +662,13 @@ export class StatementParser extends Parser {
       args = this.parseArgList(false);
     }
     return { kind: 'call', target, args, explicitCall, line: start.line };
+  }
+
+  /** Whether a binary operator (not `=`, which makes an assignment) comes next: `Foo (x) / 2` goes on as an expression. */
+  private binaryOpNext(): boolean {
+    const t = this.peek();
+    if (t.kind === 'op') return ['+', '-', '*', '/', '\\', '^', '&', '<', '>', '<=', '>=', '<>'].includes(t.text);
+    return t.kind === 'keyword' && ['mod', 'and', 'or', 'xor', 'eqv', 'imp', 'like', 'is'].includes(lower(t));
   }
 
   /**

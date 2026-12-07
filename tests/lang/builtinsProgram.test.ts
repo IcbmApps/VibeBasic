@@ -3,10 +3,10 @@
 import { Program } from '../../src/lang/interp/program';
 import { TestHost } from './testHost';
 
-async function run(body: string, opts: { locale?: string; appTitle?: string; setup?: (h: TestHost) => void } = {}) {
+async function run(body: string, opts: { locale?: string; appTitle?: string; setup?: (h: TestHost) => void; extra?: string } = {}) {
   const host = new TestHost();
   opts.setup?.(host);
-  const src = `Sub Main()\n${body}\nEnd Sub\n`;
+  const src = `Sub Main()\n${body}\nEnd Sub\n${opts.extra ?? ''}`;
   const prog = new Program([{ name: 'Module1', kind: 'module', source: src }], host, { locale: opts.locale ?? 'en-US', appTitle: opts.appTitle });
   await prog.runEvent('Module1', 'Main');
   return host.lines();
@@ -343,4 +343,13 @@ test('a time with AM/PM and no minutes; DateValue/TimeValue of Null', async () =
   expect(await run(`Debug.Print CDate("3 PM"), IsDate("3pm"), CDate("11/2/2026 9 AM")
 Debug.Print TimeValue("3 PM"), IsNull(DateValue(Null)), IsNull(TimeValue(Null))`))
     .toEqual(['3:00:00 PM    True          11/2/2026 9:00:00 AM', '3:00:00 PM    True          True']);
+});
+
+test('a call whose first argument starts with parentheses goes on after them: Foo (a + b) / 2, c', async () => {
+  expect(await run(`Dim x As Integer
+x = 8
+Show (2 + 4) / 2, 10
+If x > 1 Then Show (1 + 1) * 3, 1
+Show (5), 6
+Show (7) - 2 & "", 0`, { extra: 'Sub Show(a, b)\n    Debug.Print a; b\nEnd Sub\n' })).toEqual([' 3  10 ', ' 6  1 ', ' 5  6 ', '5 0 ']);
 });

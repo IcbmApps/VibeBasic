@@ -90,6 +90,8 @@ test('sound checks: bad Sounds lines, unknown names and wrong recipes, with the 
     '  If Sfx1.IsPlaying("lazer") Then Sfx1.Stop',
     '  \' Sfx1.Play "commented out"',
     '  Sfx1.Play soundName',
+    '  Sfx1.Play "explosion:length=0.5,pitch=" & p',
+    '  Sfx1.Play "hit:pitch=" & Format(p)',
     'End Sub',
   ].join('\n');
   const problems = soundProblems(f, code);
