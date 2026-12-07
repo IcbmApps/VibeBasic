@@ -169,7 +169,10 @@ async fn read_limited_with_idle(resp: &mut reqwest::Response, cap: usize, base_u
 fn map_send_error(e: &reqwest::Error, base_url: &str, timeout_secs: u64) -> String {
   let base_url = redact_url(base_url);
   let base_url = base_url.as_str();
-  if e.is_timeout() {
+  if e.is_connect() && e.is_timeout() {
+    // no connection at all within the connect timeout (a LAN address away from home): the server fallback tries another preset
+    format!("Could not connect to {base_url}: no answer within {CONNECT_TIMEOUT_SECS} seconds. Check the server address and that it can be reached from this computer.")
+  } else if e.is_timeout() {
     format!("The AI server did not answer within {timeout_secs} seconds (timeout).")
   } else if e.is_connect() && connection_refused(e) {
     format!("The AI connection was refused at {base_url}. Check that the server is running and listening on this address and port.")

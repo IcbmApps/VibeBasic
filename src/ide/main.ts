@@ -1,4 +1,7 @@
 // IDE shell: builds the main window and wires menus, toolbar, Toolbox and the first designer window.
+import { withServerFallback } from '../ai/serverFallback';
+import { redactUrl } from '../ai/aiLog';
+import { showNotice } from '../ui98/notice';
 import { backendWithRules } from '../ai/projectRules';
 import type { Backend } from '../backend/backend';
 import { newProject } from '../model/controls';
@@ -52,6 +55,8 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   const state = new IdeState(newProject());
   // every AI request about the open project carries its rules (Project Properties > AI)
   backendWithRules(backend, () => state.project.aiRules);
+  // a server that cannot be reached: the same model on another preset (LAN away from home: Tailscale), for this session
+  withServerFallback(backend, (from, to) => showNotice(doc, `The AI server at ${redactUrl(from)} could not be reached. Using ${to.name ? `the preset "${to.name}" (${redactUrl(to.baseUrl)})` : redactUrl(to.baseUrl)} instead for this session.`));
   const layout = buildLayout(root);
   const doc = root.ownerDocument;
 
