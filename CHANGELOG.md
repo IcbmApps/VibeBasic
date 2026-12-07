@@ -4,8 +4,16 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-07
+
+**200 ready-made 3D models, and faster 3D games.** Game3DView gets a library of 200 procedural low-poly models that the AI knows by name, draws a busy scene three to four times as fast, and game code in Tick runs about twice as fast.
+
 ### Added
 - **A library of 200 procedural 3D models.** Game3DView has 200 more ready-made low-poly models for when a program does not design its own: weapons, pickups and enemies for shooters, buildings and units for strategy games, fantasy, sci-fi, military, city, interior, animals, nature and farm, pirate and western, arcade, racing and sports, horror and world pieces. `"model:turret"` is always the same one; `"gen:turret"` is a new variant each time (barrel count, sizes, extras), and `color=`, `color2=`, `size=`, `seed=` and `vary=` work as on other models. The AI is told every name and uses them before designing its own, and a misspelt name gets the closest one. A dev page (`dev/models3d.html`) shows them all in a grid.
+
+### Changed
+- **3D games draw much faster.** Game3DView skips objects outside the view, lights and projects each corner once, and fills only the span of each triangle: a 640 x 480 frame of a town of about 2,000 objects went from 36 to 47 ms to about 11 ms, with the same picture. Collisions between many objects are checked about twice as fast.
+- **Game code runs faster.** Plain statements, sums and If and Do conditions in a game's Tick now run without the interpreter's slower general path: the Tick of a first-person shooter went from about 35 ms to 18 ms. Errors and error handling work as before.
 
 ## [0.22.0] - 2026-12-07
 
