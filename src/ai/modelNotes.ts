@@ -1,5 +1,6 @@
 // What the AI is told about 3D models of a program's own (Game3DView.DefineModel, models3d.ts): a line of the Game3DView notes,
 // and the instruction the wizard's "3D models" option and Ask AI's box add to a request.
+import { TERRAIN_KINDS } from '../model/terrain3d';
 import { GEN_KINDS } from '../model/generate3d';
 import { MAX_MODEL_PARTS, MODEL_PART_HELP } from '../model/models3d';
 
@@ -9,6 +10,12 @@ export const GEN_NOTE = '- Generated models, different each time (a forest, a vi
   + '. Example: For i = 1 To 30: Game3D1.AddObject "tree" & i, "gen:tree:kind=pine", Rnd * 80 - 40, , Rnd * 80 - 40: Next.'
   + ' seed=7 makes the same one every time; without seed= each object differs. vary=0.3 on any "model:" or "gen:" look varies its size and colours'
   + ' (twenty soldiers that are not identical). color=, color2= and size= work as for models.';
+
+/** The Game3DView notes' line on terrain. */
+export const TERRAIN_NOTE = '- Terrain instead of a flat plane for outdoor games: Game3D1.AddObject "land", "terrain:120x120:kind=hills,height=12" (W x D; kind='
+  + `${TERRAIN_KINDS.join('/')}; height= the highest point; water=3 a water level; seed= for the same land). Its Y is its lowest level (0).`
+  + ' Objects in it rise onto it and stand on it (OnGround; gravity AY = -15 works on slopes), so a forest needs no Y: AddObject "tree" & i, "gen:tree", x, , z.'
+  + ' Game3D1.GroundAt(x, z) is the height of the ground there: walk with player.Y = Game3D1.GroundAt(player.X, player.Z) + player.Height / 2.';
 
 /** The Game3DView notes' line on models of the program's own. */
 export const MODEL_NOTE = '- Models of your own, for what the ready-made ones lack (a shop, a market stall, a pistol, a robot, a dragon): in Form_Load, before'

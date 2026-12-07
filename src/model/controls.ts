@@ -1219,6 +1219,7 @@ export const CONTROL_TYPES: Record<ControlType, ControlTypeDef> = {
       { name: 'Object', params: 'NameOrTag' },
       { name: 'Objects', params: '[NameOrTag]' }, { name: 'Count', params: '[NameOrTag]' }, { name: 'Remove', params: 'NameOrTagOrObject' },
       { name: 'Clear', params: '' }, { name: 'Touching', params: 'Object, [NameOrTag]' }, { name: 'ObjectAt', params: 'X, Y, [NameOrTag]' },
+      { name: 'GroundAt', params: 'X, Z' },
       { name: 'Nearest', params: 'NameOrTag, X, Y, Z, [MaxDistance]' },
       { name: 'KeyDown', params: 'KeyCode' }, { name: 'KeyPressed', params: 'KeyCode' }, { name: 'KeyReleased', params: 'KeyCode' },
       { name: 'Follow', params: '[Object], [Distance], [Height]' }, { name: 'FirstPerson', params: '[Object], [EyeHeight]' }, { name: 'LookAt', params: 'X, Y, Z' },

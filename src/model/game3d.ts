@@ -18,6 +18,7 @@
 //   "wedge:2x1x3:gray"  "bevel:2x1x2"         a wedge (full height at the back, sloping to the front); a box with cut edges
 //   "dome:1:white"  "capsule:0.3x1.6:tan"    a half sphere (radius, x height); a cylinder with round ends (radius x height)
 //   "plane:40x40:green"  "ground:40"         a flat square, lying down (W x D): the ground, a floor, water
+//   "terrain:100x100:kind=hills,height=12"   a heightmap ground (model/terrain3d.ts); its Y is its lowest level
 //   "sprite:tree"  "@name"  "tree.png"       a flat picture that always faces the camera (a billboard): pixel art or a picture file
 // Colours are a CSS name, #rgb / #rrggbb or a VB colour number. Textures ("checker", "bricks", "grass" ..., a sprite or a picture
 // file) are set with the object's Texture property.
@@ -25,15 +26,16 @@
 import { isSpriteLook } from '../sprite/recipe';
 import { parseColor } from '../sprite/colors';
 
-export const SHAPE = { box: 0, sphere: 1, cylinder: 2, cone: 3, pyramid: 4, plane: 5, billboard: 6, wedge: 7, dome: 8, capsule: 9, bevel: 10 } as const;
-export const SHAPE_NAMES = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'plane', 'billboard', 'wedge', 'dome', 'capsule', 'bevel'] as const;
+export const SHAPE = { box: 0, sphere: 1, cylinder: 2, cone: 3, pyramid: 4, plane: 5, billboard: 6, wedge: 7, dome: 8, capsule: 9, bevel: 10, terrain: 11 } as const;
+export const SHAPE_NAMES = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'plane', 'billboard', 'wedge', 'dome', 'capsule', 'bevel', 'terrain'] as const;
 /** flipX: a billboard drawn mirrored. glow: not lit (full colour in the dark). */
 export const FLAG3D = { flipX: 1, glow: 2 } as const;
 
 /** One object in a frame: [id, shape, x, y, z, yaw, pitch, roll, w, h, d, colour 0xRRGGBB, texture (-1: none),
- *  [frame, frameW, frameH] of a sprite sheet (or 0), tile (world units per texture repeat, 0: once per face), flags, alpha (0-1)]. */
+ *  [frame, frameW, frameH] of a sprite sheet (or 0), tile (world units per texture repeat, 0: once per face), flags, alpha (0-1),
+ *  and for a terrain its key (model/terrain3d.ts: the window builds the same heights from it)]. */
 export type FrameObject = [number, number, number, number, number, number, number, number, number, number, number, number, number,
-  number[] | 0, number, number, number];
+  number[] | 0, number, number, number, string?];
 
 /** Screen drawing of one tick (screen px): the same as GameView's. */
 export type { DrawOp } from './game';
@@ -92,7 +94,7 @@ const SIZE_RE = new RegExp(`^${NUM}(?:\\s*x\\s*${NUM})?(?:\\s*x\\s*${NUM})?$`, '
 const PICTURE_RE = /\.(png|gif|jpe?g|bmp|webp|svg)$/i;
 export const SHAPE_FORMS = '"cube:2:red", "box:4x1x2:gray", "sphere:1:yellow" (radius), "cylinder:0.5x2:blue" (radius x height), '
   + '"cone:0.5x2:green", "pyramid:2:orange", "wedge:2x1x3:gray" (sloping down to the front), "dome:1:white" (a half sphere of radius 1), '
-  + '"capsule:0.3x1.6:tan" (radius x height, round ends), "bevel:2x1x2:gray" (a box with cut edges), "plane:40x40:green" (the ground), a picture that faces the camera: "sprite:tree", "@name" or a picture file, or a ready-made model such as "model:soldier"';
+  + '"capsule:0.3x1.6:tan" (radius x height, round ends), "bevel:2x1x2:gray" (a box with cut edges), "plane:40x40:green" (the ground), "terrain:100x100:kind=hills" (hills, mountains ...), a picture that faces the camera: "sprite:tree", "@name" or a picture file, or a ready-made model such as "model:soldier"';
 
 const sizes = (t: string | undefined): number[] | null => {
   const m = SIZE_RE.exec((t ?? '').trim());

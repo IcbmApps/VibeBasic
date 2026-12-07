@@ -7,6 +7,7 @@
 // - a Sprite or Object3D variable that is used but never Set (no AddSprite / AddObject in Form_Load: error 91 in the first Tick);
 // - the camera added to a mouse position, which is already in the world (cameraCheck.ts; GameView).
 // Looks and names made at run time (variables, concatenations) are not checked.
+import { isTerrainLook, parseTerrain } from '../model/terrain3d';
 import { closest } from '../audio/recipe';
 import { cameraMouseProblems } from './cameraCheck';
 import { gameScreen, lookProblem } from '../model/game';
@@ -41,6 +42,7 @@ interface GameKind { control: string; object: string; members: Map<string, strin
 
 /** A 3D look's problem: a shape (shapeProblem) or a model, with the closest model name when it is a slip ("model:soldiers"). */
 function look3dProblem(look: string, custom: CustomModels | null): string | null {
+  if (isTerrainLook(look)) { const t = parseTerrain(look, () => 0); return typeof t === 'string' ? t : null; }
   if (!isModelLook(look)) return shapeProblem(look);
   const name = (look.split(':')[1] ?? '').trim().toLowerCase();
   if (isGenLook(look)) {   // a generator: its name, kinds and settings (any seed)

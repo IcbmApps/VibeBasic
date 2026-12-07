@@ -10,6 +10,8 @@
 // Unlike the real hardware it keeps a depth buffer, so objects never show through each other.
 // Pure: no DOM. The window (game3dView.ts) gives it the textures as pixels and puts the buffer on a canvas.
 
+import { heightmap, groundColor, WATER_RGB } from '../model/terrain3d';
+import { rng } from '../model/generate3d';
 import { ENV, FLAG3D, SHAPE, apply3, focal, mul3, rotation, viewRotation, type FrameObject } from '../model/game3d';
 
 /** A texture: pixels as in an ImageData's 32-bit view (little endian: 0xAABBGGRR). */
@@ -29,6 +31,8 @@ interface Mesh {
   tri: Uint16Array;
   /** Per triangle: the size its u and v run across (0 x, 1 y, 2 z, 3 around: pi * x), for texture tiling. */
   axes: Uint8Array;
+  /** Per vertex: its own colour (0-1 RGB), times the object's (terrain). */
+  col?: Float32Array;
 }
 
 // --- meshes of the unit shapes (a 1 x 1 x 1 box around the origin; a sphere of radius 0.5 ...) -------------------------------
@@ -271,6 +275,36 @@ export function meshOf(kind: number, w: number, h: number, d: number): Mesh | nu
   return m;
 }
 
+/** A terrain's mesh (model/terrain3d.ts): its grid in a unit square, heights 0 (Y) to 1, coloured by height and steepness, and
+ *  its water. `aspect` is its height over its width (the steepness of its slopes). */
+export function terrainMesh(key: string, aspect: number): Mesh {
+  const id = `t${key}|${q(aspect, 64)}`;
+  let mesh = meshes.get(id);
+  if (mesh) return mesh;
+  const hm = heightmap(key), c = hm.cells, row = c + 1, kind = key.split(',')[0], water = Number(key.split(',')[2]) || 0;
+  const m = new MeshBuilder(), col: number[] = [];
+  const at = (i: number, j: number): number => hm.h[Math.max(0, Math.min(c, j)) * row + Math.max(0, Math.min(c, i))];
+  const jit = rng(c * 7 + Math.round(water * 1000));
+  for (let j = 0; j <= c; j++) for (let i = 0; i <= c; i++) {
+    const gx = (at(i + 1, j) - at(i - 1, j)) * c / 2, gz = (at(i, j + 1) - at(i, j - 1)) * c / 2;   // slope per unit of the square
+    m.v(i / c - 0.5, at(i, j), j / c - 0.5, -gx, 1, -gz, i / c, j / c);
+    const steep = Math.min(1, Math.hypot(gx, gz) * q(aspect, 64) / 1.2);
+    col.push(...groundColor(kind, at(i, j), steep, water, jit() * 2 - 1));
+  }
+  for (let j = 0; j < c; j++) for (let i = 0; i < c; i++) {
+    const a = j * row + i, b = a + 1, cc = a + row, d = cc + 1;
+    m.tri(a, b, d, 0, 2); m.tri(a, d, cc, 0, 2);   // split as heightAt reads it
+  }
+  if (water > 0) {
+    const k = m.p.length / 3;
+    for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) { m.v(x, water, z, 0, 1, 0, x + 0.5, z + 0.5); col.push(...WATER_RGB); }
+    m.quad(k, k + 1, k + 2, k + 3, 0, 2);
+  }
+  mesh = { ...m.done(), col: new Float32Array(col) };
+  meshes.set(id, mesh);
+  return mesh;
+}
+
 // --- drawing -------------------------------------------------------------------------------------------------------------------
 
 /** A vertex ready to clip and draw: view position, texture position, lit colour (0-1, may be over 1), fog (0-1). */
@@ -349,14 +383,16 @@ export class Raster3D {
       const ref: TexRef | null = tex ? texRef(tex, sheet) : null;
       const tx = ox - cx, ty = oy - cy, tz = oz - cz;
       const [vx, vy, vz] = apply3(V, tx, ty, tz);
-      const reach = Math.hypot(ow, oh, od) / 2;
+      const reach = Math.hypot(ow, oh, od) / (kind === SHAPE.terrain ? 1 : 2);   // a terrain's Y is its bottom
       if (vz + reach < NEAR || vz - reach > far) continue;   // behind the camera, or too far
       if (kind === SHAPE.billboard) {
         this.billboard(V, cyaw, [vx, vy, vz], ow, oh, base, ref, (oflags & FLAG3D.flipX) !== 0, fogAt(vz), far);
         continue;
       }
-      const mesh = meshOf(kind, ow, oh, od);
+      const terrain = kind === SHAPE.terrain;
+      const mesh = terrain ? (o[17] ? terrainMesh(o[17], oh / Math.max(1e-6, Math.max(ow, od))) : null) : meshOf(kind, ow, oh, od);
       if (!mesh) continue;
+      const col = mesh.col;
       const R = rotation(yaw, pitch, roll);
       const M = mul3(mul3(V, R), [ow, 0, 0, 0, kind === SHAPE.plane ? 1 : oh, 0, 0, 0, od]);
       // normals: R * S^-1 (a flattened box keeps its sides' normals)
@@ -376,9 +412,10 @@ export class Raster3D {
           const dot = (nx * L[0] + ny * L[1] + nz * L[2]) / nl;
           light = ambient + (1 - ambient) * Math.max(0, twoSided ? Math.abs(dot) : dot);
         }
+        const cr = col ? col[i * 3] : 1, cg = col ? col[i * 3 + 1] : 1, cb = col ? col[i * 3 + 2] : 1;
         verts[i] = {
           x, y, z, u: mesh.uv[i * 2], v: mesh.uv[i * 2 + 1],
-          r: base[0] * (glow ? 1 : light * lc[0]), g: base[1] * (glow ? 1 : light * lc[1]), b: base[2] * (glow ? 1 : light * lc[2]),
+          r: base[0] * cr * (glow ? 1 : light * lc[0]), g: base[1] * cg * (glow ? 1 : light * lc[1]), b: base[2] * cb * (glow ? 1 : light * lc[2]),
           f: fogAt(z),
         };
       }

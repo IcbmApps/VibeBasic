@@ -14,6 +14,7 @@ import {
   DEG, ENV, FLAG3D, SHAPE, SHAPE_NAMES, apply3, encodeFrame3d, focal, parseShape, rgbOf, rotation, shapeProblem, viewRotation, transpose3,
   type FrameObject,
 } from '../../model/game3d';
+import { heightAt, heightmap, isTerrainLook, parseTerrain, type TerrainSpec } from '../../model/terrain3d';
 import { isModelLook, isModelName, parseModel, parseModelParts, type Def } from '../../model/models3d';
 import { isTextureName, makeTexture, TEXTURE_NAMES } from '../../model/textures3d';
 import type { PictureRef, PropValue } from '../../model/types';
@@ -60,6 +61,8 @@ class Thing {
   role: 'main' | 'second' | 'fixed' = 'fixed';
   /** Solid: other objects cannot move into it (walls, floors, buildings). onGround: it rests on a solid object this tick. */
   solid = false; onGround = false;
+  /** A terrain ("terrain:..."): what its heights are made from. Its Y is its lowest level, not its centre. */
+  ground: TerrainSpec | null = null;
   tag = '';
   value: VBValue = Empty;
   extra = new Map<string, VBValue>();
@@ -93,6 +96,7 @@ function bounds(t: Thing): Bounds {
   const p = placed(t);
   let hx = t.dw / 2, hz = t.dd / 2;
   const hy = t.kind === SHAPE.plane ? 0.05 : t.dh / 2;
+  if (t.ground) return { x: p.x, y: p.y + hy, z: p.z, hx, hy, hz, ball: false };
   const ball = t.kind === SHAPE.sphere && Math.abs(t.w - t.h) < 1e-6 && Math.abs(t.w - t.d) < 1e-6;
   if (ball) return { x: p.x, y: p.y, z: p.z, hx, hy: hx, hz: hx, ball };
   if (t.kind === SHAPE.billboard) hz = hx;
@@ -174,8 +178,8 @@ export class Object3D implements VBObject {
       case 'width': return t.dw;
       case 'height': return t.dh;
       case 'depth': return t.dd;
-      case 'bottom': return t.y - (t.kind === SHAPE.plane ? 0 : t.dh / 2);
-      case 'top': return t.y + (t.kind === SHAPE.plane ? 0 : t.dh / 2);
+      case 'bottom': return t.y - (t.kind === SHAPE.plane || t.ground ? 0 : t.dh / 2);
+      case 'top': return t.y + (t.kind === SHAPE.plane ? 0 : t.ground ? t.dh : t.dh / 2);
       case 'color': return hex(t.color);
       case 'texture': return t.texture;
       case 'texturesize': return t.tile;
@@ -221,8 +225,8 @@ export class Object3D implements VBObject {
       case 'width': t.w = Math.max(0, n()) / (t.scale || 1); return;
       case 'height': t.h = Math.max(0, n()) / (t.scale || 1); return;
       case 'depth': t.d = Math.max(0, n()) / (t.scale || 1); return;
-      case 'bottom': t.y = n() + (t.kind === SHAPE.plane ? 0 : t.dh / 2); return;
-      case 'top': t.y = n() - (t.kind === SHAPE.plane ? 0 : t.dh / 2); return;
+      case 'bottom': t.y = n() + (t.kind === SHAPE.plane || t.ground ? 0 : t.dh / 2); return;
+      case 'top': t.y = n() - (t.kind === SHAPE.plane ? 0 : t.ground ? t.dh : t.dh / 2); return;
       case 'color': {
         const old = t.color;
         t.color = rgbArg(value, t.color);
@@ -478,13 +482,23 @@ export class Game3DControl implements RichControl {
   /** Pushes every moving object out of the Solid objects it went into, along the shortest way, and stops its speed that way. An
    *  object pushed up rests on the solid one (OnGround). Returns the pairs (the older object first, as Collision raises them). */
   private solids(): [Thing, Thing][] {
-    const walls = this.things.filter(t => t.solid && t.visible && !t.parent);
+    const walls = this.things.filter(t => t.solid && t.visible && !t.parent && !t.ground);
     for (const t of this.things) t.onGround = false;
+    if (this.things.some(t => t.ground)) {   // terrain: what is in it rises onto it
+      for (const t of this.things) {
+        if (t.ground || t.solid || t.parent || !t.visible || t.kind === SHAPE.plane) continue;
+        const b = bounds(t), g = this.groundAt(b.x, b.z);
+        if (g === null) continue;
+        const above = b.y - b.hy - g;
+        if (above < 0) { t.y -= above; if (t.vy < 0) t.vy = 0; }
+        if (above < 0.02) t.onGround = true;
+      }
+    }
     if (!walls.length) return [];
     const boxes = walls.map(bounds);
     const pairs: [Thing, Thing][] = [];
     for (const t of this.things) {
-      if (t.solid || t.parent || !t.visible || t.kind === SHAPE.plane) continue;
+      if (t.solid || t.parent || !t.visible || t.kind === SHAPE.plane || t.ground) continue;
       for (let i = 0; i < walls.length; i++) {
         const s = walls[i], b = bounds(t), w = boxes[i];
         const px = b.hx + w.hx - Math.abs(b.x - w.x), py = b.hy + w.hy - Math.abs(b.y - w.y), pz = b.hz + w.hz - Math.abs(b.z - w.z);
@@ -515,7 +529,7 @@ export class Game3DControl implements RichControl {
   /** Raises Collision(A, B) once for every pair that started to overlap (A the older object). Parts (objects with a Parent) do not
    *  collide: their root does, with its own size. */
   private async collide(): Promise<void> {
-    const live = this.things.filter(t => t.visible && !t.parent);
+    const live = this.things.filter(t => t.visible && !t.parent && !t.ground);   // the terrain is under everything: no Collision
     const box = live.map(bounds);
     const intervals = box.map(({ x, y, z, hx, hy, hz }, i) => ({
       i, xMin: x - hx, xMax: x + hx, yMin: y - hy, yMax: y + hy, zMin: z - hz, zMax: z + hz,
@@ -598,6 +612,7 @@ export class Game3DControl implements RichControl {
       const p = placed(t);
       const flags = (t.flipX ? FLAG3D.flipX : 0) | (t.glow ? FLAG3D.glow : 0);
       const sheet: FrameObject[13] = t.image >= 0 && t.frameW > 0 ? [t.frame % Math.max(1, t.frames), t.frameW, t.frameH] : 0;
+      if (t.ground) return [t.id, t.kind, r3(p.x), r3(p.y), r3(p.z), 0, 0, 0, r3(t.dw * p.s), r3(t.dh * p.s), r3(t.dd * p.s), t.color, t.image, 0, t.tile, flags, t.alpha, t.ground.key];
       return [t.id, t.kind, r3(p.x), r3(p.y), r3(p.z), r3(p.yaw), r3(p.pitch), r3(p.roll), r3(t.dw * p.s), r3(t.dh * p.s), r3(t.dd * p.s), t.color, t.image, sheet, t.tile, flags, t.alpha];
     });
     const c = this.cam;
@@ -663,10 +678,23 @@ export class Game3DControl implements RichControl {
   touching(t: Thing, nameOrTag: string): Thing | null {
     const me = bounds(t.root());
     for (const o of this.things) {
-      if (o === t || o.parent || o.root() === t.root() || !o.visible) continue;
+      if (o === t || o.parent || o.root() === t.root() || !o.visible || o.ground) continue;
       if ((nameOrTag === '' || o.is(nameOrTag)) && overlap(me, bounds(o))) return o;
     }
     return null;
+  }
+
+  /** The height of the terrain at (x, z) (the highest, where terrains overlap), or null where there is none. */
+  groundAt(x: number, z: number): number | null {
+    let best: number | null = null;
+    for (const t of this.things) {
+      if (!t.ground || !t.visible || t.parent) continue;
+      const u = (x - t.x) / t.dw + 0.5, v = (z - t.z) / t.dd + 0.5;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      const y = t.y + heightAt(heightmap(t.ground.key), u, v) * t.dh;
+      if (best === null || y > best) best = y;
+    }
+    return best;
   }
 
   removeThing(t: Thing): void {
@@ -684,6 +712,16 @@ export class Game3DControl implements RichControl {
     const t = new Thing(++this.ids, name, this);
     const spec = opt(args, 1) === undefined ? 'cube:1:white' : this.named(toStr(args[1]));
     if (isModelLook(spec)) return this.addModel(t, spec, args);
+    if (isTerrainLook(spec)) {   // a heightmap ground: Y is its lowest level (0 without one)
+      const g = parseTerrain(spec);
+      if (typeof g === 'string') throw new VBRuntimeError(5, `Invalid procedure call or argument: ${g}`);
+      t.ground = g; t.kind = SHAPE.terrain; t.w = g.w; t.h = g.height; t.d = g.d;
+      t.x = opt(args, 2) !== undefined ? num(args[2]) : 0;
+      t.y = opt(args, 3) !== undefined ? num(args[3]) : 0;
+      t.z = opt(args, 4) !== undefined ? num(args[4]) : 0;
+      this.things.push(t);
+      return t.obj;
+    }
     const shape = parseShape(spec);
     if (!shape) throw new VBRuntimeError(5, `Invalid procedure call or argument: ${shapeProblem(spec)}`);
     t.kind = shape.kind; t.w = shape.w; t.h = shape.h; t.d = shape.d; t.color = shape.color;
@@ -865,6 +903,7 @@ export class Game3DControl implements RichControl {
         const hit = a ? this.touching(a, toStr(opt(args, 1) ?? '')) : null;
         return hit ? hit.obj : Nothing;
       }
+      case 'groundat': return this.groundAt(num(args[0] ?? 0), num(args[1] ?? 0)) ?? 0;   // the terrain's height there (0 off it)
       case 'objectat': {   // the nearest object under a point of the screen
         const hit = this.objectAt(num(args[0] ?? 0), num(args[1] ?? 0), opt(args, 2));
         return hit ? hit.obj : Nothing;
@@ -943,7 +982,7 @@ export class Game3DControl implements RichControl {
     let best: Thing | null = null, bd = Infinity;
     const me = this.fp?.t;
     for (const t of this.matching(nameOrTag)) {
-      if (!t.visible || !this.shown(t) || (me && t.root() === me)) continue;
+      if (!t.visible || !this.shown(t) || (me && t.root() === me) || t.ground) continue;
       const at = rayHit(o, dir, bounds(t));
       if (at !== null && at < bd) { bd = at; best = t; }
     }

@@ -118,6 +118,7 @@ Game3DView.Remove: Removes an object, or every object with this name or tag.
 Game3DView.Clear: Removes every object.
 Game3DView.Touching: Returns an object that touches this one (of a name or tag), or Nothing.
 Game3DView.ObjectAt: Returns the nearest object under a point of the screen, or Nothing.
+Game3DView.GroundAt: Returns the height of the terrain at X, Z (0 where there is no terrain).
 Game3DView.Nearest: Returns the object of a name or tag nearest to a point, or Nothing.
 Game3DView.KeyDown: Returns whether a key is held down now.
 Game3DView.KeyPressed: Returns whether a key went down since the last Tick.
