@@ -191,6 +191,8 @@ export class WaitWindow {
   private wrapUp: AbortController | null = null;
   /** How many requests began in this window: a hold that covered the time before one does not close it afterwards. */
   private waits = 0;
+  /** The tokens the server wrote (thinking and answer) in all the requests of this window: what a run cost. */
+  spent = 0;
   /** Kept open between conversations (a run of many, such as Improve): `close` leaves it up until `release`. */
   private kept = false;
   /** What the owner of a kept window shows above the steps (Improve's goal, round and log). */
@@ -272,6 +274,7 @@ export class WaitWindow {
       return res;
     } finally {
       detach();
+      this.spent += usage?.completionTokens ?? this.stats.thinking + this.stats.answer;
       this.wrapUp = null;
       if (this.ui === ui) this.wrapButton(true);
     }

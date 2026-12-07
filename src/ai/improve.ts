@@ -48,7 +48,15 @@ export interface PlanItem { title: string; test?: PlanTest }
 /** What one round did: kept (and checked, or not tried), undone (and why), or nothing (the AI gave no usable change). */
 export interface RoundNote { round: number; outcome: 'kept' | 'undone' | 'nothing'; what: string; why?: string;
   /** A kept round: how many lines of code it added and removed. */ lines?: { added: number; removed: number };
-  /** The plan step it built. */ item?: string }
+  /** The plan step it built. */ item?: string;
+  /** What the round cost: its time (ms) and the tokens the AI wrote, when they are known. */ ms?: number; tokens?: number }
+
+/** "41 s, 12,345 tokens": what a round cost, '' when it is not known. */
+export function costText(n: RoundNote): string {
+  const parts = [n.ms === undefined ? '' : n.ms < 60_000 ? `${Math.round(n.ms / 1000)} s` : `${Math.floor(n.ms / 60_000)} min ${Math.round((n.ms % 60_000) / 1000)} s`,
+    n.tokens === undefined ? '' : `${n.tokens.toLocaleString('en-US')} tokens`];
+  return parts.filter(Boolean).join(', ');
+}
 
 export interface ImproveChoices {
   goal: string;
@@ -294,6 +302,8 @@ export interface ImproveSteps {
   snapshot(round: number, notes: readonly RoundNote[]): Promise<void>;
   /** Milliseconds now (the time limit). */
   now(): number;
+  /** The tokens the AI has written so far in the run, when they are counted. */
+  spent?(): number;
 }
 
 export interface ImproveResult { notes: RoundNote[]; ended: 'done' | 'cancel' | 'stuck' | 'time'; kept: number; suite: number }
@@ -335,6 +345,12 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
   const untilDone = c.plan && !!c.untilPlanDone;
   await steps.snapshot(0, notes);
   for (let round = 1; round <= c.rounds; round++) {
+    // what the round costs, from here to its note (the plan, the attempts, the trial and the fixes)
+    const r0 = steps.now(), k0 = steps.spent?.();
+    const push = (n: RoundNote) => {
+      const k = steps.spent?.();
+      notes.push({ ...n, ms: steps.now() - r0, ...(k !== undefined && k0 !== undefined ? { tokens: k - k0 } : {}) });
+    };
     const beforeRound = stopReason();
     if (beforeRound) return end(beforeRound);
     // until the plan is done: a plan that has run out (or a review that left nothing) ends the run
@@ -370,7 +386,7 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       if (x) cands.push(x);
     }
     if (!cands.length) {
-      notes.push({ round, outcome: 'nothing', what: '', why: 'the AI gave no usable change', ...(item ? { item: item.title } : {}) });
+      push({ round, outcome: 'nothing', what: '', why: 'the AI gave no usable change', ...(item ? { item: item.title } : {}) });
       log(`Round ${round}: no change (the AI gave no usable change).`);
       if (++missed >= STUCK_AFTER) return end('stuck');
       continue;
@@ -383,7 +399,7 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       if (x === 'cancel' || stop) return end(stop ?? 'cancel');
       cands.splice(0, 1, ...(x && !skipsStep(ide.project, c.formId, item, x) ? [x] : []));
       if (!cands.length) {
-        notes.push({ round, outcome: 'nothing', what: '', why: 'the AI did not do the step', item: item.title });
+        push({ round, outcome: 'nothing', what: '', why: 'the AI did not do the step', item: item.title });
         log(`Round ${round}: no change (the AI did not do the step).`);
         if (++missed >= STUCK_AFTER) return end('stuck');
         continue;
@@ -424,9 +440,10 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       missed = 0;
       keptSinceReview++;
       const note = [best, ...parts].filter(Boolean).join(', ');
-      notes.push({ round, outcome: 'kept', what: what + (note ? ` (${note})` : ''), ...(item ? { item: item.title } : {}),
+      push({ round, outcome: 'kept', what: what + (note ? ` (${note})` : ''), ...(item ? { item: item.title } : {}),
         ...(diff.added.length || diff.removed.length ? { lines: { added: diff.added.length, removed: diff.removed.length } } : {}) });
-      log(`Round ${round}: kept${note ? ` (${note})` : ''}.`);
+      const cost = costText(notes[notes.length - 1]);
+      log(`Round ${round}: kept${note ? ` (${note})` : ''}${cost ? `; it took ${cost}` : ''}.`);
       // a round that did something else than its step keeps its change, and the step comes back next (once)
       if (item && !didStep(item.title, what, changed) && !putBack.has(item.title)) {
         putBack.add(item.title);
@@ -437,7 +454,7 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
     };
     const undo = (why: string): boolean => {
       undoTo(start);
-      notes.push({ round, outcome: 'undone', what, why, ...(item ? { item: item.title } : {}) });
+      push({ round, outcome: 'undone', what, why, ...(item ? { item: item.title } : {}) });
       log(`Round ${round}: undone, because ${why}`);
       return ++missed >= STUCK_AFTER;
     };
@@ -475,13 +492,15 @@ export function improveSummary(r: ImproveResult, c: ImproveChoices, folder?: str
       : r.ended === 'time' ? `The improvement run reached its time limit of ${c.minutes} minutes.`
         : 'The improvement run is done.';
   const count = `${r.kept} of ${r.notes.length} round${r.notes.length === 1 ? '' : 's'} kept`;
-  const lines = r.notes.map(n => n.outcome === 'kept' ? `+ Round ${n.round}: ${n.what}`
+  const lines = r.notes.map(n => (n.outcome === 'kept' ? `+ Round ${n.round}: ${n.what}`
     : n.outcome === 'undone' ? `- Round ${n.round} undone: ${n.what}${n.why ? ` (${n.why})` : ''}`
-      : `  Round ${n.round}: no change${n.why ? ` (${n.why})` : ''}`);
+      : `  Round ${n.round}: no change${n.why ? ` (${n.why})` : ''}`) + (costText(n) ? ` [${costText(n)}]` : ''));
+  const ms = r.notes.reduce((a, n) => a + (n.ms ?? 0), 0), tokens = r.notes.reduce((a, n) => a + (n.tokens ?? 0), 0);
+  const total = r.notes.some(n => n.tokens !== undefined) ? `\n\nIn all: ${costText({ round: 0, outcome: 'nothing', what: '', ms, tokens })}.` : '';
   const suite = r.suite ? `\n\n${r.suite} test case${r.suite === 1 ? '' : 's'} from the kept rounds passed at the end.` : '';
   const undo = r.kept ? '\n\nEach kept round is its own step in Edit > Undo.' : '';
   const saved = folder ? `\n\nEach kept round was saved, with a report, in:\n${folder}\nOpen any round and start a new run from it to try another way.` : '';
-  return `${head} ${count}${c.tryAfter ? '' : ' (the program was not tried between rounds)'}.\n\n${lines.join('\n')}${suite}${undo}${saved}`;
+  return `${head} ${count}${c.tryAfter ? '' : ' (the program was not tried between rounds)'}.\n\n${lines.join('\n')}${total}${suite}${undo}${saved}`;
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -492,7 +511,7 @@ export function reportHtml(o: { project: string; goal: string; started: string; 
   const pic = (n: number) => (o.pictures.get(n) ? `<img src="${esc(o.pictures.get(n)!)}" alt="The form after round ${n}">` : '');
   const file = (n: number) => (o.files.get(n) ? ` <span class="file">${esc(o.files.get(n)!)}</span>` : '');
   const rounds = o.notes.map(n => `<section class="${n.outcome}"><h2>Round ${n.round}: ${n.outcome === 'kept' ? 'kept' : n.outcome === 'undone' ? 'undone' : 'no change'}${n.outcome === 'kept' ? file(n.round) : ''}</h2>`
-    + `${n.item ? `<p class="item">Plan step: ${esc(n.item)}</p>` : ''}${n.what ? `<p>${esc(n.what)}</p>` : ''}${n.why ? `<p class="why">${esc(n.why)}</p>` : ''}`
+    + `${n.item ? `<p class="item">Plan step: ${esc(n.item)}</p>` : ''}${n.what ? `<p>${esc(n.what)}</p>` : ''}${n.why ? `<p class="why">${esc(n.why)}</p>` : ''}${costText(n) ? `<p class="meta">${esc(costText(n))}</p>` : ''}`
     + `${n.outcome === 'kept' ? pic(n.round) : ''}</section>`).join('\n');
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(o.project)}: Improve the Program</title>
@@ -912,6 +931,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
       await writeReport().catch(() => {});   // the final write retries the report and records any failure
     },
     now: () => Date.now(),
+    spent: () => win.spent,
   };
   const timer = timeLimit && setTimeout(() => timeLimit.abort(), Math.max(0, deadline - Date.now()));
   let r: ImproveResult;

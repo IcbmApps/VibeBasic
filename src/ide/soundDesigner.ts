@@ -19,7 +19,7 @@ import { loadAiSettings } from '../ai/settings';
 import { EFFORT_LABELS, EFFORT_LEVELS } from '../ai/effortLevels';
 import { answerProgress } from '../ai/progress';
 import { askSmall, smallBudget, type SmallTune } from '../ai/smallRequest';
-import { buildMusicRequest, buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_EFFORT, SOUND_EFFORT_HINTS, soundLogLines, type SoundIdea } from '../ai/soundPrompt';
+import { buildMusicRequest, buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_EFFORT, SOUND_EFFORT_HINTS, soundLogLines, soundThinking, type SoundIdea } from '../ai/soundPrompt';
 import { StreamLog } from '../ai/streamLog';
 import type { EffortLevel } from '../ai/types';
 import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
@@ -404,7 +404,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
     log.attach(streamBox);
     let stats = new StreamStats(Date.now());
     const tune: SmallTune = {
-      ...(profile.thinking ? { thinking: profile.thinking } : {}), maxTokens: profile.maxTokens,
+      ...(soundThinking(profile, music) ? { thinking: soundThinking(profile, music) } : {}), maxTokens: profile.maxTokens,
       onDelta: (kind, t) => { log.add(kind, t); stats.add(kind, Date.now(), t); },
       onUsage: u => { stats.usage = u; },
     };

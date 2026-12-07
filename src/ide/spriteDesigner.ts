@@ -16,6 +16,7 @@ import {
 import { StreamLog } from '../ai/streamLog';
 import type { EffortLevel } from '../ai/types';
 import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
+import { sessionLog } from './sessionLog';
 import { parseColor, rgbHex } from '../sprite/colors';
 import { generateSprite, sheetRgba, type SpriteSheet } from '../sprite/generate';
 import { encodePng } from '../sprite/png';
@@ -541,6 +542,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     const effort = effortSel.value as EffortLevel, view = viewSel.value as SpriteView;
     const profile = SPRITE_EFFORT[effort];
     aiStatus.textContent = `Asking ${settings.model} (${EFFORT_LABELS[effort]}${view === 'any' ? '' : `, ${SPRITE_VIEW_LABELS[view]}`})...`;
+    sessionLog.write('Sprite Designer', `Request, ${settings.model} at ${settings.baseUrl}, Effort ${effort}, view ${view}: ${text}`);
     ideas.replaceChildren();
     // the live numbers: a fresh count for each request (the repair round and the retry start again), the text goes on in one box
     const log = new StreamLog();
@@ -567,22 +569,30 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     const again = (line: string) => { refresh(); log.separator(line); stats = new StreamStats(Date.now()); };
     const t0 = Date.now();
     let tokens = 0;
-    const count = () => { tokens += stats.usage?.completionTokens ?? stats.thinking + stats.answer; };
-    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; count(); again('--- Asking again without long thinking ---'); };
+    // each request in the log: its time and tokens (thinking and answer), so a cut-off or a repair round shows what it cost
+    let rounds = 0;
+    const count = (why: string) => {
+      const used = stats.usage?.completionTokens ?? stats.thinking + stats.answer;
+      tokens += used;
+      sessionLog.write('Sprite Designer', `Request ${++rounds} ${why}: ${((Date.now() - stats.t0) / 1000).toFixed(1)} s, ${used.toLocaleString('en-US')} tokens (~${stats.thinking.toLocaleString('en-US')} thinking, ~${stats.answer.toLocaleString('en-US')} answer)`);
+    };
+    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; count('was cut off (thought too long); asking again at the server\'s default thinking'); again('--- Asking again without long thinking ---'); };
     try {
       const first = buildSpriteRequest(text, profile.variants, { view, effort });
       let reply = await askSmall(o.backend, settings, first, ctrl.signal, retry, tune);
       let got = parseSpriteReply(reply);
       if (!got.sprites.length && got.problems.length) {
         aiStatus.textContent = `Fixing the answer: ${got.problems[0]}`;
-        count(); again('--- Fixing the answer ---');
+        count(`gave nothing usable (${got.problems.join(' ')}); asking for a fix`); again('--- Fixing the answer ---');
         reply = await askSmall(o.backend, settings, repairSpriteRequest(first, reply, got.problems), ctrl.signal, retry, tune);
         got = parseSpriteReply(reply);
       }
-      count();
+      count('answered');
       showIdeas(got.sprites);
       ended = { now: 'Done', answer: got.sprites.length ? `${got.sprites.length} ${got.sprites.length === 1 ? 'idea' : 'ideas'}` : 'no usable sprite' };
       const took = `${((Date.now() - t0) / 1000).toFixed(1)} s, ${tokens.toLocaleString('en-US')} tokens`;
+      sessionLog.write('Sprite Designer', [got.sprites.length ? `${got.sprites.length} ideas (${took}):` : `No usable sprite (${took}):`,
+        ...got.sprites.map(sp => `  ${sp.name}: ${sp.look}`), ...got.problems.map(p => `  problem: ${p}`)].join('\n'));
       aiStatus.textContent = got.sprites.length ? `${got.sprites.length} ${got.sprites.length === 1 ? 'idea' : 'ideas'} (${took}): Use one to edit it.`
         : `No usable sprite (${took}): ${got.problems[0] ?? 'empty answer'}`;
     } catch (e) {
@@ -590,6 +600,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       const stopped = ctrl.signal.aborted || m === 'cancelled';
       ended = { now: stopped ? 'Stopped' : 'Failed', answer: '-' };
       aiStatus.textContent = stopped ? 'Stopped.' : `The AI request failed: ${m}`;
+      sessionLog.write('Sprite Designer', stopped ? 'Stopped' : `Failed: ${m}`);
     } finally {
       clearInterval(ticker);
       refresh();

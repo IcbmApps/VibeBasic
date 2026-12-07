@@ -11,7 +11,10 @@ import type { EffortLevel, TextMessage, Thinking } from './types';
 export const SOUND_VARIANTS = 3;
 
 /** What an Effort level changes about a sound or music request: thinking, budget, how many ideas, and what is asked for. */
-export interface SoundEffort { thinking?: Thinking; maxTokens: number; variants: number; sound: string; music: string }
+export interface SoundEffort { thinking?: Thinking; maxTokens: number; variants: number; sound: string; music: string;
+  /** Thinking for music, when it differs: a long think about a tune gave no better notes (live: 238 s and 70k tokens on Maximum),
+   *  and the parser checks the bar lengths anyway. */
+  musicThinking?: Thinking }
 export const SOUND_EFFORT: Record<EffortLevel, SoundEffort> = {
   quick: { maxTokens: 8192, variants: 3, sound: 'Be quick: change only a setting or two of a preset.',
     music: 'Be quick: a short tune of 4 to 8 bars, one voice.' },
@@ -19,11 +22,13 @@ export const SOUND_EFFORT: Record<EffortLevel, SoundEffort> = {
   thorough: { thinking: 'medium', maxTokens: 32768, variants: 4, sound: 'Take care: shape each variant with several settings so it really fits.',
     music: 'Take care with the melody: 16 to 24 bars with a clear theme that comes back, a contrasting middle part, and a fitting tempo and wave;'
       + ' three voices: melody & bass & drums.' },
-  max: { thinking: 'high', maxTokens: 65536, variants: 4, sound: 'Make each variant as good as you can, with every setting that helps.',
+  max: { thinking: 'high', musicThinking: 'medium', maxTokens: 65536, variants: 4, sound: 'Make each variant as good as you can, with every setting that helps.',
     music: 'Make it as good as you can: 16 to 32 bars with a theme, a variation and a contrasting part, changes of octave and length for'
       + ' movement, and an ending that leads back to the start when it loops; three or four voices (melody, a harmony or counter-melody, bass, drums).'
-      + ' Before you answer, check that every bar of every voice adds up to the same length.' },
+      + ' Keep every bar of every voice the same length.' },
 };
+/** The thinking a request of this kind asks for. */
+export const soundThinking = (e: SoundEffort, music: boolean): Thinking | undefined => (music && e.musicThinking) || e.thinking;
 export const SOUND_EFFORT_HINTS: Record<EffortLevel, string> = {
   quick: 'Short and simple, the AI hardly thinks: the fastest.',
   normal: 'A good balance of time and care.',

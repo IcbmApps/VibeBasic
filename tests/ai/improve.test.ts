@@ -6,6 +6,7 @@ import { duplicateControls, holdDialog } from '../../src/ai/askDialog';
 import {
   FULL_HISTORY, REVIEW_EVERY, STUCK_AFTER, gameProblem, historyText, improveDialog, improveLoop, improvePrompt, improveSummary,
   didStep, parseImprovePlan, rank, reportHtml, runFolder, runImprove, skipsStep, type Candidate, type ImproveChoices, type ImproveSteps, type PlanItem, type RoundNote,
+  costText,
 } from '../../src/ai/improve';
 import type { RunAndFixResult } from '../../src/ai/runAndFix';
 import { defaultAiSettings } from '../../src/ai/settings';
@@ -539,4 +540,10 @@ test('didStep: removed lines count as doing the step, whatever the summary says'
   const before = 'Sub Tick()\n  cars(i).VY = 1 + Rnd * 2\n  x = 1\nEnd Sub', after = 'Sub Tick()\n  x = 1\nEnd Sub';
   expect(didStep('Remove VY impulse on car-vs-car collisions', 'Set Form.Caption = "City"', changedWords(before, after))).toBe(true);
   expect(didStep('Remove VY impulse on car-vs-car collisions', 'Set Form.Caption = "City"', changedWords(before, before))).toBe(false);
+});
+
+test('round costs: the time and tokens of a round', () => {
+  expect(costText({ round: 1, outcome: 'kept', what: 'x', ms: 41_200, tokens: 12345 })).toBe('41 s, 12,345 tokens');
+  expect(costText({ round: 1, outcome: 'kept', what: 'x', ms: 125_000 })).toBe('2 min 5 s');
+  expect(costText({ round: 1, outcome: 'kept', what: 'x' })).toBe('');
 });
