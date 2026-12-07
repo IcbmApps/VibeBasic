@@ -26,6 +26,7 @@ import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
 import { addControlsCmd, compositeCmd, setPropertyCmd } from '../model/commands';
 import { CONTROL_TYPES, newControl } from '../model/controls';
 import type { IdeState } from './ideState';
+import { sessionLog } from './sessionLog';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import type { CustomEditor, CustomEditorEnv } from './imageListEditor';
@@ -215,14 +216,14 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
   const songSel = h('select', { 'aria-label': 'Song' }, h('option', { value: '' }, '(own notes)'),
     ...SONG_NAMES.map(n => h('option', { value: n, title: SONGS[n].about }, n))) as HTMLSelectElement;
   const notesBox = h('textarea', { class: 'sd98-notes', rows: '6', spellcheck: false, 'aria-label': 'Notes',
-    title: 'T tempo, O octave, < >, L length, V volume, W wave, A-G notes (# sharp, - flat), R rest, MS/MN/ML, | bar lines' }) as HTMLTextAreaElement;
+    title: 'T tempo, O octave, < >, L length, V volume, W wave, A-G notes (# sharp, - flat), R rest, MS/MN/ML, | bar lines, & another voice at the same time (melody & bass & drums)' }) as HTMLTextAreaElement;
   const soundPanel = h('div', { class: 'sd98-panel' });
   const musicPanel = h('div', { class: 'sd98-panel', hidden: true },
     h('div', { class: 'sd98-row' }, h('label', { title: 'Pick a ready-made song, or (own notes) to write or change the notes' }, 'Song: ', songSel)),
     h('label', { class: 'sd98-col' }, 'Notes:', notesBox));
 
   // Describe with AI
-  const describe = h('input', { type: 'text', class: 'sd98-describe', 'aria-label': 'Describe the sound' });
+  const describe = h('textarea', { class: 'sd98-describe', rows: '3', 'aria-label': 'Describe the sound' }) as unknown as HTMLInputElement;
   const ask = h('button', { type: 'button' }, 'Ask AI');
   const askChoice = loadAskChoice();
   const kindSel = h('select', { 'aria-label': 'Make' }, h('option', { value: 'sound' }, 'Sound effect'), h('option', { value: 'music' }, 'Music')) as HTMLSelectElement;
@@ -274,6 +275,9 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
       const c = checkSound(it.recipe);
       const song = isSong(it.recipe) ? it.recipe.replace(/^\s*song\s*:\s*/i, '').trim().toLowerCase() : '';
       songSel.value = SONGS[song] ? song : '';
+      // a ready-made song shows its notes, read-only: (own notes) makes them the item's own to change
+      notesBox.readOnly = !!SONGS[song];
+      if (SONGS[song] && !keepText) notesBox.value = `notes:${SONGS[song].notes}`;
       const r = c.ok ? renderSound(it.recipe, 8000).samples : null;
       const secs = r ? ` ${(r.length / 8000).toFixed(1)} s.` : '';
       message.textContent = c.ok ? (c.warnings.join(' ') || (song ? `The song "${song}": pick (own notes) to change its notes.` : 'Music: edit the notes below.')) + secs : c.errors[0];
@@ -393,6 +397,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
     const effort = effortSel.value as EffortLevel;
     const profile = SOUND_EFFORT[effort];
     aiStatus.textContent = `Asking ${settings.model} (${music ? 'music' : 'sound effect'}, ${EFFORT_LABELS[effort]})...`;
+    sessionLog.write('Sound Designer', `${music ? 'Music' : 'Sound effect'} request, ${settings.model} at ${settings.baseUrl}, Effort ${effort}: ${text}`);
     ideas.replaceChildren();
     // the live numbers: a fresh count for each request (the repair round and the retry start again), the text goes on in one box
     const log = new StreamLog();
@@ -438,6 +443,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
       const n = got.sounds.length;
       ended = { now: 'Done', answer: n ? `${n} ${n === 1 ? 'idea' : 'ideas'}` : 'nothing usable' };
       const took = `${((Date.now() - t0) / 1000).toFixed(1)} s, ${tokens.toLocaleString('en-US')} tokens`;
+      sessionLog.write('Sound Designer', n ? `${n} ideas (${took}): ${got.sounds.map(x => x.name).join(', ')}` : `Nothing usable (${took}): ${got.problems.join(' ')}`);
       aiStatus.textContent = n ? `${n} ${n === 1 ? 'idea' : 'ideas'} (${took}): Play to listen, Use to add one.`
         : `Nothing usable (${took}): ${got.problems[0] ?? 'empty answer'}`;
     } catch (e) {
@@ -445,6 +451,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
       const stopped = ctrl.signal.aborted || m === 'cancelled';
       ended = { now: stopped ? 'Stopped' : 'Failed', answer: '-' };
       aiStatus.textContent = stopped ? 'Stopped.' : `The AI request failed: ${m}`;
+      sessionLog.write('Sound Designer', stopped ? 'Stopped' : `Failed: ${m}`);
     } finally {
       clearInterval(ticker);
       refresh();
@@ -453,17 +460,17 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
       asking = null; ask.textContent = 'Ask AI';
     }
   })(); });
-  describe.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); ask.click(); } });
+  describe.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); ask.click(); } });
 
   show();
+  // three columns: the sounds, the selected one, and the AI
   const content = h('div', { class: 'sd98' },
     h('div', { class: 'sd98-left' }, list, h('div', { class: 'sd98-btns' }, add, addMusic, remove), h('label', { class: 'sd98-row' }, 'Name:', name)),
     h('div', { class: 'sd98-right' }, soundPanel, musicPanel, message, canvas,
-      h('div', { class: 'sd98-btns' }, play, stop, randomize, mutate, exportWav),
-      h('fieldset', { class: 'sd98-ai' }, h('legend', {}, 'Describe with AI'),
-        h('div', { class: 'sd98-row' }, describe, ask),
-        h('div', { class: 'sd98-row' }, h('label', { title: 'What the AI makes' }, 'Make: ', kindSel), h('label', { title: 'How hard the AI works on it' }, 'Effort: ', effortSel)),
-        askNote, aiStatus, live, ideas)));
+      h('div', { class: 'sd98-btns sd98-wrap' }, play, stop, randomize, mutate, exportWav)),
+    h('fieldset', { class: 'sd98-ai' }, h('legend', {}, 'Describe with AI'),
+      h('div', { class: 'sd98-row' }, h('label', { title: 'What the AI makes' }, 'Make: ', kindSel), h('label', { title: 'How hard the AI works on it' }, 'Effort: ', effortSel)),
+      describe, h('div', { class: 'sd98-row sd98-end' }, ask), askNote, aiStatus, ideas, live));
   soundPanel.append(
     h('div', { class: 'sd98-row' }, h('label', {}, 'Preset: ', preset), h('label', {}, 'Wave: ', wave)),
     h('label', { class: 'sd98-row' }, 'Recipe:', recipe),

@@ -24,7 +24,7 @@ export const SOUND_NOTES = (
   + ` Music: use a ready-made song: Sfx1.PlayNotes "song:arcade", 40, True (volume 30-50 for background music, loop) plays it as "music" (Sfx1.Stop "music"). Songs: ${songs}.`
   + ' Or write notes: Sfx1.PlayNotes "T140 O4 L8 CDEC EFG4", 60;'
   + ' a Sounds line or Play can hold music too: "theme|song:calm", "jingle|notes:T120 L8 CEGE". Notes A-G, # or -, a length (C4, C8, C. dotted), R rest,'
-  + ' T tempo 32-255, O octave 0-7, < > octave down/up, L default length 1-64, V volume 0-100, W wave (Wsine), MS/ML staccato/legato.'
+  + ' T tempo 32-255, O octave 0-7, < > octave down/up, L default length 1-64, V volume 0-100, W wave (Wsine), MS/ML staccato/legato. & adds a voice playing at the same time (up to 4; own W, O, L, V; same number of bars): "notes:T120 L8 CEGE & Wtriangle O2 L2 CG".'
   + ' A wrong preset or setting name is run-time error 5 that names the right one.'
 ).trim();
 

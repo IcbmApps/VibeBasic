@@ -129,6 +129,23 @@ fn connection_refused(e: &reqwest::Error) -> bool {
   }
 }
 
+/// No route to the host (EHOSTUNREACH / ENETUNREACH): on macOS also what a blocked Local Network permission gives at once.
+fn host_unreachable(e: &reqwest::Error) -> bool {
+  let mut cause: &(dyn std::error::Error + 'static) = e;
+  loop {
+    if cause.downcast_ref::<std::io::Error>().is_some_and(|e| {
+      matches!(e.kind(), std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable)
+        || (cfg!(target_os = "macos") && matches!(e.raw_os_error(), Some(65) | Some(51)))
+    }) {
+      return true;
+    }
+    match cause.source() {
+      Some(next) => cause = next,
+      None => return false,
+    }
+  }
+}
+
 /// `url` without userinfo, query and fragment, so a key in the base URL never reaches the log or the UI.
 /// An unparsable value is cut at the first `@`, `?` or `#`.
 fn redact_url(url: &str) -> String {
@@ -192,6 +209,12 @@ fn map_send_error(e: &reqwest::Error, base_url: &str, timeout_secs: u64) -> Stri
     format!("The AI server did not answer within {timeout_secs} seconds (timeout).")
   } else if e.is_connect() && connection_refused(e) {
     format!("The AI connection was refused at {base_url}. Check that the server is running and listening on this address and port.")
+  } else if e.is_connect() && host_unreachable(e) {
+    if cfg!(target_os = "macos") {
+      format!("Could not connect to {base_url}: no route to the server. If other programs on this Mac reach it, macOS is blocking VibeBasic: turn VibeBasic on in System Settings > Privacy & Security > Local Network (a newly installed VibeBasic may need it again), then try again.")
+    } else {
+      format!("Could not connect to {base_url}: no route to the server. Check the network and the server address.")
+    }
   } else if e.is_connect() {
     format!("Could not connect to {base_url}. Check the server address and that it can be reached from this computer.")
   } else if e.is_builder() {

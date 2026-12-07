@@ -208,7 +208,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   const message = h('div', { class: 'spd98-message', role: 'status' });
   const copy = h('button', { type: 'button', title: 'Copy the look, with quotes, to paste in code' }, 'Copy look');
   const exportPng = h('button', { type: 'button', title: 'Every frame, left to right, at its size' }, 'Export PNG...');
-  const describe = h('input', { type: 'text', class: 'spd98-describe', placeholder: 'a small purple bat with big eyes', 'aria-label': 'Describe the sprite' }) as HTMLInputElement;
+  const describe = h('textarea', { class: 'spd98-describe', rows: '3', placeholder: 'a small purple bat with big eyes', 'aria-label': 'Describe the sprite' }) as unknown as HTMLInputElement;
   const ask = h('button', { type: 'button' }, 'Ask AI');
   const aiStatus = h('div', { class: 'spd98-ai-status', role: 'status', 'aria-live': 'polite' });
   const ideas = h('div', { class: 'spd98-ideas' });
@@ -526,7 +526,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       drawSheet(c, sheetOf(idea.look), 0, '#302020');
       const use = h('button', { type: 'button' }, 'Use');
       use.addEventListener('click', () => { anim = ''; editFrame = 0; setLook(idea.look); });
-      return h('div', { class: 'spd98-idea' }, c, h('span', { class: 'spd98-idea-name' }, idea.name), h('code', { title: idea.look }, idea.look), use);
+      return h('div', { class: 'spd98-idea' }, c, h('div', { class: 'spd98-idea-text' }, h('span', { class: 'spd98-idea-name' }, idea.name), h('code', { title: idea.look }, idea.look)), use);
     }));
   };
   ask.addEventListener('click', () => { void (async () => {
@@ -598,7 +598,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       asking = null; ask.textContent = 'Ask AI';
     }
   })(); });
-  describe.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); ask.click(); } });
+  describe.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); ask.click(); } });
 
   show();
   const content = h('div', { class: 'spd98' },
@@ -610,11 +610,11 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
       presetPanel, pixelPanel,
       h('label', { class: 'spd98-row' }, 'Look:', lookText), message,
       h('div', { class: 'spd98-row' }, copy, exportPng),
-      ...projectBox,
-      h('fieldset', { class: 'spd98-ai' }, h('legend', {}, 'Describe with AI'),
-        h('div', { class: 'spd98-row' }, describe, ask),
-        h('div', { class: 'spd98-row' }, h('label', { title: 'How the game is seen' }, 'View: ', viewSel), h('label', { title: 'How hard the AI works on the design' }, 'Effort: ', effortSel)),
-        askNote, aiStatus, live, ideas)));
+      ...projectBox),
+    // the AI in a column of its own, so its live numbers and ideas do not make the dialog tall
+    h('fieldset', { class: 'spd98-ai' }, h('legend', {}, 'Describe with AI'),
+      h('div', { class: 'spd98-row' }, h('label', { title: 'How the game is seen' }, 'View: ', viewSel), h('label', { title: 'How hard the AI works on the design' }, 'Effort: ', effortSel)),
+      describe, h('div', { class: 'spd98-row spd98-end' }, ask), askNote, aiStatus, ideas, live));
 
   const canClose = () => {
     if (!parseSprite(look).spec) { lookText.focus(); return false; }

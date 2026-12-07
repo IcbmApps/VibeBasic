@@ -14,13 +14,15 @@ export const SOUND_VARIANTS = 3;
 export interface SoundEffort { thinking?: Thinking; maxTokens: number; variants: number; sound: string; music: string }
 export const SOUND_EFFORT: Record<EffortLevel, SoundEffort> = {
   quick: { maxTokens: 8192, variants: 3, sound: 'Be quick: change only a setting or two of a preset.',
-    music: 'Be quick: a short tune of 4 to 8 bars.' },
-  normal: { maxTokens: 16384, variants: 3, sound: '', music: 'Write 8 to 16 bars.' },
+    music: 'Be quick: a short tune of 4 to 8 bars, one voice.' },
+  normal: { maxTokens: 16384, variants: 3, sound: '', music: 'Write 8 to 16 bars: a melody & a bass voice.' },
   thorough: { thinking: 'medium', maxTokens: 32768, variants: 4, sound: 'Take care: shape each variant with several settings so it really fits.',
-    music: 'Take care with the melody: 16 to 24 bars with a clear theme that comes back, a contrasting middle part, and a fitting tempo and wave.' },
+    music: 'Take care with the melody: 16 to 24 bars with a clear theme that comes back, a contrasting middle part, and a fitting tempo and wave;'
+      + ' three voices: melody & bass & drums.' },
   max: { thinking: 'high', maxTokens: 65536, variants: 4, sound: 'Make each variant as good as you can, with every setting that helps.',
     music: 'Make it as good as you can: 16 to 32 bars with a theme, a variation and a contrasting part, changes of octave and length for'
-      + ' movement, and an ending that leads back to the start when it loops. Before you answer, check that every bar adds up to the same length.' },
+      + ' movement, and an ending that leads back to the start when it loops; three or four voices (melody, a harmony or counter-melody, bass, drums).'
+      + ' Before you answer, check that every bar of every voice adds up to the same length.' },
 };
 export const SOUND_EFFORT_HINTS: Record<EffortLevel, string> = {
   quick: 'Short and simple, the AI hardly thinks: the fastest.',
@@ -49,7 +51,8 @@ export function buildSoundRequest(description: string, count = SOUND_VARIANTS, n
 }
 
 const MUSIC_SYSTEM = [
-  'You compose short game music in a note language like QBasic PLAY. One voice: one note at a time.',
+  'You compose short game music in a note language like QBasic PLAY. Each voice plays one note at a time; & starts another voice'
+    + ' that plays at the same time (up to 4), such as "melody & bass & drums".',
   'Commands: A to G a note, then # or + for sharp or - for flat, then an optional length and dots (C, C#8, E-4., G2). R rest (R4, R8.).',
   'T tempo in quarter notes a minute (32 to 255). O octave 0 to 7 (O4 holds middle C); < and > go down and up one octave.',
   'L default length: 1 whole, 2 half, 4 quarter, 8 eighth, 16 sixteenth. V volume 0 to 100. W wave: Wsquare, Wsaw, Wtriangle, Wsine, Wnoise.',
@@ -57,6 +60,9 @@ const MUSIC_SYSTEM = [
   `At most 60 seconds. Examples: ${Object.entries(SONGS).map(([n, s]) => `${n} (${s.about}): "${s.notes}"`).join('; ')}.`,
   'Pick a tempo, wave and key that fit the mood: sine and triangle are soft, square is classic arcade, saw is harsh. Keep every bar the same',
   'length (in 4/4 with L8, eight eighths a bar). Music that loops must end on a full bar that leads back to the start.',
+  'Voices: every voice after & starts fresh (O4, L4, V80, Wsquare) at the first voice\'s tempo, so give each its own W, O, L and V. Every voice must',
+  'have the same number of bars. A bass: Wtriangle or Wsine, O2, longer notes on the chord roots. Drums: Wnoise, MS, O7, short notes and rests',
+  '(V15 to V30). Keep the melody loudest (V60 to V70) and the others softer.',
   'Answer with ONLY a JSON array, no prose: [{"name": "theme", "notes": "T120 L8 O4 CEGE CEGE | FAO5CO4A GBO5DO4B | O4C2.R4"}].',
   'name: one short lower-case word (letters and digits). Make each variant clearly different in melody, rhythm or tone.',
 ].join('\n');

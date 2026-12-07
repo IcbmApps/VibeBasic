@@ -24,11 +24,13 @@
 .spd98-look { flex: 1; font-family: 'Courier New', monospace; }
 .spd98-message { min-height: 14px; color: #000080; overflow-wrap: anywhere; }
 .spd98-message.spd98-error { color: #c00000; }
-.spd98-ai { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px 6px 6px; }
-.spd98-describe { flex: 1; }
+.spd98-ai { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px 6px 6px; width: 280px; box-sizing: border-box; }
+.spd98-ai .ai-wait-stats { height: auto !important; min-width: 0 !important; align-self: stretch !important; flex: none !important; }
+.spd98-end { justify-content: flex-end; }
+.spd98-describe { box-sizing: border-box; width: 100%; resize: none; font: inherit; }
 .spd98-ai-status { min-height: 14px; }
-.spd98-ideas { display: flex; flex-direction: column; gap: 2px; max-height: 132px; overflow: auto; }
-.spd98-idea { display: grid; grid-template-columns: 40px 64px 1fr auto; align-items: center; gap: 4px; }
+.spd98-ideas { display: flex; flex-direction: column; gap: 2px; max-height: 230px; overflow: auto; }
+.spd98-idea { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 4px; }
 .spd98-idea-pic { width: 40px; height: 40px; image-rendering: pixelated; }
 .spd98-idea code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Courier New', monospace; }
 .spd98-idea-name { overflow: hidden; text-overflow: ellipsis; }
@@ -46,3 +48,4 @@
 .spd98-project .spd98-name { width: 120px; font-family: 'Courier New', monospace; }
 .spd98-name-note { min-height: 14px; color: #000080; overflow-wrap: anywhere; }
 .spd98-name-note.spd98-error { color: #c00000; }
+.spd98-idea-text { display: flex; flex-direction: column; min-width: 0; }

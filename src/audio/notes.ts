@@ -8,6 +8,7 @@
 //   A-G  a note, then # or + (sharp) or - (flat), a length, dots  R n or P n  a rest, with a length and dots
 //   N n  note number 1 to 84 (N0 is a rest)                       W name  wave: square, saw, triangle, sine, noise
 //   MS MN ML  staccato, normal, legato                            spaces and | (bar lines) are ignored
+//   &  starts another voice that plays at the same time (up to 4: "melody & bass & drums")
 import { closest, presetSpec, WAVES, type SoundSpec, type Wave } from './recipe';
 import { renderSpec, SAMPLE_RATE } from './synth';
 
@@ -27,11 +28,14 @@ export const isNotes = (text: string): boolean => PREFIX.test(String(text ?? '')
  * or Play. The loops end on a full bar, so they loop without a stumble.
  */
 export const SONGS: Readonly<Record<string, { about: string; notes: string }>> = {
-  arcade: { about: 'cheerful, bouncy game music (loop)', notes: 'T150 L8 V60 O4 CEGECEGO5C | O3AO4CECO3AO4CEC | O3FAO4CO3A GBO4DO3B | O4CEGO5C4.R4' },
-  calm: { about: 'slow, peaceful (menus, puzzles; loop)', notes: 'T90 L4 V60 Wsine O4 EGAG | EDC2 | DEGE | D2.R4' },
-  chase: { about: 'fast and tense (danger, a timer running out; loop)', notes: 'T170 L16 V50 O3 EEO4EO3E EEO4EO3E GGO4GO3G F#F#O4F#O3F# | EEO4EO3E EEO4EO3E AAO4AO3A GGO4GO3G' },
-  spooky: { about: 'slow and eerie (night, a haunted house; loop)', notes: 'T70 L4 V60 Wtriangle O3 AO4CED# | DCO3BG# | A2E2 | A1' },
-  victory: { about: 'a short fanfare when the game is won (not a loop)', notes: 'T140 L8 V70 O4 GGGO5C2 O4AB O5C2.' },
+  arcade: { about: 'cheerful, bouncy game music (loop)', notes: 'T150 L8 V60 O4 CEGECEGO5C | O3AO4CECO3AO4CEC | O3FAO4CO3A GBO4DO3B | O4CEGO5C4.R4'
+    + ' & Wtriangle V70 O2 L4 CGCG | AEAE | FCGD | CGC2'
+    + ' & Wnoise V18 MS L8 O7 CRCRCRCR | CRCRCRCR | CRCRCRCR | CRCRCCCR' },
+  calm: { about: 'slow, peaceful (menus, puzzles; loop)', notes: 'T90 L4 V60 Wsine O4 EGAG | EDC2 | DEGE | D2.R4 & Wsine V45 O2 C2G2 | A2F2 | C2G2 | G1' },
+  chase: { about: 'fast and tense (danger, a timer running out; loop)', notes: 'T170 L16 V50 O3 EEO4EO3E EEO4EO3E GGO4GO3G F#F#O4F#O3F# | EEO4EO3E EEO4EO3E AAO4AO3A GGO4GO3G'
+    + ' & Wnoise V25 MS L8 O7 CRCRCRCR | CRCRCCCC' },
+  spooky: { about: 'slow and eerie (night, a haunted house; loop)', notes: 'T70 L4 V60 Wtriangle O3 AO4CED# | DCO3BG# | A2E2 | A1 & Wsine V55 O1 A1 | E1 | A1 | A1' },
+  victory: { about: 'a short fanfare when the game is won (not a loop)', notes: 'T140 L8 V70 O4 GGGO5C2 O4AB O5C2. & Wtriangle V60 O3 L8 CCCC2 FGC2.' },
 };
 export const SONG_NAMES: readonly string[] = Object.keys(SONGS);
 
@@ -51,11 +55,45 @@ export function songNotes(text: string): { notes: string | null; error: string }
 const OFFSET: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const COMMANDS = 'notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), N (note number), MS/MN/ML';
 
-/** Parses a note text, with or without its "notes:" prefix. */
+/** Most voices played at once ("melody & bass & drums"). */
+export const MAX_VOICES = 4;
+
+/** Parses a note text, with or without its "notes:" prefix. Voices are separated by & and play together; each starts at the
+ *  first voice's tempo (its own T changes it) and otherwise as a fresh voice (O4, L4, V80, square). */
 export function parseNotes(text: string): ParsedNotes {
-  const src = String(text ?? '').replace(PREFIX, '');
+  const parts = String(text ?? '').replace(PREFIX, '').split('&');
   const errors: string[] = [], warnings: string[] = [];
-  let tempo = 120, octave = 4, len = 4, volume = 80, wave: Wave = 'square', art = 7 / 8;
+  if (parts.length > MAX_VOICES) {
+    warnings.push(`At most ${MAX_VOICES} voices play together; the voices after the ${MAX_VOICES}th were left out.`);
+    parts.length = MAX_VOICES;
+  }
+  const notes: Note[] = [];
+  let length = 0, tempo = 120;
+  parts.forEach((part, k) => {
+    if (parts.length > 1 && !part.trim()) { errors.push(`Voice ${k + 1} is empty: write notes on both sides of &.`); return; }
+    const v = parseVoice(part, tempo);
+    if (k === 0) tempo = v.firstTempo;
+    const tag = parts.length > 1 ? `Voice ${k + 1}: ` : '';
+    errors.push(...v.errors.map(e => tag + e));
+    warnings.push(...v.warnings.map(w => tag + w));
+    notes.push(...v.notes);
+    length = Math.max(length, v.length);
+  });
+  if (!errors.length && parts.length > 1) {
+    const lens = parts.map(p => parseVoice(p, tempo).length);
+    const short = lens.findIndex(l => Math.abs(l - length) > 0.01);
+    if (short >= 0) warnings.push(`Voice ${short + 1} is ${(length - lens[short]).toFixed(2)} s shorter than the longest; make every voice the same number of bars so the music loops well.`);
+  }
+  if (!errors.length && !notes.length) errors.push('There are no notes: write notes A to G, such as "notes:T120 L8 CDEC".');
+  notes.sort((a, b) => a.start - b.start);
+  return { song: errors.length ? null : { notes, length }, errors, warnings };
+}
+
+/** One voice: its notes, length, and the tempo it started with once its first T was read (the tempo the other voices start at). */
+function parseVoice(src: string, startTempo: number): { notes: Note[]; length: number; firstTempo: number; errors: string[]; warnings: string[] } {
+  const errors: string[] = [], warnings: string[] = [];
+  let firstTempo = 0;
+  let tempo = startTempo, octave = 4, len = 4, volume = 80, wave: Wave = 'square', art = 7 / 8;
   let t = 0, i = 0, cut = false;
   const notes: Note[] = [];
 
@@ -110,7 +148,7 @@ export function parseNotes(text: string): ParsedNotes {
     else if (ch === 'N') {
       const n = needed('N', 'N40', 0, 84);
       if (n !== null) add(n === 0 ? null : n - 1, duration());
-    } else if (ch === 'T') { const v = needed('T', 'T120', 32, 255); if (v !== null) tempo = v; }
+    } else if (ch === 'T') { const v = needed('T', 'T120', 32, 255); if (v !== null) { tempo = v; if (!firstTempo && !notes.length) firstTempo = v; } }
     else if (ch === 'O') { const v = needed('O', 'O4', 0, 7); if (v !== null) octave = v; }
     else if (ch === 'L') { const v = needed('L', 'L8', 1, 64); if (v !== null) len = v; }
     else if (ch === 'V') { const v = needed('V', 'V80', 0, 100); if (v !== null) volume = v; }
@@ -133,8 +171,7 @@ export function parseNotes(text: string): ParsedNotes {
       else if (k !== 'B' && k !== 'F') errors.push(`Unknown "M${k}" at position ${at + 1}: use MS (staccato), MN (normal) or ML (legato).`);
     } else errors.push(`Unknown note command "${src[at]}" at position ${at + 1}. Use ${COMMANDS}.`);
   }
-  if (!errors.length && !notes.length) errors.push('There are no notes: write notes A to G, such as "notes:T120 L8 CDEC".');
-  return { song: errors.length ? null : { notes, length: t }, errors, warnings };
+  return { notes, length: t, firstTempo: firstTempo || startTempo, errors, warnings };
 }
 
 /** The samples of a song: each note an envelope-shaped tone of its wave, added together; `voice` sets the tone of every note
@@ -150,7 +187,10 @@ export function renderSong(song: Song, rate = SAMPLE_RATE, voice: Partial<SoundS
     const at = Math.round(n.start * rate);
     for (let j = 0; j < s.length && at + j < out.length; j++) out[at + j] += s[j];
   });
-  for (let j = 0; j < out.length; j++) out[j] = Math.max(-1, Math.min(1, out[j]));
+  // voices that add up past full scale are turned down together instead of clipping
+  let peak = 0;
+  for (let j = 0; j < out.length; j++) peak = Math.max(peak, Math.abs(out[j]));
+  if (peak > 1) for (let j = 0; j < out.length; j++) out[j] /= peak;
   return out;
 }
 
