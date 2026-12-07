@@ -14,6 +14,7 @@ import { type ErrorToFix, type Hold, WaitWindow, exclusive, holdDialog, onAiAbor
 import { liveContextTokens } from './detect';
 import { buildCodeRequest, buildFixRequest } from './context';
 import { openTry, settle, type TryRun } from './tryRun';
+import { playGame, type PlayResult } from './gamePlay';
 export { sandboxBackend, sandboxPath } from './tryRun';
 import { h } from '../ui98/dom';
 import { THINKING_LABELS } from './optionsTab';
@@ -192,6 +193,8 @@ export async function runPlanTests(project: Project, base: Backend, doc: Documen
 
 export interface RunAndFixResult {
   outcome: 'ok' | 'still failing' | 'blocked' | 'cancel' | 'gave up';
+  /** The game was played (its keys held): Test and Fix on a game. */
+  played?: boolean;
   /** Fixes applied (one undo step). */
   fixed: number;
   /** The error still there, the AI's error or what was blocked. */
@@ -240,6 +243,12 @@ export function progressDialog(doc: Document, title: string, info: string, log: 
 /** The answer that says a test case expects the wrong thing (the fix request for a failed test offers it). */
 export const TEST_IS_WRONG = 'TEST IS WRONG';
 
+/** What the model hears when Test and Fix played the game and found problems (a hero that falls, keys that do nothing). */
+export function gameFixPrompt(r: PlayResult): string {
+  return [`VibeBasic ran the program and played the game (${r.game}): it held the game's keys and looked at what moved.`, ...r.lines.map(l => `- ${l}`),
+    'Problems:', ...r.problems.map(x => `- ${x.text}`), 'Fix the code so the game plays as it should. Keep everything else as it is.'].join('\n');
+}
+
 /** The fix request for a failed test case: what was done, what was expected and what showed, and the original request. */
 export function testFixPrompt(test: PlanTest, got: string, request?: string): string {
   return [
@@ -265,6 +274,8 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
   o: { rounds?: number; signal?: AbortSignal; deadlineReached?: () => boolean; trial?: typeof tryProgram; tests?: readonly PlanTest[]; request?: string; runTests?: typeof runPlanTests;
     onEvent?: (text: string) => void;
     /** Told each test case that was left out because it cannot pass or the AI found it wrong. */ onDropped?: (test: PlanTest) => void;
+    /** Also play the start form's game (GameView or Game3DView) and hold its keys; its problems go to the AI as errors do. */ play?: boolean;
+    /** Tests replace the game's play. */ playGame?: typeof playGame;
     /** A kept AI window to work in (Improve's run) instead of progress dialogs and a waiting dialog of each fix's own. */ window?: WaitWindow } = {}): Promise<RunAndFixResult> {
   const rounds = o.rounds ?? (settings.effort ? effortProfile(settings.effort).runFixRounds : RUN_AND_FIX_ROUNDS);
   const trial = o.trial ?? tryProgram;
@@ -282,6 +293,7 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
     + (total ? `  \u00b7  ${total} test cases` : '');
   const testStats = (passed: number, skipped: number) => (total ? { tests: { total, passed, skipped, wrong } } : {});
   let fixed = 0;
+  let played = false;
   let stop: AbortController | undefined;
   const detach = onAiAbort(o.signal, () => stop?.abort());
   try {
@@ -298,9 +310,24 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
       if (t.kind === 'blocked') { note(`Stopped: ${t.what} is not used while trying.`); hold.close(); return { outcome: 'blocked', fixed, detail: t.what }; }
       /** A failed test case to fix (when the try itself found no error). */
       let failed: Extract<TestRun, { kind: 'fail' }> | null = null;
+      /** The game played with problems (Test and Fix on a game: clicking the buttons does not play it). */
+      let game: { form: Project['forms'][number]; run: PlayResult } | null = null;
       if (t.kind === 'ok') {
         note('No run-time errors.');
-        if (!tests.length) { hold.close(); return { outcome: 'ok', fixed, ...testStats(0, 0) }; }
+        const start = project.forms.find(f => f.name.toLowerCase() === project.startupForm.toLowerCase()) ?? project.forms[0];
+        if (o.play && start?.controls.some(c => c.type === 'GameView' || c.type === 'Game3DView')) {
+          hold.step('playing the game');
+          const run = await (o.playGame ?? playGame)(project, backend, doc, o.request ?? '', { formName: start.name, signal: trialStop.signal }).catch(() => null);
+          if (trialStop.signal.aborted || hold.cancelled() || ide.project !== project) { hold.close(); return { outcome: 'cancel', fixed }; }
+          if (run) {
+            played = true;
+            if (run.problems.length) { game = { form: start, run }; note(`Played the game: ${run.problems.map(x => x.text).join(' ')}`); }
+            else note(`Played the game: ${run.lines.join(' ')}`);
+          }
+        }
+        if (!game && !tests.length) { hold.close(); return { outcome: 'ok', fixed, ...(played ? { played } : {}), ...testStats(0, 0) }; }
+      }
+      if (t.kind === 'ok' && !game) {
         let r: TestRun;
         try { r = await testRun(project, backend, doc, tests, { signal: trialStop.signal, onStep: hold.step }); }
         catch (e) { hold.close(); return { outcome: 'gave up', fixed, detail: e instanceof Error ? e.message : String(e) }; }
@@ -329,11 +356,19 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
       }
       if (round >= rounds) {
         note(`Gave up after ${rounds} fixes.`); hold.close();
+        if (game) return { outcome: 'still failing', fixed, played, detail: `The game: ${game.run.problems.map(x => x.text).join(' ')}` };
         if (failed) return { outcome: 'still failing', fixed, detail: `The test "${failed.test.name}" fails: ${stepsText(failed.test)}; expected ${expectText(failed.test)}, but ${failed.got}.`, ...testStats(failed.passed, failed.skipped.length) };
         return { outcome: 'still failing', fixed, detail: t.kind === 'error' ? describe(t) : '' };
       }
       let first: ChatMessage[] | null, item: ReturnType<typeof itemOf>, line: number, waitLabel: string;
-      if (failed) {
+      if (game) {
+        const g = game;
+        item = g.form;
+        const tick = g.form.code.split(/\r\n|\n|\r/).findIndex(l => /^\s*(?:Private |Public )?Sub\s+\w+_Tick\b/i.test(l));
+        line = tick + 1 || 1;
+        first = (() => { try { return buildCodeRequest(project, g.form.id, line, gameFixPrompt(g.run), { contextTokens: settings.contextTokens }); } catch { return null; } })();
+        waitLabel = `Fix ${round + 1} of ${rounds}: asking ${settings.model || 'the AI'} about the game...`;
+      } else if (failed) {
         const test = failed.test;
         item = form;
         const clicked = [...test.steps].reverse().find(s => 'click' in s);
@@ -354,7 +389,7 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
         const errName = err.fix.error.compile ? 'the compile error' : `run-time error ${err.fix.error.number}`;
         waitLabel = `Fix ${round + 1} of ${rounds}: asking ${settings.model || 'the AI'} about ${errName}${err.fix.error.procName ? ` in ${err.fix.error.procName}` : ''}...`;
       }
-      const detail = failed ? `The test "${failed.test.name}" fails: ${failed.got}.` : describe(t as Extract<Trial, { kind: 'error' }>);
+      const detail = game ? `The game: ${game.run.problems.map(x => x.text).join(' ')}` : failed ? `The test "${failed.test.name}" fails: ${failed.got}.` : describe(t as Extract<Trial, { kind: 'error' }>);
       if (!item || !first) { hold.close(); return { outcome: 'gave up', fixed, detail }; }
       if (!before.has(item.id)) before.set(item.id, item.code);
       note(`Asking ${settings.model || 'the AI'} for fix ${round + 1} of ${rounds}...`);
@@ -398,9 +433,10 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
 export async function runAndFixAndReport(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document,
   o: { title?: string; always?: boolean; tests?: readonly PlanTest[]; request?: string; onDropped?: (test: PlanTest) => void;
     /** No message box: what it would say goes into the result's `report` (the AI Wizard says it all at the end). */ quiet?: boolean;
-    /** A kept window to work in (the AI Wizard's) instead of dialogs of its own. */ window?: WaitWindow } = {}): Promise<RunAndFixResult & { report?: string }> {
+    /** A kept window to work in (the AI Wizard's) instead of dialogs of its own. */ window?: WaitWindow;
+    /** Play the game too (Test and Fix). */ play?: boolean } = {}): Promise<RunAndFixResult & { report?: string }> {
   const events: string[] = [];
-  const r = await runAndFix(ide, backend, settings, doc, { onEvent: e => events.push(e), tests: o.tests, request: o.request, onDropped: o.onDropped, window: o.window });
+  const r = await runAndFix(ide, backend, settings, doc, { onEvent: e => events.push(e), tests: o.tests, request: o.request, onDropped: o.onDropped, window: o.window, play: o.play });
   const steps = events.length ? `\n\nWhat happened:\n${events.map(e => `- ${e}`).join('\n')}` : '';
   const fixes = r.fixed === 1 ? 'one run-time error' : `${r.fixed} run-time errors`;
   const undo = r.fixed ? ' (Edit > Undo takes the fixes back)' : '';
@@ -419,7 +455,9 @@ export async function runAndFixAndReport(ide: IdeState, backend: Backend, settin
     await say(`The program was tried and tested: ${t.passed} of ${t.total} test cases from the plan passed${left ? ` (${left})` : ''}${r.fixed ? `, after ${r.fixed === 1 ? 'one fix' : `${r.fixed} fixes`}${undo}` : ''}.${steps}`, 64);
     return { ...r, report };
   }
-  if (r.outcome === 'ok' && r.fixed) await say(`The program was tried and ${fixes} fixed${undo}.${steps}`, 64);
+  const fixesAll = r.played ? (r.fixed === 1 ? 'one problem' : `${r.fixed} problems`) : fixes;
+  if (r.outcome === 'ok' && r.fixed) await say(`The program was tried${r.played ? ', the game played,' : ''} and ${fixesAll} fixed${undo}.${steps}`, 64);
+  else if (r.outcome === 'ok' && o.always && r.played) await say(`The program was tried and the game played: it ran without run-time errors, and its keys were held to see that the game reacts.${steps}`, 64);
   else if (r.outcome === 'ok' && o.always) await say(`The program was tried and ran without run-time errors. Every text box got a number, nothing and text, and every button was clicked except the ones that close the program.${steps}`, 64);
   else if (r.outcome === 'blocked' && (o.always || o.quiet)) await say(`The program was tried${r.fixed ? ` and ${fixes} fixed${undo}` : ''}, but it uses ${r.detail}, which is left out while trying, so the try stopped there.${steps}`, 48);
   else if (r.outcome === 'still failing') await say(`The program was tried and ${r.fixed ? `${fixes} fixed${undo}, but it` : 'it'} still stops:\n\n${r.detail}\n\nRun it (F5) and use Ask AI on the error.${steps}`, 48);
@@ -447,7 +485,7 @@ export function runTestAndFix(ide: IdeState, backend: Backend, doc: Document = d
       const contextTokens = await liveContextTokens(backend, stored);
       if (hold.cancelled()) return;
       hold.close();
-      await runAndFixAndReport(ide, backend, { ...stored, ...(contextTokens ? { contextTokens } : {}) }, doc, { title: 'Test and Fix the Program', always: true, window: win });
+      await runAndFixAndReport(ide, backend, { ...stored, ...(contextTokens ? { contextTokens } : {}) }, doc, { title: 'Test and Fix the Program', always: true, window: win, play: true });
     } finally { win.release(); }
   });
 }

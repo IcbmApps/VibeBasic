@@ -262,3 +262,18 @@ test('a try does not cancel an IDE dialog that is open meanwhile (the form windo
   expect(hold.cancelled()).toBe(false);
   hold.close();
 });
+
+test('Test and Fix plays a game: its problems go to the AI, and the game is played again after the fix', async () => {
+  const { p, ide, backend } = setup();
+  p.forms[0].controls.push({ ...newControl(p.forms[0], 'GameView', { left: 0, top: 0 }, null), name: 'Game1' });
+  const trial = vi.fn(async (): Promise<Trial> => ({ kind: 'ok' }));
+  const bad = { game: 'Form1.Game1', lines: ['After 0.8 s: 1 sprite: hero at 100, 500.'], problems: [{ key: 'keys', text: 'Held Right: nothing moved.' }] };
+  const good = { game: 'Form1.Game1', lines: ['Held Right: hero moved.'], problems: [] };
+  const playGame = vi.fn().mockResolvedValueOnce(bad).mockResolvedValueOnce(good);
+  const r = await runAndFix(ide, backend, await loadAiSettings(backend), document, { trial, play: true, playGame });
+  expect(r).toEqual({ outcome: 'ok', fixed: 1, played: true });
+  const sent = backend.aiChat.mock.calls[0][3] as { content: string }[];
+  expect(sent[1].content).toContain('played the game (Form1.Game1)');
+  expect(sent[1].content).toContain('- Held Right: nothing moved.');
+  expect(playGame).toHaveBeenCalledTimes(2);
+});
