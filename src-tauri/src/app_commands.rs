@@ -5,6 +5,8 @@
 #[allow(dead_code)]
 pub const APP_COMMANDS: &[&str] = &[
   "ai_list_models",
+  "ai_server_slots",
+  "ai_server_load",
   "ai_lan_networks",
   "ai_lan_scan",
   "ai_chat",
