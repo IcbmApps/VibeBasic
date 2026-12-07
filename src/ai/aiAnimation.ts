@@ -7,13 +7,13 @@
 
 import { fitGames, isGame, openGame } from './aiGames';
 import {
-  W, rect, type Geo, type Mood, type Sheep, armsArt, backArt, ballArt, chairMarkup, deskMarkup, fileArt, fileFor, iconsMarkup, newSheep, postIt,
+  W, rect, type Geo, type Mood, type Perch, type Sheep, armsArt, backArt, ballArt, chairMarkup, deskMarkup, dropSheep, fileArt, fileFor, iconsMarkup, newSheep, postIt,
   propsArt, sheepArt, stepSheep, trayArt,
 } from './aiScenery';
 
 export type AiPhase = 'thinking' | 'writing';
 /** What the answer being written is, for the flying files and the monitor. */
-export type AiWork = 'form' | 'code' | 'plan' | 'text';
+export type AiWork = 'form' | 'code' | 'plan' | 'text' | 'image' | 'sound';
 
 const TICK_MS = 90;
 const MIN_H = 260, MAX_H = 600;              // the scene fills its row however tall the numbers beside it make it
@@ -34,6 +34,7 @@ const sunken = (x: number, y: number, w: number, hh: number, fill: string) =>
   rect(x, y, w, hh, '#fff') + rect(x, y, w - 1, hh - 1, '#808080') + rect(x + 1, y + 1, w - 2, hh - 2, fill);
 
 const SHEEP_FIRST = 250, SHEEP_GAP = 900;       // ticks until the sheep's first visit, and at least this many between two
+const PERCH_TOP = 12;                           // a window this far down has room for the sheep on its top edge
 const BALL_STEP = 0.07, BIN_ROOM = 5;           // a paper ball's pace to the bin, and how many the bin shows
 
 /** Where things stand in a scene `h` pixels high: the robot sits on its chair at the desk, the monitor stands on the desk,
@@ -111,6 +112,25 @@ function screenArt(work: AiWork | null, step: number, tick: number, thinking: bo
     // the newest control is selected, as in the form designer
     const [x, y, w, hh] = CONTROLS[shown - 1];
     for (const [cx, cy] of [[x - 2, y - 2], [x + w, y - 2], [x - 2, y + hh], [x + w, y + hh]]) out += rect(cx, cy, 2, 2, '#000080');
+    return out;
+  }
+  if (work === 'image') {
+    // a picture is painted, square by square
+    const shown = Math.floor(step / 2) % 110;
+    let out = rect(0, 0, SCREEN_W, SCREEN_H, '#fff');
+    for (let i = 0; i < Math.min(96, shown); i++) {
+      const c = (i * 7) % 96;
+      out += rect((c % 12) * 5, Math.floor(c / 12) * 5, 5, 5, ['#00ffff', '#008000', '#ffff00', '#ff0000', '#000080'][(c * 5 + Math.floor(c / 12)) % 5], 'class="ai-line"');
+    }
+    return out;
+  }
+  if (work === 'sound') {
+    // a wave form runs across the screen
+    let out = '';
+    for (let i = 0; i < 19; i++) {
+      const tall = 3 + Math.round(13 * Math.abs(Math.sin((i + step) * 0.7) * Math.cos((i * 3 + step) * 0.23)));
+      out += rect(2 + i * 3, 20 - tall, 2, tall * 2, '#00ff00', 'class="ai-line"');
+    }
     return out;
   }
   const n = Math.floor(step / PER_LINE), part = ((step % PER_LINE) + 1) / PER_LINE;
@@ -300,7 +320,7 @@ function sceneMarkup(g: Geo): string {
 /** Over the games on the desktop: the Start menu and the Start button's hit area; the rest lets the mouse through. */
 function topMarkup(g: Geo): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${g.h}" viewBox="0 0 ${W} ${g.h}" shape-rendering="crispEdges" aria-hidden="true" style="position:absolute;left:${BORDER}px;top:${BORDER}px;pointer-events:none;z-index:1">`
-    + '<g class="ai-menus" style="user-select:none" pointer-events="all"></g>'
+    + '<g class="ai-sheep-layer"></g><g class="ai-menus" style="user-select:none" pointer-events="all"></g>'
     + `<rect data-ai-start="" x="2" y="${g.ground + 3}" width="36" height="10" fill="transparent" pointer-events="all"/>`
     + '</svg>';
 }
@@ -310,7 +330,9 @@ const reducedMotion = (doc: Document): boolean => {
 };
 
 const STILL_TICK = 5;
-const TASK_LABEL: Record<AiWork, string> = { form: 'Designing the form', code: 'Writing code', plan: 'Making the plan', text: 'Writing the answer' };
+const TASK_LABEL: Record<AiWork, string> = {
+  form: 'Designing the form', code: 'Writing code', plan: 'Making the plan', text: 'Writing the answer', image: 'Drawing sprites', sound: 'Making sounds',
+};
 
 export interface AiAnimation {
   el: HTMLElement;
@@ -341,6 +363,8 @@ export function createAiAnimation(doc: Document): AiAnimation {
   const balls: number[] = [];                   // paper balls on their way to the bin, each 0 to 1
   let binFill = 0;
   let sheep: Sheep | null = null, sheepIn = SHEEP_FIRST, sheepVisits = 0;
+  // The game window the sheep dropped onto, and where it stood then: when it moves or closes, the sheep falls.
+  let perched: { win: HTMLElement; at: string } | null = null;
   // What the redrawn groups show, so that a tick that changes nothing touches nothing.
   const drawn = new WeakMap<Element, string>();
   const draw = (e: Element, html: string): void => { if (drawn.get(e) !== html) { drawn.set(e, html); e.innerHTML = html; } };
@@ -355,7 +379,7 @@ export function createAiAnimation(doc: Document): AiAnimation {
       zig: one('.ai-zig'), sweat: all('.ai-sweat'), bulb: one('.ai-bulb'), waves: all('.ai-wave'), leds: all('.ai-led'), bubbles: all('.ai-bubble'),
       cloud: one('.ai-cloud'), dots: all('.ai-dot'), idea: one('.ai-idea'), sheets: all('.ai-sheet'), screen: one('.ai-screen'), power: one('.ai-power'),
       sky: all('.ai-sky'), task: one('.ai-task'), clock: one('.ai-clock'), menus: one('.ai-menus'),
-      back: one('.ai-back'), props: one('.ai-props'), arms: one('.ai-arms'), front: one('.ai-front'), tray: one('.ai-tray'),
+      back: one('.ai-back'), props: one('.ai-props'), arms: one('.ai-arms'), front: one('.ai-front'), tray: one('.ai-tray'), sheepLayer: one('.ai-sheep-layer'),
     };
   };
   let screenShown = '';
@@ -381,7 +405,7 @@ export function createAiAnimation(doc: Document): AiAnimation {
     fitGames(desk);
     parts = find();
     screenShown = '';
-    sheep = null;                               // its route was laid out for the old height
+    sheep = null; perched = null;               // its route was laid out for the old height
     parts.menus.innerHTML = menuMarkup(menu, geo);
   };
   const itemPath = (t: Element): number[] | null => t.getAttribute('data-ai-item')?.split('.').map(Number) ?? null;
@@ -410,6 +434,12 @@ export function createAiAnimation(doc: Document): AiAnimation {
   doc.addEventListener('mousedown', onMouseDown);
   el.addEventListener('mouseover', onMouseOver);
 
+  const place = (win: HTMLElement): string => `${win.style.left} ${win.style.top} ${win.style.width}`;
+  /** The top edge of a game's window, when the sheep has room to stand on it (not Pinball, which fills the desktop). */
+  const perchOf = (win: HTMLElement): Perch | null => {
+    const x = parseFloat(win.style.left) || 0, y = parseFloat(win.style.top) || 0, w = win.offsetWidth || parseFloat(win.style.width) || 0;
+    return y >= PERCH_TOP && w >= 60 && w < W - 60 ? { x, y, w } : null;
+  };
   const mood = (): Mood => (!started ? 'waiting' : hurry ? 'hurry' : idle > STALL_TICKS ? 'stalled' : phase);
 
   const render = (): void => {
@@ -511,8 +541,9 @@ export function createAiAnimation(doc: Document): AiAnimation {
       const up = Math.floor(tick / 3) % 8;
       front += `<text x="${geo.hx + 46}" y="${geo.hy - up}" ${FONT} fill="#fff">z</text><text x="${geo.hx + 53}" y="${geo.hy - 8 - up}" ${FONT} font-weight="bold" fill="#fff">Z</text>`;
     }
-    if (sheep) front += `<g class="ai-sheep">${sheepArt(sheep, tick)}</g>`;
     draw(p.front, front);
+    // the sheep walks over the games' windows too, so it is drawn above them
+    draw(p.sheepLayer, sheep ? `<g class="ai-sheep">${sheepArt(sheep, tick)}</g>` : '');
 
     // The monitor: a prompt until the answer starts, then the answer so far.
     const art = screenArt(started && phase === 'writing' ? work ?? 'text' : null, step, tick, thinking, m === 'stalled');
@@ -550,8 +581,14 @@ export function createAiAnimation(doc: Document): AiAnimation {
       if (balls[i] >= 1) { balls.splice(i, 1); binFill = Math.min(BIN_ROOM, binFill + 1); }
     }
     // The sheep visits now and then.
-    if (sheep) { if (!stepSheep(sheep)) { sheep = null; sheepIn = SHEEP_GAP + Math.floor(Math.random() * SHEEP_GAP); } }
-    else if (--sheepIn <= 0) sheep = newSheep(geo, sheepVisits++, Math.random());
+    if (sheep) {
+      if (perched && (!desk.contains(perched.win) || place(perched.win) !== perched.at)) { dropSheep(sheep, geo); perched = null; }
+      if (!stepSheep(sheep)) { sheep = null; perched = null; sheepIn = SHEEP_GAP + Math.floor(Math.random() * SHEEP_GAP); }
+    } else if (--sheepIn <= 0) {
+      const win = [...desk.querySelectorAll<HTMLElement>('.ai-game')].find(w => perchOf(w));
+      perched = win ? { win, at: place(win) } : null;
+      sheep = newSheep(geo, sheepVisits++, Math.random(), win ? perchOf(win) : null);
+    }
     render();
   };
   const setAttr = (): void => { el.dataset.phase = phase; el.classList.toggle('ai-anim-writing', phase === 'writing'); };

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest';
 import { createAiAnimation } from '../../src/ai/aiAnimation';
-import { answerProgress, workKind } from '../../src/ai/progress';
+import { answerProgress, mediaKind, workKind } from '../../src/ai/progress';
+import { openGame } from '../../src/ai/aiGames';
 import { fileFor } from '../../src/ai/aiScenery';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -147,6 +148,35 @@ test('a sheep visits after a while and leaves again', () => {
   expect(sheep()).not.toBeNull();
   vi.advanceTimersByTime(90 * 600);
   expect(sheep()).toBeNull();
+  a.dispose();
+  vi.restoreAllMocks();
+});
+
+test('pictures and sounds in the answer fly as .bmp and .wav files', () => {
+  expect(mediaKind('Private Sub Form_Load()')).toBeNull();
+  expect(mediaKind('{"op":"add","type":"Sprite","props":{"Look":"sprite:alien:color=red')).toBe('image');
+  expect(mediaKind('"Look":"sprite:ship"},{"type":"SoundFX","props":{"Sounds":["coin|coin"')).toBe('sound');
+  expect(fileFor('image', 0)).toBe('bmp');
+  expect(fileFor('sound', 0)).toBe('wav');
+  const a = createAiAnimation(document);
+  a.setWork('sound');
+  a.setPhase('writing');
+  expect(a.el.querySelector('.ai-task')!.textContent).toBe('Making sounds');
+  a.dispose();
+});
+
+test('the sheep drops onto a game window, and falls to the floor when the window closes', () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const a = createAiAnimation(document);
+  const win = openGame(document, 'Minesweeper', a.el.querySelector<HTMLElement>('.ai-desk')!);
+  win.style.top = '40px';
+  const y = () => Number(/translate\(-?\d+ (-?\d+)\)/.exec(a.el.querySelector('.ai-sheep > g')!.getAttribute('transform')!)![1]);
+  vi.advanceTimersByTime(90 * 270);
+  expect(y()).toBe(40 - 19);
+  win.remove();
+  vi.advanceTimersByTime(90 * 35);
+  expect(y()).toBe(246 - 19);
   a.dispose();
   vi.restoreAllMocks();
 });

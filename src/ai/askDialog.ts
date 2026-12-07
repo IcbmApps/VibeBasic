@@ -48,7 +48,10 @@ import { buildPlanRequest, parsePlan, withPlan, type WizardPlan } from './wizard
 import { hostKind, hostLabel, pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
 import { planSteps, StepList } from './waitSteps';
 import { asks3dGame, namesSprite } from './context';
-import { answerProgress, workKind, type AnswerProgress } from './progress';
+import { answerProgress, mediaKind, workKind, type AnswerProgress } from './progress';
+
+/** How much of the answer's end tells whether it is at pictures or sounds (for the animation's files). */
+const MEDIA_TAIL = 200;
 import { sessionLog } from '../ide/sessionLog';
 
 const VB_EXCLAMATION = 48;
@@ -361,7 +364,7 @@ export class WaitWindow {
     const ui = this.ui, log = this.log;
     if (!ui || !log) return;
     // the progress line is worked out again only when more text came in
-    if (log.size !== this.progressAt) { this.progressAt = log.size; this.progress = answerProgress(log.answer()); ui.anim.setWork(workKind(this.progress)); }
+    if (log.size !== this.progressAt) { this.progressAt = log.size; const answer = log.answer(); this.progress = answerProgress(answer); ui.anim.setWork(mediaKind(answer.slice(-MEDIA_TAIL)) ?? workKind(this.progress)); }
     ui.panel.update(this.stats.lines(Date.now(), this.info, this.ping, this.progress));
   }
 }

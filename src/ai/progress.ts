@@ -37,6 +37,14 @@ export function workKind(p: AnswerProgress | null): 'form' | 'code' | 'plan' | '
   return 'plan';
 }
 
+/** Whether the end of the answer is at pictures or sounds (sprite looks, a SoundFX's recipes), for the animation's files:
+ *  the one named last in `tail`, the last couple of hundred characters. */
+export function mediaKind(tail: string): 'image' | 'sound' | null {
+  const last = (re: RegExp): number => { let at = -1; for (const m of tail.matchAll(re)) at = m.index; return at; };
+  const image = last(/sprite:|pixels:|gen:|LoadPicture|"Picture"/gi), sound = last(/"Sounds"|\bSfx\w*\.|PlayNotes|SoundFX|song:/gi);
+  return image < 0 && sound < 0 ? null : image > sound ? 'image' : 'sound';
+}
+
 /** VB code: its lines and procedures, and the procedure being written. */
 function codeProgress(code: string): AnswerProgress {
   const lines = code.split('\n').filter(l => l.trim()).length;

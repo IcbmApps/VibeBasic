@@ -150,9 +150,9 @@ function minesweeper(doc: Document, gw: GameWindow, desk: Desk): Game {
   const { el, g } = canvas(doc, W, H);
   el.style.cursor = 'default';
   gw.body.appendChild(el);
-  // its own size, at the right of the desktop (the robot stays in sight on the left)
+  // its own size, at the right of the desktop (the robot stays in sight on the left), with room above it for the sheep
   const ww = W + 2 * FRAME, wh = H + 2 * FRAME + TITLE + 2;
-  Object.assign(gw.win.style, { width: `${ww}px`, height: `${wh}px`, left: `${Math.max(0, desk.w - ww - 6)}px`, top: `${Math.max(0, Math.min(4, desk.h - wh))}px` });
+  Object.assign(gw.win.style, { width: `${ww}px`, height: `${wh}px`, left: `${Math.max(0, desk.w - ww - 6)}px`, top: `${Math.max(0, Math.min(22, desk.h - wh))}px` });
   const face = { x: Math.floor(W / 2) - 13, y: 6 + 6, w: 26, h: 26 };
 
   let squares: Square[] = [];

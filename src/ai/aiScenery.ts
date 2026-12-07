@@ -72,8 +72,10 @@ const FILES_FOR: Record<AiWork, string[]> = {
   code: ['bas', 'txt', 'bat', 'bas', 'ini', 'dll'],
   plan: ['doc', 'xls', 'hlp', 'folder'],
   text: ['txt', 'doc', 'htm'],
+  image: ['bmp', 'bmp', 'avi'],
+  sound: ['wav', 'mid'],
 };
-const SPICE = ['zip', 'bmp', 'floppy', 'wav', 'ttf', 'mid', 'avi', 'plane'];
+const SPICE = ['zip', 'floppy', 'ttf', 'plane'];
 
 /** The file type of the `n`th file launched while `kind` is being made: every sixth is one of the others. */
 export function fileFor(kind: AiWork, n: number): string {
@@ -206,9 +208,20 @@ type SheepAct = 'walk' | 'run' | 'fall' | 'graze' | 'sit' | 'yawn' | 'sleep';
  *  or do something for a number of ticks). */
 export interface Sheep { x: number; y: number; dir: number; vy: number; todo: [SheepAct, number][] }
 
-/** A sheep on its way in, on the `n`th of its routes; `r` (0 to 1) varies where it stops. */
-export function newSheep(g: Geo, n: number, r: number): Sheep {
+/** The top edge of something the sheep can stand on: a game's window. */
+export interface Perch { x: number; y: number; w: number }
+
+/** A sheep on its way in, on the `n`th of its routes; `r` (0 to 1) varies where it stops. With a `perch` it drops onto that,
+ *  walks its top edge from end to end, naps there, and steps off the edge to the floor. */
+export function newSheep(g: Geo, n: number, r: number, perch?: Perch | null): Sheep {
   const floor = g.ground - SHEEP_H, desk = g.deskY - SHEEP_H, top = g.my - SHEEP_H, stop = Math.round(r * 50);
+  if (perch) {
+    const on = perch.y - SHEEP_H, end = perch.x + perch.w - SHEEP_W - 2;
+    return { x: Math.min(end, perch.x + 30), y: -SHEEP_H - 2, dir: -1, vy: 0, todo: [
+      ['fall', on], ['walk', perch.x + 2], ['sit', 20], ['walk', end], ['graze', 25], ['yawn', 12], ['sleep', 45], ['walk', perch.x - SHEEP_W - 1],
+      ['fall', floor], ['walk', -SHEEP_W - 4],
+    ] };
+  }
   const route = n % 3;
   if (route === 0) {
     // from the sky onto the monitor, off its edge onto the desk, off the desk onto the floor, and out
@@ -219,6 +232,11 @@ export function newSheep(g: Geo, n: number, r: number): Sheep {
   }
   if (route === 1) return { x: W + 4, y: floor, dir: -1, vy: 0, todo: [['walk', 170 + stop], ['graze', 28], ['walk', 110], ['yawn', 12], ['sleep', 45], ['run', -SHEEP_W - 4]] };
   return { x: -SHEEP_W - 4, y: floor, dir: 1, vy: 0, todo: [['walk', 80 + stop], ['sit', 25], ['walk', 190], ['graze', 25], ['run', W + 6]] };
+}
+
+/** What the sheep stood on is gone or has moved: it falls to the floor and runs off. */
+export function dropSheep(s: Sheep, g: Geo): void {
+  if (s.y < g.ground - SHEEP_H) s.todo = [['fall', g.ground - SHEEP_H], ['run', -SHEEP_W - 4]];
 }
 
 /** One tick of the sheep; false once it has left. */
