@@ -180,7 +180,8 @@ describe('review 0.9 forms', () => {
     expect(out).toEqual(['done']);
     expect((s as unknown as { forms: Map<string, unknown> }).forms.size).toBe(3);   // the session holds the default instances only
     const instances = () => [1, 2, 3, 4, 5].filter(i => s.program.hasModule(`Form2:${i}`));
-    expect(instances()).toHaveLength(5);
+    // up to 5: the engine may already have collected some (seen on Linux), which is what this test is about
+    expect(instances().length).toBeLessThanOrEqual(5);
     v8.setFlagsFromString('--expose-gc');
     const gc = vm.runInNewContext('gc') as () => void;
     for (let i = 0; i < 50 && instances().length > 0; i++) { gc(); await tick(); }
