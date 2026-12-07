@@ -173,13 +173,17 @@ export function forkNote(attempt: number, of: number, earlier: readonly string[]
 }
 
 /** The system message of a plan request: `size` says how many steps (a roadmap orders them in phases). */
-export function planSystem(size: PlanSize = 'small'): string {
+export function planSystem(size: PlanSize = 'small', game = false): string {
   const max = PLAN_SIZE_INFO[size].maxItems;
   const count = size === 'small' ? `- 3 to ${max} steps, most valuable first, each small enough for one round, each bringing the program closer to the goal.`
     : `- ${size === 'roadmap' ? 'A roadmap of 10' : '6'} to ${max} steps that together reach the goal, each small enough for one round. `
       + 'Order them so each builds on the ones before: first what is missing or wrong, then the features, then polish. Plan the whole way, not only the next few steps.';
-  return PLAN_SYSTEM.replace(/^- 3 to \d+ steps.*$/m, count);
+  return PLAN_SYSTEM.replace(/^- 3 to \d+ steps.*$/m, count) + (game ? `\n${PLAN_GAME_RULE}` : '');
 }
+
+/** For a game form: the steps are about the game, and no control is added to be tested (live 2026-12-07: a physics goal for a
+ *  3D city game planned a stats label and a debug button "with a test", and a restart button the build did not wire up). */
+export const PLAN_GAME_RULE = '- The program is a game: plan steps for how it plays, looks and sounds, each with "test": null (VibeBasic plays the game itself). Never add labels, buttons or readouts to the form only so a step can be tested or debugged; draw what the player needs on the game view.';
 
 export const PLAN_SYSTEM = `You plan the next steps of an improvement run on a small VB6 program in VibeBasic. Each step is built by a separate request, one step per round, and checked by running the program. Answer with ONLY one JSON object, no prose:
 {"items": [
@@ -261,10 +265,14 @@ export function didStep(title: string, what: string, changed?: ReadonlySet<strin
   // VibeBasic's own list of the changes (describeOps: "Add code: Form_Load; Set Form.Caption = ..."), when the model wrote no
   // summary, says nothing of what the change is about: only the changed lines can (live 2026-12-07: "Add road lane markings"
   // came back as "Set Game3D1.Width = 9000; Replace code: Form_Load", with no markings)
-  if (what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code|\d+ more changes)$/.test(p.trim()))) return !changed;
+  if (isOpsList(what)) return !changed;
   const done = keyWords(what);
   return step.some(w => done.has(w));
 }
+/** Whether `what` is only VibeBasic's own list of the changes (describeOps), not the model's summary of them. */
+export const isOpsList = (what: string): boolean =>
+  what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code|\d+ more changes)$/.test(p.trim()));
+
 /** The lines a round added to the code and the lines it removed (as many times as they occur). */
 export function changedLines(before: string, after: string): { added: string[]; removed: string[] } {
   const count = new Map<string, number>();
@@ -443,7 +451,9 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
     steps.apply(pick, round);
     const diff = changedLines(before, codeOf());
     const changed = keyWords([...diff.added, ...diff.removed].join('\n'));
-    const what = pick.what;
+    // no summary from the model: the plan's step says what the round was for (live 2026-12-07: four of twenty rounds were
+    // reported as "Replace code: CheckInteractions" and the like)
+    const what = item && isOpsList(pick.what) && didStep(item.title, pick.what, changed) ? item.title : pick.what;
     log(`Round ${round}: ${what}${best ? ` (${best})` : ''}`);
     const keep = async (parts: string[] = []) => {
       missed = 0;
@@ -803,7 +813,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
       try {
         const first = (() => { try { return buildFormRequest(ide.project, c.formId, prompt, { contextTokens: settings.contextTokens }); } catch { return null; } })();
         if (!first) return null;
-        let messages: ChatMessage[] = [{ role: 'system', content: planSystem(c.planSize) }, first[first.length - 1]];
+        let messages: ChatMessage[] = [{ role: 'system', content: planSystem(c.planSize, !!game()) }, first[first.length - 1]];
         // a review looks at the form as it is now
         const form = ide.project.forms.find(f => f.id === c.formId);
         if (review && form && picturesOn(settings)) {

@@ -6,7 +6,7 @@ import { duplicateControls, holdDialog } from '../../src/ai/askDialog';
 import {
   FULL_HISTORY, REVIEW_EVERY, STUCK_AFTER, gameProblem, historyText, improveDialog, improveLoop, improvePrompt, improveSummary,
   didStep, parseImprovePlan, rank, reportHtml, runFolder, runImprove, skipsStep, type Candidate, type ImproveChoices, type ImproveSteps, type PlanItem, type RoundNote,
-  costText,
+  costText, isOpsList, planSystem, PLAN_GAME_RULE,
 } from '../../src/ai/improve';
 import type { RunAndFixResult } from '../../src/ai/runAndFix';
 import { defaultAiSettings } from '../../src/ai/settings';
@@ -546,4 +546,12 @@ test('round costs: the time and tokens of a round', () => {
   expect(costText({ round: 1, outcome: 'kept', what: 'x', ms: 41_200, tokens: 12345 })).toBe('41 s, 12,345 tokens');
   expect(costText({ round: 1, outcome: 'kept', what: 'x', ms: 125_000 })).toBe('2 min 5 s');
   expect(costText({ round: 1, outcome: 'kept', what: 'x' })).toBe('');
+});
+
+test('a plan for a game asks for game steps without test controls; a round without a summary is told by its step', () => {
+  expect(planSystem('small', true)).toContain(PLAN_GAME_RULE);
+  expect(planSystem('small')).not.toContain(PLAN_GAME_RULE);
+  expect(isOpsList('Replace code: CheckInteractions')).toBe(true);
+  expect(isOpsList('Replace code: Game3D1_Tick; Add code: UpdateStats; Add Label lblStats; 3 more changes')).toBe(true);
+  expect(isOpsList('The hero now leans into its movement.')).toBe(false);
 });
