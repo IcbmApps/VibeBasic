@@ -300,6 +300,10 @@ export class TauriBackend implements Backend {
     return call<AiModel[]>('ai_list_models', { baseUrl, apiKey });
   }
 
+  aiServerSlots(baseUrl: string, apiKey: string): Promise<number | null> {
+    return call<number | null>('ai_server_slots', { baseUrl, apiKey }).catch(() => null);
+  }
+
   aiLanNetworks(linkLocal: boolean, tailscale = false): Promise<LanNetwork[]> {
     return call<LanNetwork[]>('ai_lan_networks', { linkLocal, tailscale });
   }

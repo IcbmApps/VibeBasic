@@ -103,3 +103,26 @@ test('the waiting dialog follows the first answer that streams, not the first on
   btn('Cancel')!.click();
   await p;
 });
+
+test('a server that names its slots gets no more answers at once than it has', async () => {
+  const two = fakeBackend();
+  (two.b as Backend).aiServerSlots = async () => 2;
+  const { p } = await start(two.b);
+  await vi.waitFor(() => expect(two.calls).toHaveLength(2));
+  await new Promise(r => setTimeout(r, 30));
+  expect(two.calls).toHaveLength(2);
+  expect(text()).toContain('Writing 2 answers at once');
+  btn('Cancel')!.click();
+  await p;
+  document.body.innerHTML = '';
+  resetLearned();
+  const one = fakeBackend();
+  (one.b as Backend).aiServerSlots = async () => 1;
+  const { p: p2 } = await start(one.b);
+  await vi.waitFor(() => expect(one.calls).toHaveLength(1));
+  await new Promise(r => setTimeout(r, 30));
+  expect(one.calls).toHaveLength(1);
+  btn('Cancel')!.click();
+  await p2;
+  expect(JSON.stringify(one.saved)).toContain('"serial":["http://x/v1|serial-m"]');
+});

@@ -956,6 +956,8 @@ const loopProne = new Set<string>();
  */
 const serialServers = new Set<string>();
 /** Best of N: an answer with no first token this long after another answer's first means the server queued it. */
+/** "baseUrl|model" → how many requests the server says it works on at once (llama.cpp's slots), null when it does not say; asked once a session. */
+const serverSlots = new Map<string, number | null>();
 export const bestOfTiming = { serialAfterMs: 20_000, checkMs: 1000 };
 /**
  * loopProne is kept between sessions (settings key LEARNED_KEY): otherwise the first form request of every start looped
@@ -989,7 +991,7 @@ const saveLearned = (backend: Backend): void => {
   void Promise.resolve().then(() => backend.saveSettings(LEARNED_KEY, { loopProne: [...loopProne].slice(-MAX_LEARNED), serial: [...serialServers].slice(-MAX_LEARNED), outputLimits: Object.fromEntries(limits) })).catch(() => {});
 };
 /** Tests: forget what was learnt, and read it again on the next request. */
-export const resetLearned = (): void => { loopProne.clear(); serialServers.clear(); learnedLoad = null; };
+export const resetLearned = (): void => { loopProne.clear(); serialServers.clear(); serverSlots.clear(); learnedLoad = null; };
 const rejectsPenalties = (message: string): boolean => /\b(400|422)\b/.test(message) && /presence_penalty|penalt/i.test(message);
 
 /** Whether a request is a question (questionMode): its reply is shown as text; 'unless-code': unless it has usable code. */
@@ -1416,18 +1418,32 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     return best.text;
   };
 
+  /**
+   * How many answers Best of N asks for at once: `wanted`, but one from a server known to write one at a time, and no more
+   * than the slots a server names (llama.cpp's --parallel; asked once a session, a server of one slot is remembered).
+   */
+  const answersAtOnce = async (wanted: number): Promise<number> => {
+    if (serialServers.has(server)) return 1;
+    if (!serverSlots.has(server)) serverSlots.set(server, (await backend.aiServerSlots?.(settings.baseUrl, settings.apiKey).catch(() => null)) ?? null);
+    const slots = serverSlots.get(server);
+    if (slots === 1) rememberSerial(backend, server);
+    return slots ? Math.min(slots, wanted) : wanted;
+  };
+
   /** A round in the one waiting dialog, which closes when the round ends (the preview or another dialog comes next). */
   const round = async (messages: ChatMessage[], later: boolean, mode: AiLogMode, question: Question = false): Promise<Round<A>> => {
     try { return await roundIn(messages, later, mode, question); } finally { win.close(); }
   };
   const roundIn = async (messages: ChatMessage[], later: boolean, mode: AiLogMode, question: Question = false): Promise<Round<A>> => {
-    const many = !later && !question && !co.auto && profile.candidates > 1 && !serialServers.has(server);
+    const wanted = !later && !question && !co.auto && profile.candidates > 1;
+    const atOnce = wanted ? await answersAtOnce(profile.candidates) : 1;
+    const many = atOnce > 1;
     let bestOf: string | null = null;
-    const label = many ? `Writing ${profile.candidates} answers at once with ${settings.model}...` : later ? undefined : co.waitLabel;
-    let start: Start = many ? sendBest(messages, mode, profile.candidates, note => { bestOf = note; }) : send(messages, later, mode);
+    const label = many ? `Writing ${atOnce} answers at once with ${settings.model}...` : later ? undefined : co.waitLabel;
+    let start: Start = many ? sendBest(messages, mode, atOnce, note => { bestOf = note; }) : send(messages, later, mode);
     const prep = prepare;
     const steps = win.steps;
-    steps.set(planSteps({ prepare: !!prep, planned: !later && s.planned, write: many ? { best: profile.candidates } : later ? 'again' : co.mode === 'plan' ? 'plan' : 'answer',
+    steps.set(planSteps({ prepare: !!prep, planned: !later && s.planned, write: many ? { best: atOnce } : later ? 'again' : co.mode === 'plan' ? 'plan' : 'answer',
       probes: co.probe ? probesLeft : 0, check: !(co.answers && question === true), verify: !!co.verify && !co.auto, reviewRounds: co.auto ? 0 : profile.reviewRounds }));
     if (prep) {
       // in the same waiting dialog: VibeBasic's own step first, then the request with what it found

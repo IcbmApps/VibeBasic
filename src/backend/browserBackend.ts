@@ -404,6 +404,14 @@ export class BrowserBackend implements Backend {
     return out;
   }
 
+  async aiServerSlots(baseUrl: string, apiKey: string): Promise<number | null> {
+    try {
+      const root = baseUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+      const v = (await aiRequest(root, apiKey, 'props', { method: 'GET' }, 3)) as { total_slots?: unknown } | null;
+      return typeof v?.total_slots === 'number' && v.total_slots > 0 ? v.total_slots : null;
+    } catch { return null; }
+  }
+
   async aiChat(baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], reasoningEffort?: string, opts?: AiChatOptions): Promise<string> {
     const effort = reasoningEffort?.trim();
     const streaming = !!(opts?.onDelta || opts?.signal || opts?.onUsage || opts?.onResponse || opts?.onToolCall || opts?.requestId);

@@ -34,6 +34,8 @@ fn stream_total(max_tokens: Option<u64>) -> Duration {
   Duration::from_secs(secs.clamp(STREAM_TOTAL_SECS, STREAM_TOTAL_MAX_SECS))
 }
 const LIST_TIMEOUT_SECS: u64 = 15;
+/// The slots probe goes before the request: a server that does not answer soon does not hold it up.
+const SLOTS_TIMEOUT_SECS: u64 = 3;
 const CONNECT_TIMEOUT_SECS: u64 = 10;
 /// Size caps: a plain (non-streamed) body, one SSE line, and all bytes of one streamed answer.
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
@@ -708,6 +710,26 @@ fn reply_text(v: &Value) -> Result<String, String> {
   Err(format!("{} (Details: the reply had no text; finish_reason = {finish}.)", unreadable()))
 }
 
+/// The server's root: the base URL without its trailing `/v1` (llama.cpp serves `/props` there, not under `/v1`).
+pub fn server_root(base_url: &str) -> String {
+  let b = base_url.trim().trim_end_matches('/');
+  b.strip_suffix("/v1").unwrap_or(b).to_string()
+}
+
+/// How many requests the server works on at once, when it says: llama.cpp's `GET /props` gives `total_slots`. None for any
+/// other server (vLLM, Ollama and the hosted APIs do not say) and on any error.
+pub async fn server_slots(base_url: &str, api_key: &Option<String>) -> Option<u64> {
+  let url = format!("{}/props", server_root(base_url));
+  let c = client(SLOTS_TIMEOUT_SECS).ok()?;
+  let v = send_json(c.get(&url), base_url, &url, api_key, SLOTS_TIMEOUT_SECS).await.ok()?;
+  v.get("total_slots").and_then(Value::as_u64).filter(|n| *n > 0)
+}
+
+#[tauri::command]
+pub async fn ai_server_slots(base_url: String, api_key: Option<String>) -> Option<u64> {
+  server_slots(&base_url, &api_key).await
+}
+
 #[tauri::command]
 pub async fn ai_list_models(base_url: String, api_key: Option<String>) -> Result<Vec<ModelInfo>, String> {
   list_models(&base_url, &api_key).await
@@ -838,6 +860,22 @@ mod tests {
   fn endpoint_joins() {
     assert_eq!(endpoint("http://h:11434/v1/", "chat/completions"), "http://h:11434/v1/chat/completions");
     assert_eq!(endpoint("http://h:11434/v1", "models"), "http://h:11434/v1/models");
+  }
+
+  #[test]
+  fn server_root_drops_v1() {
+    assert_eq!(server_root("http://h:8080/v1/"), "http://h:8080");
+    assert_eq!(server_root("http://h:8080"), "http://h:8080");
+  }
+
+  #[tokio::test]
+  async fn slots_from_llama_cpp_props() {
+    let server = MockServer::start();
+    server.mock(|when, then| { when.method(GET).path("/props"); then.status(200).json_body(json!({"total_slots": 4})); });
+    assert_eq!(server_slots(&server.url("/v1"), &None).await, Some(4));
+    let other = MockServer::start();
+    other.mock(|when, then| { when.method(GET).path("/props"); then.status(404).body("not found"); });
+    assert_eq!(server_slots(&other.url("/v1"), &None).await, None);
   }
 
   #[tokio::test]

@@ -199,6 +199,8 @@ export interface Backend extends NetApi, FileSystemApi, DatabaseApi, SerialApi, 
   canMakeApp(): Promise<void>;
   /** Models from `GET {baseUrl}/models` (id, and the context size when the server reports one). Rejects with a readable error text. */
   aiListModels(baseUrl: string, apiKey: string): Promise<AiModel[]>;
+  /** How many requests the server works on at once, when it says (llama.cpp `GET /props` total_slots); null otherwise or on any error. */
+  aiServerSlots?(baseUrl: string, apiKey: string): Promise<number | null>;
   /** `POST {baseUrl}/chat/completions`; resolves to choices[0].message.content. With `opts.onDelta` the reply streams (thinking, then answer); `opts.signal` aborts it (rejects with "cancelled"). Rejects with a readable error text. */
   aiChat(baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], reasoningEffort?: string, opts?: AiChatOptions): Promise<string>;
   /** Made apps: the runtime menu's Quit (Cmd+Q on a Mac) was chosen. */
