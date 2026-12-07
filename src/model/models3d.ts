@@ -275,7 +275,8 @@ export function parseModel(spec: string, custom?: CustomModels, random: () => nu
   const name = (parts[1] ?? '').toLowerCase();
   let main = '', second = '', scale = 1, seed: number | null = null, vary = gen ? GEN_VARY : 0;
   const own: Record<string, string> = {};
-  for (const item of (parts.slice(2).join(':')).split(',').map(s => s.trim()).filter(Boolean)) {
+  // settings are split by commas; a colon between them ("gen:tree:kind=palm:vary=0.3", a common slip) works too
+  for (const item of parts.slice(2).join(',').split(',').map(s => s.trim()).filter(Boolean)) {
     const eq = item.indexOf('=');
     const key = eq < 0 ? 'color' : item.slice(0, eq).trim().toLowerCase(), value = eq < 0 ? item : item.slice(eq + 1).trim();
     if (key === 'color' || key === 'colour') { if (!parseColor(value)) return `"${value}" is not a colour (in "${spec.trim()}").`; main = value; }

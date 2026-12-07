@@ -95,6 +95,21 @@ const gameProject = (): Project => {
   p.components = ['VBGAME.OCX'];
   return p;
 };
+const game3dProject = (): Project => {
+  const p = project([mkForm('Form1', '', [['Game3DView', 'Game3D1', { Left: 0, Top: 0, Width: 9600, Height: 7200 }]], { Width: 9720, Height: 7680 })]);
+  p.components = ['VBGAME3D.OCX'];
+  p.aiRules = 'Skriv alle kommentarer i koden på norsk.';
+  return p;
+};
+/** The objects of the last frame of Form1.Game3D1: [kind, y] of each. */
+async function count3d(rt: Rt, tag = ''): Promise<number> {
+  return Number(await rt.val(`Form1.Game3D1.Count(${JSON.stringify(tag)})`));
+}
+async function hasTerrain(rt: Rt): Promise<boolean> {
+  const from = rt.out.length;
+  await rt.exec('For Each g3__ In Form1.Game3D1.Objects(): Debug.Print "@@" & CStr(g3__.Top - g3__.Bottom) & "|" & g3__.Width: Next');
+  return rt.out.slice(from).some(l => l.startsWith('@@') && Number(l.slice(2).split('|')[1]) >= 50);
+}
 interface SpriteRow { id: string; name: string; x: number; y: number }
 /** Every sprite of Form1.Game1 (printed through the Immediate window; `id` is its place in the list plus its name). */
 async function spriteList(rt: Rt): Promise<SpriteRow[]> {
@@ -794,6 +809,28 @@ export const TASKS: Task[] = [
   },
 
   // --- GameView (VBGAME.OCX): games of different kinds, written from scratch in an empty Form1 with a GameView ---
+  {
+    id: 'g3-terrain', category: 'code', title: 'Game3DView: walk on hilly terrain through a generated forest (project rule: Norwegian comments)',
+    project: game3dProject,
+    steps: [{ item: 'Form1', view: 'code', prompt: 'Make a 3D walking game in Game3D1: hilly terrain with a lake, a forest of 40 different trees and some rocks spread over it, and a player I walk with WASD in first person, following the ground up and down the hills.' }],
+    inspect(p) {
+      const code = p.forms[0].code, f: string[] = [];
+      if (!/"terrain:/i.test(code)) f.push('no "terrain:" look (a flat plane instead of terrain)');
+      if (!/"gen:tree/i.test(code)) f.push('no "gen:tree" trees');
+      const comments = code.split('\n').filter(l => /^\s*'/.test(l)).join(' ');
+      if (comments && !/\b(og|med|på|spilleren|trær|bakken|lag|terreng)\b/i.test(comments)) f.push(`comments not in Norwegian: ${comments.slice(0, 120)}`);
+      return f;
+    },
+    async check(rt) {
+      const f: string[] = [];
+      await settle(800);
+      const n = await count3d(rt);
+      if (!(await hasTerrain(rt))) f.push('no terrain (no object 50 units wide or more)');
+      if (n < 30) f.push(`${n} objects, want terrain, a forest of about 40 trees and rocks`);
+      noErrors(rt, f);
+      return f;
+    },
+  },
   {
     id: 'g-dodge', category: 'code', title: 'GameView: dodge falling rocks with the arrow keys, score and game over',
     project: gameProject,

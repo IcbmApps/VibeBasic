@@ -60,3 +60,8 @@ test('vary= varies a ready-made model by up to its amount; without it the model 
   expect(model('model:house:vary=0.3,seed=4')).toEqual(model('model:house:vary=0.3,seed=4'));
   expect(parseModel('model:house:vary=2')).toMatch(/vary= needs a number from 0 to 1/);
 });
+
+test('settings may be split by colons as well as commas', () => {
+  expect(parseModel('gen:tree:kind=palm:vary=0.3:seed=4')).toEqual(parseModel('gen:tree:kind=palm,vary=0.3,seed=4'));
+  expect(parseModel('model:barrel:red:size=2')).toMatchObject({ scale: 2, main: 0xff0000 });
+});

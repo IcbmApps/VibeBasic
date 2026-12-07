@@ -1,5 +1,6 @@
 // Drives the real AI flows (askAi, askAiAboutError through the RunController) against the live server with the real
 // BrowserBackend, records every request, and checks what would be applied: syntax, lost code, undo, and behaviour.
+import { withRules } from '../src/ai/projectRules';
 import { vi } from 'vitest';
 import type { Backend } from '../src/backend/backend';
 import { BrowserBackend } from '../src/backend/browserBackend';
@@ -47,9 +48,13 @@ const textOf = (c: ChatMessage['content']) => (typeof c === 'string' ? c : c.map
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
 
 /** The backend the AI flow gets: the real BrowserBackend, with every aiChat recorded. */
+/** The open project's rules (set by runTask). */
+let rulesOf: () => string | undefined = () => undefined;
+
 function recordingBackend(reqs: ReqRecord[]): Backend {
   const base = new BrowserBackend();
   const aiChat = async (baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], effort?: string, opts: AiChatOptions = {}): Promise<string> => {
+    if (!(opts.maxTokens !== undefined && opts.maxTokens <= 64)) messages = withRules(messages, rulesOf());
     const lastUser = textOf(messages[messages.length - 1].content);
     const key = hash(messages.map(m => `${m.role}:${textOf(m.content)}`).join('\u0001'));
     const structured = opts.structuredOutputs !== undefined || opts.responseFormat !== undefined;
@@ -304,6 +309,7 @@ async function runCheck(task: Task, p: Project): Promise<string[]> {
 export async function runTask(task: Task, run: number, cfg: LiveConfig): Promise<RunRecord> {
   installSettings(cfg);
   const reqs: ReqRecord[] = [];
+  rulesOf = () => undefined;
   const backend = recordingBackend(reqs);
   const rec: RunRecord = {
     task: task.id, category: task.category, title: task.title, hard: !!task.hard, gap: !!task.gap, run, thinking: cfg.thinking,
@@ -315,6 +321,7 @@ export async function runTask(task: Task, run: number, cfg: LiveConfig): Promise
   try {
     const m = await fresh();
     const ide = new m.ideState.IdeState(task.project());
+    rulesOf = () => ide.project.aiRules;   // as the IDE does (ide/main.ts: backendWithRules)
     if (task.error) {
       const env = runtimeBackend();
       task.seed?.(env);

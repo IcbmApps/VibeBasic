@@ -87,8 +87,9 @@ test('bug 7 (fixed): a streamed reply without content is marked as thinking, so 
   const real = globalThis.fetch;
   globalThis.fetch = (async () => new Response(sse, { headers: { 'content-type': 'text/event-stream' } })) as typeof fetch;
   try {
-    const text = await new BrowserBackend().aiChat('http://x/v1', '', 'm', [{ role: 'user', content: 'hi' }], 'low', { onDelta: () => {} });
-    expect(text).toBe(`<think>${thinking}</think>`);
-    expect(extractCode(text)).toBeNull();
+    // since then a reply that only thought is an error ("reasoning without a final answer"): no code can come from it
+    await expect(new BrowserBackend().aiChat('http://x/v1', '', 'm', [{ role: 'user', content: 'hi' }], 'low', { onDelta: () => {} }))
+      .rejects.toThrow('reasoning without a final answer');
+    expect(extractCode(`<think>${thinking}</think>`)).toBeNull();
   } finally { globalThis.fetch = real; }
 });
