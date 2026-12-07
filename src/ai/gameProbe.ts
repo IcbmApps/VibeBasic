@@ -10,6 +10,7 @@ import type { Backend } from '../backend/backend';
 import { gameScreen } from '../model/game';
 import { twipsToPx } from '../model/twips';
 import type { ControlDef, FormDef, Project } from '../model/types';
+import { shoot, type GameShot } from './gameShot';
 import { openTry, settle, type TryRun } from './tryRun';
 
 /** How long the game runs before the first action, and after each one (ms). */
@@ -38,7 +39,8 @@ export function wantsProbe(form: FormDef | null | undefined, request: string, as
 export interface ProbeSprite { name: string; tag: string; x: number; y: number; z?: number; visible: boolean; fixed: boolean }
 export interface ProbeAction { what: string; got: string; changed: string[]; printed: string[]; error?: string }
 export interface ProbeResult { game: string; camera: string; sprites: ProbeSprite[]; spriteCount: number; actions: ProbeAction[]; startError?: string; printed: string[];
-  /** A Game3DView: `sprites` are its objects. */ is3d?: boolean }
+  /** A Game3DView: `sprites` are its objects. */ is3d?: boolean;
+  /** Pictures of the game (with `pictures`): after the warm-up, and after the last action. */ shots?: GameShot[] }
 
 const num = (s: string): number => { const n = parseFloat(s.trim()); return Number.isFinite(n) ? n : 0; };
 const MARK = '\u0001';
@@ -78,7 +80,8 @@ export const probeOutcome = (r: ProbeResult): string =>
  */
 export async function probeGame(project: Project, base: Backend, doc: Document, request: string,
   o: { formName?: string; signal?: AbortSignal; warmupMs?: number; stepMs?: number;
-    /** Told each action as it starts (the waiting dialog shows it). */ onStep?: (what: string) => void } = {}): Promise<ProbeResult | null> {
+    /** Told each action as it starts (the waiting dialog shows it). */ onStep?: (what: string) => void;
+    /** Take pictures of the game for a model that sees them (gameShot.ts). */ pictures?: boolean } = {}): Promise<ProbeResult | null> {
   if (o.signal?.aborted) return null;
   const p: Project = structuredClone(project);
   // the form under test starts the copy
@@ -102,6 +105,9 @@ export async function probeGame(project: Project, base: Backend, doc: Document, 
     const error = () => { const f = t.found(); return f ? `${f.error.compile ? 'compile error' : `run-time error ${f.error.number}`} (${f.error.description}) in ${f.error.procName ?? 'the declarations'}, line ${f.error.line}` : undefined; };
     const value = async (expr: string): Promise<number> => num(await t.session.immediate(`? ${g}.${expr}`).catch(() => '0'));
     const startError = error();
+    const shots: GameShot[] = [];
+    const take = (label: string) => { const x = o.pictures ? shoot(t.box, gameDef.id, label) : null; if (x) shots.push(x); };
+    take(`The game ${(o.warmupMs ?? PROBE_WARMUP_MS) / 1000} s after it started, before any input`);
     const camX = await value('CameraX'), camY = await value('CameraY'), zoom = (await value('Zoom')) || 1;
     const ww = await value('WorldWidth'), wh = await value('WorldHeight');
     const [sw, sh] = gameScreen(await value('ScreenWidth'), await value('ScreenHeight'),
@@ -174,8 +180,9 @@ export async function probeGame(project: Project, base: Backend, doc: Document, 
         send({ verb: 'mouse', kind: 'up', button: 2, shift: 0, x: rx, y: ry, click: false });
       });
     }
+    if (actions.length) take(`The game after the last action (${actions[actions.length - 1].what})`);
     return { game: `${form.name}.${gameDef.name}`, camera, sprites: inView.slice(0, MAX_SPRITES), spriteCount: all.length, actions, startError,
-      printed: printed.slice(0, 20) };
+      printed: printed.slice(0, 20), ...(shots.length ? { shots } : {}) };
   } finally { t.dispose(); }
 }
 
@@ -184,7 +191,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
 /** The probe of a Game3DView: its camera and objects, a left click in the middle of the screen (and a drag and a right click when
  *  the request is about them), with the object ObjectAt finds under each. */
 async function probe3d(p: Project, form: FormDef, gameDef: ControlDef, base: Backend, doc: Document, request: string,
-  o: { signal?: AbortSignal; warmupMs?: number; stepMs?: number; onStep?: (what: string) => void }): Promise<ProbeResult | null> {
+  o: { signal?: AbortSignal; warmupMs?: number; stepMs?: number; onStep?: (what: string) => void; pictures?: boolean }): Promise<ProbeResult | null> {
   p.startupForm = form.name;
   const printed: string[] = [];
   let collecting: string[] | null = null;
@@ -201,6 +208,9 @@ async function probe3d(p: Project, form: FormDef, gameDef: ControlDef, base: Bac
     const error = () => { const f = t.found(); return f ? `${f.error.compile ? 'compile error' : `run-time error ${f.error.number}`} (${f.error.description}) in ${f.error.procName ?? 'the declarations'}, line ${f.error.line}` : undefined; };
     const value = async (expr: string): Promise<number> => num(await t.session.immediate(`? ${g}.${expr}`).catch(() => '0'));
     const startError = error();
+    const shots: GameShot[] = [];
+    const take = (label: string) => { const x = o.pictures ? shoot(t.box, gameDef.id, label) : null; if (x) shots.push(x); };
+    take(`The game ${(o.warmupMs ?? PROBE_WARMUP_MS) / 1000} s after it started, before any input`);
     const sw = Math.round(await value('ScreenWidth')) || 320, sh = Math.round(await value('ScreenHeight')) || 240;
     const camera = `${gameDef.name}: screen ${sw} x ${sh} px, camera at ${round(await value('CameraX'))}, ${round(await value('CameraY'))}, ${round(await value('CameraZ'))}`
       + ` (X, Y, Z), CameraYaw = ${round(await value('CameraYaw'))}, CameraPitch = ${round(await value('CameraPitch'))}. Mouse positions are screen px.`;
@@ -261,7 +271,9 @@ async function probe3d(p: Project, form: FormDef, gameDef: ControlDef, base: Bac
       const [rx, ry] = [round(sw * 0.75), round(sh * 0.6)];
       await act(`Right click at screen (${rx}, ${ry}), where ObjectAt finds ${await at(rx, ry)}`, `MouseDown and MouseUp got Button = 2, X = ${rx}, Y = ${ry} (screen px).`, () => click(2, rx, ry));
     }
-    return { game: g, camera, sprites: listed.slice(0, MAX_SPRITES), spriteCount: all.length, actions, startError, printed: printed.slice(0, 20), is3d: true };
+    if (actions.length) take(`The game after the last action (${actions[actions.length - 1].what})`);
+    return { game: g, camera, sprites: listed.slice(0, MAX_SPRITES), spriteCount: all.length, actions, startError, printed: printed.slice(0, 20), is3d: true,
+      ...(shots.length ? { shots } : {}) };
   } finally { t.dispose(); }
 }
 

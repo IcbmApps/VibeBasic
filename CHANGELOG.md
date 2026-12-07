@@ -4,6 +4,9 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **The AI sees the game.** A model that sees pictures now gets pictures of the running game with VibeBasic's game reports, for GameView and Game3DView alike: Ask AI's mouse probe sends one after the game has started and one after the last click, and when the key check finds a problem its complaint carries the game before and after the keys. Improve the Program shows the running game to its reviews and lets its judge see each attempt's game. The pictures are taken from the game's own canvas in the hidden run (no screen capture), at most 800 px, and are left out for a model that cannot see pictures or with Send form picture set to Off.
+
 ## [0.21.0] - 2026-12-07
 
 **The AI Wizard works longer and runs straight through.** It can keep improving the new program for many rounds, from a plan as long as a 30-step roadmap, and asks only once at the end. 3D games get models the AI designs itself, AI checks of their own and a timeout fix for Effort Maximum on local servers; 2D games get solid platforms. All AI commands now sit in their own AI menu.

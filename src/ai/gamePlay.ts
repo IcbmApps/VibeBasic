@@ -11,6 +11,7 @@ import { listProcedures } from '../model/procedures';
 import type { Project } from '../model/types';
 import { VBRef } from '../lang/values';
 import { keyCode } from './inputSteps';
+import { shoot, type GameShot } from './gameShot';
 import { openTry, settle, type TryRun } from './tryRun';
 
 /** How long the game runs before it is looked at, and how long each key is held (ms). */
@@ -47,7 +48,8 @@ interface Seen { name: string; x: number; y: number; yaw?: number }
 const MOVED_3D = 0.2, TURNED_3D = 5;
 /** One problem the check found: `key` names it, so that the same problem in the game before the answer can be left out. */
 export interface PlayProblem { key: string; text: string }
-export interface PlayResult { game: string; lines: string[]; problems: PlayProblem[] }
+export interface PlayResult { game: string; lines: string[]; problems: PlayProblem[];
+  /** Pictures of the game (with `pictures`): after the warm-up, and after the last key held. */ shots?: GameShot[] }
 
 const num = (s: string): number => { const n = parseFloat(s.trim()); return Number.isFinite(n) ? n : 0; };
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -58,7 +60,8 @@ const MARK = '\u0001';
  * `request`. Null when there is no game control or the check was cancelled.
  */
 export async function playGame(project: Project, base: Backend, doc: Document, request: string,
-  o: { formName: string; signal?: AbortSignal; warmupMs?: number; holdMs?: number }): Promise<PlayResult | null> {
+  o: { formName: string; signal?: AbortSignal; warmupMs?: number; holdMs?: number;
+    /** Take pictures of the game for a model that sees them (gameShot.ts). */ pictures?: boolean }): Promise<PlayResult | null> {
   const p: Project = structuredClone(project);
   const form = p.forms.find(f => f.name.toLowerCase() === o.formName.toLowerCase());
   const gameDef = form?.controls.find(c => c.type === 'GameView' || c.type === 'Game3DView');
@@ -72,6 +75,9 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
   const holdMs = o.holdMs ?? PLAY_HOLD_MS;
   const lines: string[] = [];
   const problems: PlayProblem[] = [];
+  const shots: GameShot[] = [];
+  const take = (label: string) => { const x = o.pictures ? shoot(t.box, gameDef.id, label) : null; if (x) shots.push(x); };
+  const result = (): PlayResult => ({ game: g, lines, problems, ...(shots.length ? { shots } : {}) });
   const error = (): PlayProblem | null => {
     const f = t.found();
     if (!f) return null;
@@ -107,8 +113,9 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
     await settle(o.warmupMs ?? PLAY_WARMUP_MS);
     if (o.signal?.aborted) return null;
     const secs = `${(o.warmupMs ?? PLAY_WARMUP_MS) / 1000} s`;
+    take(`The game ${secs} after it started, before any key`);
     const stopped = error();
-    if (stopped) { lines.push(`After ${secs}: ${stopped.text}`); problems.push(stopped); return { game: g, lines, problems }; }
+    if (stopped) { lines.push(`After ${secs}: ${stopped.text}`); problems.push(stopped); return result(); }
     const keys = playKeys(request);
     let now = await sprites();
     lines.push(now.length ? `After ${secs}: ${now.length} ${now.length === 1 ? noun : `${noun}s`}: ${listed(now)}.` : `After ${secs}: no ${noun}s.`);
@@ -119,7 +126,7 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
         problems.push({ key: 'empty', text: `The game has no ${noun}s after ${secs}, so the screen is empty. Create them in Form_Load, such as `
           + (is3d ? `Set player = ${gameDef.name}.AddObject("player", "cube:1:red", 0, 0.5, 0).` : `Set player = ${gameDef.name}.AddSprite("player", "sprite:hero", 400, 500).`) });
       }
-      return { game: g, lines, problems };
+      return result();
     }
     now = [...now, ...await camera()];
     const canvas = t.box.querySelector<HTMLElement>(`[data-control-id="${gameDef.id}"] canvas`);
@@ -135,6 +142,7 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
       if (formKeys) await t.session.fire(form.name, 'Form_KeyUp', [new VBRef(k.code), new VBRef(0)]).catch(() => {});
       await settle(60);
       const held = `Held ${k.key} for ${holdMs / 1000} s`;
+      if (k === keys[keys.length - 1]) take(`The game right after ${held.toLowerCase()}`);
       const failed = error();
       if (failed) { lines.push(`${held}: ${failed.text}`); problems.push(failed); break; }
       const after = [...await sprites(), ...await camera()];
@@ -158,7 +166,7 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
       }
       now = after;
     }
-    return { game: g, lines, problems };
+    return result();
   } finally { t.dispose(); }
 }
 

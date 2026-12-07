@@ -23,6 +23,7 @@ import { parseSteps } from './inputSteps';
 import { runOutcome, runReport, runReportText, runShowsSomething, runSummary, type RunReport } from './runReport';
 import { newProblems, playComplaint, playGame, playNote, type PlayResult } from './gamePlay';
 import { gameFormOf, probeGame, probeOutcome, probeText, wantsProbe, type ProbeResult } from './gameProbe';
+import { shotParts, type GameShot } from './gameShot';
 import { detectServer, isVisionError, liveContextTokens, withDetected } from './detect';
 import { effortFor, retryEffort } from './effort';
 import { learnedOutputLimit, learnOutputLimit, outputLimits, retryOutputLimit } from './outputLimit';
@@ -468,7 +469,9 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     if (!settings || hold.cancelled() || ide.mode !== mode || ide.project !== project || (codeMode && ui.codeWindowFor(itemId) !== codeWin)) return false;
     // the Effort sets the thinking level and the least output budget; what the dialog picked for this request wins
     settings = withEffort(settings, request ? request.effort : o.effort?.(), request?.thinking);
-    if (request) settings = { ...settings, formPicture: request.formPicture || request.references.length ? undefined : 'off',
+    // pictures stay on for a request with a form picture or references, and for a game form, whose reports may bring pictures of the game
+    const gamePictures = stored.formPicture !== 'off' && !!gameFormOf(project, itemId);
+    if (request) settings = { ...settings, formPicture: request.formPicture || request.references.length || gamePictures ? undefined : 'off',
       ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}) };
     // the model for hard problems: same server, but its context size and whether it sees pictures are not known
     if (request?.model && request.model !== settings.model) settings = { ...settings, model: request.model, contextTokens: undefined, vision: undefined };
@@ -483,6 +486,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan, noPreview: o.noPreview,
+      gamePictures,
       ...(run ? { runText: runContextText(run) } : {}),
       ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
@@ -494,8 +498,11 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
 async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: { settings: AiSettings; hold: Hold; project: IdeState['project']; itemId: string;
   codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean; noPreview?: boolean;
   /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string;
-  /** The user pressed Ask AI Again after the game did the same as before (askAi opens the request dialog again). */ askedAgain?: () => void }): Promise<boolean> {
+  /** The user pressed Ask AI Again after the game did the same as before (askAi opens the request dialog again). */ askedAgain?: () => void;
+  /** "Send form picture" is not Off: a model that sees pictures gets pictures of the game with the game reports (gameShot.ts). */ gamePictures?: boolean }): Promise<boolean> {
   const { settings, hold, project, itemId, codeMode, codeWin, prompt, request } = o;
+  // pictures of the game go along when the setting allows them and the model is not known to be blind
+  const pictures = !!o.gamePictures && imagesAvailable(settings);
 
   // Code mode with a selection: the request is about it, and a bare-body answer replaces exactly it.
   const sel = codeMode ? codeWin!.getSelection?.() ?? null : null;
@@ -541,12 +548,12 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   // it runs in the first waiting dialog: its label names each action, its text box shows the report
   const prepare = probing && gameForm ? async (ui: PrepareUi) => {
     ui.setLabel('Running the game to see what the mouse does...');
-    before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: ui.signal,
+    before = await probeGame(project, backend, doc, prompt, { formName: gameForm.name, signal: ui.signal, pictures,
       onStep: what => ui.setLabel(`Running the game: ${what[0].toLowerCase()}${what.slice(1)}...`) }).catch(() => null);
     if (!before) return null;
     const report = probeText(before);
-    ui.note(report);
-    return report;
+    ui.note(before.shots?.length ? `${report}\n(${before.shots.length} ${before.shots.length === 1 ? 'picture' : 'pictures'} of the game go along.)` : report);
+    return { text: report, pictures: before.shots };
   } : reporting ? async (ui: PrepareUi) => {
     ui.setLabel('Running the program to see what happens...');
     beforeRun = await runReport(project, backend, doc, { itemId, request: prompt, steps: userSteps, watch, signal: ui.signal,
@@ -567,9 +574,9 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
       return { note: `VibeBasic ran the program with this change:\n${runSummary(after)}` };
     }
     if (game?.actions.length && gameForm) {
-      const after = await probeGame(proposed, backend, doc, prompt, { formName: gameForm.name, signal });
+      const after = await probeGame(proposed, backend, doc, prompt, { formName: gameForm.name, signal, pictures });
       if (!after || signal.aborted) return null;
-      return probeOutcome(after) === probeOutcome(game) ? { complaint: stillSameText(probeText(after)) }
+      return probeOutcome(after) === probeOutcome(game) ? { complaint: stillSameText(probeText(after)), pictures: after.shots }
         : { note: 'VibeBasic ran the game with this change: the mouse now does something else than before.' };
     }
     return null;
@@ -578,14 +585,14 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const playForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
   let playedBefore: PlayResult | null | undefined;
   const playCheck: Verify | undefined = playForm ? async (proposed, signal) => {
-    const after = await playGame(proposed, backend, doc, prompt, { formName: playForm.name, signal });
+    const after = await playGame(proposed, backend, doc, prompt, { formName: playForm.name, signal, pictures });
     if (!after || signal.aborted) return null;
     if (!after.problems.length) return { note: playNote(after), passed: 'the game runs' };
     // a run-time error the game had before the answer is left out (that run is made once, when needed)
     if (playedBefore === undefined && after.problems.some(x => x.key.startsWith('error|'))) playedBefore = await playGame(project, backend, doc, prompt, { formName: playForm.name, signal }).catch(() => null);
     if (signal.aborted) return null;
     const problems = newProblems(after, playedBefore ?? null, prompt);
-    return problems.length ? { complaint: playComplaint(after, problems), failed: 'the game check failed', failNote: `${PLAY_FAILED_NOTE} ${problems.map(x => x.text).join(' ')}` }
+    return problems.length ? { complaint: playComplaint(after, problems), pictures: after.shots, failed: 'the game check failed', failNote: `${PLAY_FAILED_NOTE} ${problems.map(x => x.text).join(' ')}` }
       : { note: playNote(after), passed: 'no new problems in the game' };
   } : undefined;
   const verify: Verify | undefined = playCheck || debugVerify ? async (proposed, signal) => {
@@ -705,10 +712,18 @@ export interface AiSession { ide: IdeState; backend: Backend; settings: AiSettin
    * VibeBasic's own step before the first request, run once inside the first waiting dialog (Ask AI's game probe). `ui.note`
    * writes into the dialog's text box; what it returns is added to the request.
    */
-  prepare?: (ui: PrepareUi) => Promise<string | null | undefined>;
+  prepare?: (ui: PrepareUi) => Promise<string | Prepared | null | undefined>;
   /** Set by the conversation: its waiting dialog, which VibeBasic's check after the change is applied opens again. */
   window?: WaitWindow }
 export interface PrepareUi { setLabel(text: string): void; note(text: string): void; signal?: AbortSignal }
+/** What VibeBasic's own step adds to the first request: its report, and pictures of the game when it took any. */
+export interface Prepared { text: string; pictures?: GameShot[] }
+
+/** `shots` added to the end of the last message, each after a line that says what it shows. */
+function appendShots(messages: ChatMessage[], shots: readonly GameShot[]): void {
+  const m = messages[messages.length - 1];
+  m.content = [...(typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content), ...shotParts(shots)];
+}
 
 /** `text` added to the end of the last message (a message with pictures gets it as one more text part). */
 function appendText(messages: ChatMessage[], text: string): void {
@@ -948,7 +963,8 @@ function codeExplanation(reply: string): string | undefined {
 /** What running the program with an answer showed: `complaint` when it did the same as before (Debug mode) or the game check
  *  found problems, else `note`. `failed`: the step's text when it still fails (default: it still does the same); `failNote`: the
  *  preview's note then. `passed`: the step's text when it passes. */
-export interface VerifyResult { complaint?: string; note?: string; failed?: string; failNote?: string; passed?: string }
+export interface VerifyResult { complaint?: string; note?: string; failed?: string; failNote?: string; passed?: string;
+  /** Pictures of the game that go with the complaint (to a model that sees pictures). */ pictures?: GameShot[] }
 /** Runs a project with an answer in it (Debug mode); the conversation builds the project from its answer. */
 export type Verify = (proposed: Project, signal: AbortSignal) => Promise<VerifyResult | null>;
 /** What the model hears when its answer, run with the same input, did exactly the same as before. */
@@ -1313,7 +1329,11 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       start = async (o, ui) => {
         const extra = await prep({ setLabel: ui.setLabel, note: text => { log.note(text); logged('VibeBasic ran the program first', text); }, signal: o.signal });
         if (o.signal?.aborted) throw new Error('cancelled');
-        if (extra) appendText(messages, extra);
+        if (typeof extra === 'string') appendText(messages, extra);
+        else if (extra) {
+          appendText(messages, extra.text);
+          if (extra.pictures?.length && imagesAvailable(settings)) appendShots(messages, extra.pictures);
+        }
         steps.start('write');
         ui.setLabel(label ?? `Waiting for ${settings.model}...`);
         return go(o, ui);
@@ -1428,6 +1448,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         if (r === rounds) { cur.notes.push(failNote); break; }
         const complaint = `${v.complaint}\n${co.changesOnly ? co.changesOnly.ask : 'Answer again in exactly the same format.'}`;
         const asked = compactRounds(convo, { role: 'user', content: complaint }, wholeOf(cur, convo), budget);
+        if (v.pictures?.length && imagesAvailable(settings)) appendShots(asked, v.pictures);
         log.separator();
         const label = v.failed ? `${v.failed[0].toUpperCase()}${v.failed.slice(1)}: asking the AI again (round ${r + 1} of ${rounds})...`
           : `The change did not change what happens: asking the AI again (round ${r + 1} of ${rounds})...`;

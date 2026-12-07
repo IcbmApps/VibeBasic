@@ -11,7 +11,7 @@
 // - The applied attempt is tried for real (runAndFix): run-time errors and failed test cases go to the AI to fix. The test
 //   cases of every kept round stay in the suite, so a later round that breaks an earlier one is fixed or undone.
 // - A form with a GameView is also played with the mouse (probeGame): a round after which the game stops or shows nothing is
-//   undone.
+//   undone. A model that sees pictures also sees the running game in the reviews and when the judge compares attempts (gameShot.ts).
 // - Each kept round is its own undo step. With a saved project, the project is saved after each kept round (round-03.vbb,
 //   in Improve\<name> <time> next to it) with a report.html: open any round and start a new run from it to branch off.
 // - The run stops after its last round, at its time limit, on Cancel in any of its dialogs, or after STUCK_AFTER rounds in a
@@ -32,6 +32,7 @@ import { liveContextTokens } from './detect';
 import { EFFORT_HINTS, EFFORT_LABELS, EFFORT_LEVELS, withEffort, type EffortLevel } from './effortLevels';
 import { describeOps, formOpsToCommand } from './formMode';
 import { gameFormOf, probeGame, type ProbeResult } from './gameProbe';
+import { lookAtGame } from './gameShot';
 import { THINKING_LABELS } from './optionsTab';
 import { clock, progressDialog, runAndFix, runPlanTests, tryProgram, type RunAndFixResult } from './runAndFix';
 import type { AiSettings } from './settings';
@@ -647,9 +648,13 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
         // a review looks at the form as it is now
         const form = ide.project.forms.find(f => f.id === c.formId);
         if (review && form && picturesOn(settings)) {
+          const parts: ContentPart[] = [{ type: 'text', text: messages[1].content as string }];
           const url = await formPictures.render(form).catch(() => null);
-          if (url) messages = [messages[0], { role: 'user', content: [{ type: 'text', text: `${messages[1].content as string}
-The form now:` }, { type: 'image_url', image_url: { url } }] }];
+          if (url) parts.push({ type: 'text', text: 'The form now:' }, { type: 'image_url', image_url: { url } });
+          // a game is shown running, as the player sees it
+          const shot = game() ? await lookAtGame(ide.project, backend, doc, { formName: game()!.name, signal }).catch(() => null) : null;
+          if (shot) parts.push({ type: 'text', text: 'The game now, a moment after it started:' }, { type: 'image_url', image_url: { url: shot } });
+          if (parts.length > 1) messages = [messages[0], { role: 'user', content: parts }];
         }
         if (hold.cancelled() || deadlineReached()) return 'cancel';
         return await runJsonConversation({ ide, backend, settings, doc, hold, signal, deadlineReached }, messages, reply => parseImprovePlan(reply, sizeInfo(c).maxItems),
@@ -716,6 +721,10 @@ The form now:` }, { type: 'image_url', image_url: { url } }] }];
           if (x.proposed && picturesOn(settings)) {
             const url = await Promise.race([formPictures.render(x.proposed).catch(() => null), cancelled]);
             if (url) parts.push({ type: 'text', text: `The form of attempt ${i + 1}:` }, { type: 'image_url', image_url: { url } });
+            const q = withProposal(ide.project, c.formId, x);
+            const g = q ? gameFormOf(q, c.formId) : null;
+            const shot = q && g ? await Promise.race([lookAtGame(q, backend, doc, { formName: g.name, signal: stop.signal }).catch(() => null), cancelled]) : null;
+            if (shot) parts.push({ type: 'text', text: `The game of attempt ${i + 1}, running:` }, { type: 'image_url', image_url: { url: shot } });
           }
           if (hold.cancelled() || stop.signal.aborted) return 'cancel';
         }
