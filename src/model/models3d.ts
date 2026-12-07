@@ -167,11 +167,12 @@ export const MAX_MODEL_PARTS = 60;
 /** The largest size or distance (world units) of a part of a program's own model. */
 const MAX_PART_UNITS = 200;
 const PART_SHAPES: Record<string, number> = { box: SHAPE.box, cube: SHAPE.box, sphere: SHAPE.sphere, ball: SHAPE.sphere, cylinder: SHAPE.cylinder, cyl: SHAPE.cylinder,
-  cone: SHAPE.cone, pyramid: SHAPE.pyramid };
+  cone: SHAPE.cone, pyramid: SHAPE.pyramid, wedge: SHAPE.wedge, ramp: SHAPE.wedge, dome: SHAPE.dome, capsule: SHAPE.capsule, pill: SHAPE.capsule,
+  bevel: SHAPE.bevel };
 
 /** How a part of a program's own model is written, for messages and the AI notes. */
 export const MODEL_PART_HELP = 'A part is "shape W H D X Y Z [colour] [yaw=n] [pitch=n] [roll=n] [glow] [texture=name] [tile=n]": shape is box, sphere, cylinder,'
-  + ' cone or pyramid; W x H x D its size; X, Z where its centre is and Y where its bottom is (0: on the ground); the colour main (the default), second,'
+  + ' cone, pyramid, wedge (sloping down to the front), dome (a half sphere), capsule (round ends) or bevel (a box with cut edges); W x H x D its size; X, Z where its centre is and Y where its bottom is (0: on the ground); the colour main (the default), second,'
   + ' a name or #rrggbb. "main=red" and "second=#555" set the model\'s two colours.';
 
 /** A model name a program may define: a letter, then letters, digits and _. */

@@ -15,6 +15,8 @@
 //   "cylinder:0.5x2:blue"                    a cylinder (radius x height)
 //   "cone:0.5x2:green"                       a cone (radius x height)
 //   "pyramid:2:orange"  "pyramid:2x3"        a pyramid (base side, or side x height)
+//   "wedge:2x1x3:gray"  "bevel:2x1x2"         a wedge (full height at the back, sloping to the front); a box with cut edges
+//   "dome:1:white"  "capsule:0.3x1.6:tan"    a half sphere (radius, x height); a cylinder with round ends (radius x height)
 //   "plane:40x40:green"  "ground:40"         a flat square, lying down (W x D): the ground, a floor, water
 //   "sprite:tree"  "@name"  "tree.png"       a flat picture that always faces the camera (a billboard): pixel art or a picture file
 // Colours are a CSS name, #rgb / #rrggbb or a VB colour number. Textures ("checker", "bricks", "grass" ..., a sprite or a picture
@@ -23,8 +25,8 @@
 import { isSpriteLook } from '../sprite/recipe';
 import { parseColor } from '../sprite/colors';
 
-export const SHAPE = { box: 0, sphere: 1, cylinder: 2, cone: 3, pyramid: 4, plane: 5, billboard: 6 } as const;
-export const SHAPE_NAMES = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'plane', 'billboard'] as const;
+export const SHAPE = { box: 0, sphere: 1, cylinder: 2, cone: 3, pyramid: 4, plane: 5, billboard: 6, wedge: 7, dome: 8, capsule: 9, bevel: 10 } as const;
+export const SHAPE_NAMES = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'plane', 'billboard', 'wedge', 'dome', 'capsule', 'bevel'] as const;
 /** flipX: a billboard drawn mirrored. glow: not lit (full colour in the dark). */
 export const FLAG3D = { flipX: 1, glow: 2 } as const;
 
@@ -82,13 +84,15 @@ const SHAPE_WORDS: Record<string, keyof typeof SHAPE> = {
   cylinder: 'cylinder', tube: 'cylinder', pillar: 'cylinder', column: 'cylinder',
   cone: 'cone',
   pyramid: 'pyramid',
+  wedge: 'wedge', ramp: 'wedge', dome: 'dome', capsule: 'capsule', pill: 'capsule', bevel: 'bevel',
   plane: 'plane', ground: 'plane', floor: 'plane', flat: 'plane',
 };
 const NUM = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
 const SIZE_RE = new RegExp(`^${NUM}(?:\\s*x\\s*${NUM})?(?:\\s*x\\s*${NUM})?$`, 'i');
 const PICTURE_RE = /\.(png|gif|jpe?g|bmp|webp|svg)$/i;
 export const SHAPE_FORMS = '"cube:2:red", "box:4x1x2:gray", "sphere:1:yellow" (radius), "cylinder:0.5x2:blue" (radius x height), '
-  + '"cone:0.5x2:green", "pyramid:2:orange", "plane:40x40:green" (the ground), a picture that faces the camera: "sprite:tree", "@name" or a picture file, or a ready-made model such as "model:soldier"';
+  + '"cone:0.5x2:green", "pyramid:2:orange", "wedge:2x1x3:gray" (sloping down to the front), "dome:1:white" (a half sphere of radius 1), '
+  + '"capsule:0.3x1.6:tan" (radius x height, round ends), "bevel:2x1x2:gray" (a box with cut edges), "plane:40x40:green" (the ground), a picture that faces the camera: "sprite:tree", "@name" or a picture file, or a ready-made model such as "model:soldier"';
 
 const sizes = (t: string | undefined): number[] | null => {
   const m = SIZE_RE.exec((t ?? '').trim());
@@ -125,6 +129,18 @@ export function parseShape(spec: string): Shape | null {
     case 'cylinder': case 'cone': {
       const r = n[0] ?? 0.5;
       return { kind: SHAPE[word], w: r * 2, h: n[1] ?? r * 2, d: r * 2, color };
+    }
+    case 'wedge': case 'bevel': {
+      const w = n[0] ?? 1;
+      return { kind: SHAPE[word], w, h: n[1] ?? w, d: n[2] ?? w, color };
+    }
+    case 'dome': {   // radius (x height): a half sphere as tall as its radius
+      const r = n[0] ?? 0.5;
+      return { kind: SHAPE.dome, w: r * 2, h: n[1] ?? r, d: r * 2, color };
+    }
+    case 'capsule': {   // radius x height (the whole, ends included)
+      const r = n[0] ?? 0.25;
+      return { kind: SHAPE.capsule, w: r * 2, h: Math.max(r * 2, n[1] ?? r * 4), d: r * 2, color };
     }
     case 'pyramid': {
       const b = n[0] ?? 1;

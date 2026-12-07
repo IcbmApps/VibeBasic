@@ -152,6 +152,92 @@ function pyramidMesh(): Mesh {
   return m.done();
 }
 
+/** A flat face of corners (in order around it) with one normal: a triangle fan, its texture laid across axes ua and va. */
+function flatFace(m: MeshBuilder, pts: number[][], ua: number, va: number): void {
+  const [a, b, c] = pts;
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  // outward: away from the middle of the unit box
+  const mx = pts.reduce((t, q) => t + q[0], 0), my = pts.reduce((t, q) => t + q[1], 0), mz = pts.reduce((t, q) => t + q[2], 0);
+  if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  const l = Math.hypot(nx, ny, nz) || 1;
+  const uv = (q: number[]) => [[q[0], q[1], q[2]][ua] + 0.5, 0.5 - [q[0], q[1], q[2]][va]];
+  const ids = pts.map(q => { const [u, v] = uv(q); return m.v(q[0], q[1], q[2], nx / l, ny / l, nz / l, u, v); });
+  for (let i = 1; i + 1 < ids.length; i++) m.tri(ids[0], ids[i], ids[i + 1], ua, va);
+}
+
+/** A wedge: full height at the back (-Z), sloping down to nothing at the front (+Z). 5 faces. */
+function wedgeMesh(): Mesh {
+  const m = new MeshBuilder();
+  const h = 0.5;
+  flatFace(m, [[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]], 0, 2);   // bottom
+  flatFace(m, [[-h, -h, -h], [-h, h, -h], [h, h, -h], [h, -h, -h]], 0, 1);   // back
+  flatFace(m, [[-h, h, -h], [-h, -h, h], [h, -h, h], [h, h, -h]], 0, 2);     // slope
+  flatFace(m, [[-h, -h, -h], [-h, -h, h], [-h, h, -h]], 2, 1);               // sides
+  flatFace(m, [[h, -h, -h], [h, h, -h], [h, -h, h]], 2, 1);
+  return m.done();
+}
+
+/** Rows of a round shape around Y, from the top down: [y, radius, normal y, normal out]; `SEG` or `n` around. */
+function lathe(rows: number[][], n: number, bottomCap: boolean): Mesh {
+  const m = new MeshBuilder();
+  for (let j = 0; j < rows.length; j++) for (let i = 0; i <= n; i++) {
+    const th = i / n * Math.PI * 2, [y, r, ny, no] = rows[j];
+    m.v(Math.sin(th) * r, y, Math.cos(th) * r, Math.sin(th) * no, ny, Math.cos(th) * no, i / n, j / (rows.length - 1));
+  }
+  for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i < n; i++) {
+    const k = j * (n + 1) + i;
+    m.quad(k, k + 1, k + n + 2, k + n + 1, 3, 1);
+  }
+  if (bottomCap) {
+    const c = m.v(0, -0.5, 0, 0, -1, 0, 0.5, 0.5), first = m.p.length / 3;
+    for (let i = 0; i <= n; i++) { const th = i / n * Math.PI * 2; m.v(Math.sin(th) / 2, -0.5, Math.cos(th) / 2, 0, -1, 0, Math.sin(th) / 2 + 0.5, 0.5 - Math.cos(th) / 2); }
+    for (let i = 0; i < n; i++) m.tri(c, first + i, first + i + 1, 0, 2);
+  }
+  return m.done();
+}
+
+/** A dome: the top half of a sphere on its flat side (base at -0.5, top at +0.5), 12 around and 3 rings. */
+function domeMesh(): Mesh {
+  const rows = [0, 1, 2, 3].map(j => { const ph = j / 3 * Math.PI / 2; return [Math.cos(ph) - 0.5, Math.sin(ph) / 2, Math.cos(ph), Math.sin(ph)]; });
+  return lathe(rows, SEG, true);
+}
+
+/** A capsule: a cylinder with half spheres at its ends, 8 around. `ry`: the ends' height in unit space (their radius over the height). */
+function capsuleMesh(ry: number): Mesh {
+  const end = [0, 1, 2].map(j => { const ph = j / 2 * Math.PI / 2; return [Math.cos(ph), Math.sin(ph)]; });   // pole, middle, equator
+  const rows = [
+    ...end.map(([c, si]) => [0.5 - ry + ry * c, si / 2, c, si]),
+    ...[...end].reverse().map(([c, si]) => [-0.5 + ry - ry * c, si / 2, -c, si]),
+  ];
+  return lathe(rows, 8, false);
+}
+
+/** A box with its edges cut once (`a`: the cut on each axis, in unit space): 6 faces, 12 edge faces, 8 corner triangles. */
+function bevelMesh(a: number[]): Mesh {
+  const m = new MeshBuilder();
+  const at = (s: number[], axis: number): number[] => s.map((v, i) => (i === axis ? v * 0.5 : v * (0.5 - a[i])));
+  const signs = [-1, 1];
+  for (let axis = 0; axis < 3; axis++) for (const sa of signs) {
+    const [u, v] = [0, 1, 2].filter(i => i !== axis);
+    const corner = (su: number, sv: number) => { const s = [0, 0, 0]; s[axis] = sa; s[u] = su; s[v] = sv; return at(s, axis); };
+    flatFace(m, [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], u, v);
+  }
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+    const k = 3 - i - j;   // the axis the edge runs along
+    for (const si of signs) for (const sj of signs) {
+      const pt = (sk: number, axis: number) => { const s = [0, 0, 0]; s[i] = si; s[j] = sj; s[k] = sk; return at(s, axis); };
+      flatFace(m, [pt(-1, i), pt(1, i), pt(1, j), pt(-1, j)], k, i === 1 || j === 1 ? 1 : (k === 0 ? 2 : 0));
+    }
+  }
+  for (const sx of signs) for (const sy of signs) for (const sz of signs) flatFace(m, [at([sx, sy, sz], 0), at([sx, sy, sz], 1), at([sx, sy, sz], 2)], 0, 1);
+  return m.done();
+}
+
+/** How much a bevel cuts: a tenth of the smallest side, at least a little. */
+const BEVEL = 0.15;
+const q = (v: number, steps: number) => Math.round(v * steps) / steps;
+
 const meshes = new Map<string, Mesh>();
 /** Pieces of about 2 units (as console games cut big polygons): textures swim less and near-plane clipping stays small. */
 const segs = (size: number): number => Math.max(1, Math.min(40, Math.ceil(size / 2)));
@@ -167,6 +253,17 @@ export function meshOf(kind: number, w: number, h: number, d: number): Mesh | nu
     case SHAPE.cylinder: key = 'c'; make = () => cylinderMesh(false); break;
     case SHAPE.cone: key = 'k'; make = () => cylinderMesh(true); break;
     case SHAPE.pyramid: key = 'y'; make = pyramidMesh; break;
+    case SHAPE.wedge: key = 'w'; make = wedgeMesh; break;
+    case SHAPE.dome: key = 'd'; make = domeMesh; break;
+    case SHAPE.capsule: {   // the ends stay round: their height follows the width (quantised, so a few meshes serve all sizes)
+      const ry = q(Math.min(0.5, w / 2 / Math.max(1e-6, h)), 16);
+      key = `a${ry}`; make = () => capsuleMesh(ry); break;
+    }
+    case SHAPE.bevel: {   // the cut is the same distance on every axis
+      const c = BEVEL * Math.min(w, h, d);
+      const a = [w, h, d].map(x => q(Math.min(0.25, c / Math.max(1e-6, x)), 40));
+      key = `v${a}`; make = () => bevelMesh(a); break;
+    }
     default: return null;
   }
   let m = meshes.get(key);
