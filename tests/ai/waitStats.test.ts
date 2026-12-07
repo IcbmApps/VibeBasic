@@ -24,15 +24,26 @@ test('StreamStats: phase, first token, speed and tokens; exact counts once the s
   const live = Object.fromEntries(s.lines(4000, info, 2.4));
   expect(live['Now:']).toBe('Writing the answer');
   expect(live['Time:']).toBe('4.0 s (first token after 2.0 s)');
-  expect(live['Speed:']).toBe('≈ 50.0 tokens/s');
+  expect(live['Speed:']).toBe('≈ 49.5 tokens/s');
   expect(live['Tokens:']).toBe('≈ 50 thinking, 50 answer');
   expect(live['Budget:']).toBe('10 % of 1,000 used');
   expect(live['Server:']).toBe('192.168.1.50:8000 (LAN) · ping 2 ms');
   s.usage = { promptTokens: 1200, completionTokens: 120, cachedTokens: 800, reasoningTokens: 60 };
   const done = Object.fromEntries(s.lines(4000, info));
   expect(done['Tokens:']).toBe('120 (60 thinking)');
-  expect(done['Speed:']).toBe('60.0 tokens/s');
+  expect(done['Speed:']).toBe('120.0 tokens/s');   // from the first token (2 s) to the last (3 s)
   expect(done['Prompt:']).toBe('1,200 tokens (800 cached)');
+});
+
+test('StreamStats: the speed is of the last seconds, and a pause shows as waiting instead of a sinking speed', () => {
+  const s = new StreamStats(0);
+  for (let t = 1000; t <= 20_000; t += 10) s.add('reasoning', t);   // 100 tokens/s for 19 s
+  expect(Object.fromEntries(s.lines(20_000))['Speed:']).toBe('≈ 100.0 tokens/s');
+  const paused = Object.fromEntries(s.lines(60_000));
+  expect(paused['Speed:']).toBe('-');
+  expect(paused['Now:']).toBe('Waiting for the server (no tokens for 40 s)');
+  for (let t = 60_000; t <= 62_000; t += 20) s.add('reasoning', t);   // 50 tokens/s again
+  expect(Object.fromEntries(s.lines(62_000))['Speed:']).toBe('≈ 50.0 tokens/s');
 });
 
 test('pingOnce measures one round trip per key, and a failed probe gives null', async () => {

@@ -35,27 +35,53 @@ export function hostLabel(baseUrl: string): string {
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 const secs = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
 
+/** Speed while streaming: the tokens of the last this many ms, so a pause shows at once instead of slowly sinking the average. */
+export const SPEED_WINDOW_MS = 5000;
+/** No token for this long: the request is waiting (a queue at the server, a retry), and no speed is shown. */
+export const STALL_MS = 3000;
+
 /** The counts the dialog keeps while a reply streams in. */
 export class StreamStats {
   thinking = 0;
   answer = 0;
   firstAt: number | null = null;
+  lastAt: number | null = null;
   usage: AiUsage | undefined;
+  /** When the recent tokens came (the last SPEED_WINDOW_MS of them, oldest first). */
+  private recent: number[] = [];
   constructor(readonly t0: number) {}
   add(kind: 'content' | 'reasoning', now: number): void {
     if (this.firstAt === null) this.firstAt = now;
+    this.lastAt = now;
+    this.recent.push(now);
+    while (this.recent.length && this.recent[0] < now - SPEED_WINDOW_MS) this.recent.shift();
     if (kind === 'content') this.answer++; else this.thinking++;
   }
-  /** Tokens per second since the first token (null before the second second of output). */
+  /** Whether tokens came and then stopped coming for STALL_MS (and the reply is not done). */
+  stalled(now: number): boolean {
+    return !this.usage && this.lastAt !== null && now - this.lastAt >= STALL_MS;
+  }
+  /**
+   * Tokens per second: over the last SPEED_WINDOW_MS while it streams (null in a pause), and from the first token to the last
+   * once the server sent its exact counts (null before half a second of output).
+   */
   rate(now: number): number | null {
-    if (this.firstAt === null) return null;
-    const ms = now - this.firstAt;
-    const out = this.usage?.completionTokens ?? this.thinking + this.answer;
-    return ms >= 500 && out > 0 ? (out * 1000) / ms : null;
+    if (this.firstAt === null || this.lastAt === null) return null;
+    if (this.usage) {
+      const ms = this.lastAt - this.firstAt;
+      return ms >= 500 && this.usage.completionTokens > 0 ? (this.usage.completionTokens * 1000) / ms : null;
+    }
+    if (this.stalled(now)) return null;
+    // the gaps between the tokens of the window: a pause before it (a queue, a retry) does not count
+    const recent = this.recent.filter(t => t > now - SPEED_WINDOW_MS);
+    const ms = recent.length ? now - recent[0] : 0;
+    return ms >= 500 ? ((recent.length - 1) * 1000) / ms : null;
   }
   /** The lines of the panel at `now`. */
   lines(now: number, info?: WaitInfo, ping?: number | null, progress?: AnswerProgress | null): [string, string][] {
-    const phase = this.firstAt === null ? 'Waiting for the first token' : this.answer ? 'Writing the answer' : 'Thinking';
+    const phase = this.firstAt === null ? 'Waiting for the first token'
+      : this.stalled(now) ? `Waiting for the server (no tokens for ${secs(now - this.lastAt!)})`
+      : this.answer ? 'Writing the answer' : 'Thinking';
     const elapsed = now - this.t0;
     const first = this.firstAt === null ? '' : ` (first token after ${secs(this.firstAt - this.t0)})`;
     const rate = this.rate(now);

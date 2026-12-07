@@ -950,6 +950,14 @@ const noPenalties = new Set<string>();
  */
 const loopProne = new Set<string>();
 /**
+ * "baseUrl|model" of servers that write one answer at a time: Best of N (Effort Maximum) asks them for one answer, as the
+ * others only wait in their queue (live 2026-12-07, radiance: the second of three answers got its first token after 154 s).
+ * Kept between sessions with loopProne.
+ */
+const serialServers = new Set<string>();
+/** Best of N: an answer with no first token this long after another answer's first means the server queued it. */
+export const bestOfTiming = { serialAfterMs: 20_000, checkMs: 1000 };
+/**
  * loopProne is kept between sessions (settings key LEARNED_KEY): otherwise the first form request of every start looped
  * again, about 70 seconds lost each time (live 2026-12-05, three starts in three). So are the output limits servers named
  * (outputLimit.ts): otherwise the first request of every start was refused once (DeepSeek, live 2026-12-06).
@@ -959,8 +967,9 @@ const MAX_LEARNED = 20;
 let learnedLoad: Promise<void> | null = null;
 const loadLearned = (backend: Backend): Promise<void> => (learnedLoad ??= (async () => {
   try {
-    const v = await backend.loadSettings<{ loopProne?: unknown; outputLimits?: unknown }>(LEARNED_KEY);
+    const v = await backend.loadSettings<{ loopProne?: unknown; serial?: unknown; outputLimits?: unknown }>(LEARNED_KEY);
     if (Array.isArray(v?.loopProne)) for (const s of v.loopProne) if (typeof s === 'string') loopProne.add(s);
+    if (Array.isArray(v?.serial)) for (const s of v.serial) if (typeof s === 'string') serialServers.add(s);
     const limits = v?.outputLimits;
     if (limits && typeof limits === 'object') for (const [server, n] of Object.entries(limits)) if (typeof n === 'number') learnOutputLimit(server, n);
   } catch { /* nothing learnt yet */ }
@@ -970,12 +979,17 @@ const rememberLoopProne = (backend: Backend, server: string): void => {
   loopProne.add(server);
   saveLearned(backend);
 };
+const rememberSerial = (backend: Backend, server: string): void => {
+  if (serialServers.has(server)) return;
+  serialServers.add(server);
+  saveLearned(backend);
+};
 const saveLearned = (backend: Backend): void => {
   const limits = Object.entries(outputLimits()).slice(-MAX_LEARNED);
-  void Promise.resolve().then(() => backend.saveSettings(LEARNED_KEY, { loopProne: [...loopProne].slice(-MAX_LEARNED), outputLimits: Object.fromEntries(limits) })).catch(() => {});
+  void Promise.resolve().then(() => backend.saveSettings(LEARNED_KEY, { loopProne: [...loopProne].slice(-MAX_LEARNED), serial: [...serialServers].slice(-MAX_LEARNED), outputLimits: Object.fromEntries(limits) })).catch(() => {});
 };
 /** Tests: forget what was learnt, and read it again on the next request. */
-export const resetLearned = (): void => { loopProne.clear(); learnedLoad = null; };
+export const resetLearned = (): void => { loopProne.clear(); serialServers.clear(); learnedLoad = null; };
 const rejectsPenalties = (message: string): boolean => /\b(400|422)\b/.test(message) && /presence_penalty|penalt/i.test(message);
 
 /** Whether a request is a question (questionMode): its reply is shown as text; 'unless-code': unless it has usable code. */
@@ -1172,7 +1186,8 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
    * Follow-up rounds (the check-and-fix retry, Change...) think 'low' with "Fast follow-up rounds", unless the Effort is
    * Thorough or Maximum; Server default stays unsent. `free`: without the structured output (a review may answer "OK").
    */
-  const send = (all: ChatMessage[], followUp: boolean, mode: AiLogMode, free = false): Start => async (outer, ui) => {
+  /** `giveUpOnLoop`: Best of N, when another answer is still on its way: a loop ends this answer instead of retrying it. */
+  const send = (all: ChatMessage[], followUp: boolean, mode: AiLogMode, free = false, giveUpOnLoop?: () => boolean): Start => async (outer, ui) => {
     let level = effort && followUp && settings.fastFollowUp === true && profile.fastFollowUp ? 'low' : effort;
     // Wrap up stops the request in flight as Cancel would, but only this one: `o` carries a signal that both abort
     const stop = new AbortController();
@@ -1291,13 +1306,18 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         return once('retry');
       }
     };
+    /** A loop with the form picture or the structured output: the server's later requests go without both. */
+    const rememberLoopProneIfDressed = () => {
+      const structured = co.structured !== undefined && !free && !afterLoop && !loopProne.has(server) && !noStructuredOutput.has(server);
+      if (structured || hasPictures(preparedRequest?.messages ?? [])) rememberLoopProne(backend, server);
+    };
     const full = async (): Promise<string> => {
       try { return await retried(mode); }
       catch (e) {
         // A loop: once more with a nudge and mild penalties, without picture and structured output; a second loop gives up.
         if (o.signal?.aborted || !isLoop(e)) throw e;
-        const structured = co.structured !== undefined && !free && !afterLoop && !loopProne.has(server) && !noStructuredOutput.has(server);
-        if (structured || hasPictures(preparedRequest?.messages ?? [])) rememberLoopProne(backend, server);
+        if (giveUpOnLoop?.()) { rememberLoopProneIfDressed(); throw e; }
+        rememberLoopProneIfDressed();
         log.separator(LOOP_SEPARATOR);
         ui.setLabel(LOOP_RETRY_LABEL);
         current = [...all, { role: 'user', content: LOOP_NUDGE }];
@@ -1336,19 +1356,63 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
    * tie keeps the earlier one. Only the first streams into the waiting dialog. `told` gets the note for the preview.
    */
   const sendBest = (all: ChatMessage[], mode: AiLogMode, n: number, told: (note: string) => void): Start => async (o, ui) => {
-    const quiet = { ...o, onDelta: () => {}, onUsage: () => {} };
-    const settled = await Promise.allSettled(Array.from({ length: n }, (_, i) =>
-      send(all, false, mode)(i === 0 ? o : quiet, i === 0 ? ui : { setLabel: () => {}, wrapUp: ui.wrapUp, quiet: true })));
+    const firstAt: (number | null)[] = Array(n).fill(null);
+    const state: ('running' | 'done' | 'failed')[] = Array(n).fill('running');
+    const own = Array.from({ length: n }, () => new AbortController());
+    /** The answer that streams into the waiting dialog: the first to send a token, then the next live one if it fails. */
+    let shown = -1;
+    let queued = 0;
+    const follow = (i: number) => {
+      if (shown === i || (shown >= 0 && state[shown] === 'running')) return;
+      if (shown >= 0) log.separator(`---------- following answer ${i + 1} of ${n} ----------`);
+      shown = i;
+    };
+    const live = () => state.findIndex((st, j) => st === 'running' && firstAt[j] !== null);
+    // A server that writes one answer at a time: the answers still waiting for their first token only queue, so they stop
+    const watch = setInterval(() => {
+      const started = firstAt.filter((t): t is number => t !== null);
+      if (!started.length || Date.now() - Math.min(...started) < bestOfTiming.serialAfterMs) return;
+      const waiting = state.flatMap((st, j) => (st === 'running' && firstAt[j] === null ? [j] : []));
+      if (!waiting.length) return;
+      rememberSerial(backend, server);
+      queued += waiting.length;
+      for (const j of waiting) own[j].abort();
+    }, bestOfTiming.checkMs);
+    const signalOf = (i: number): AbortSignal => {
+      const c = own[i];
+      if (o.signal?.aborted) c.abort(); else o.signal?.addEventListener('abort', () => c.abort(), { once: true });
+      return c.signal;
+    };
+    const run = (i: number) => {
+      const x: AiChatOptions = {
+        ...o, signal: signalOf(i),
+        onDelta: (k, t) => {
+          if (firstAt[i] === null) { firstAt[i] = Date.now(); follow(i); }
+          if (i === shown) o.onDelta?.(k, t);
+        },
+        onUsage: u => { if (i === shown) o.onUsage?.(u); },
+      };
+      const sub: StartUi = { setLabel: t => { if (i === shown) ui.setLabel(t); }, wrapUp: ui.wrapUp, get quiet() { return i !== shown; } };
+      const others = () => state.some((st, j) => j !== i && st !== 'failed');
+      return send(all, false, mode, false, others)(x, sub).then(
+        text => { state[i] = 'done'; return text; },
+        e => { state[i] = 'failed'; const next = live(); if (i === shown && next >= 0) follow(next); throw e; });
+    };
+    let settled: PromiseSettledResult<string>[];
+    try { settled = await Promise.allSettled(Array.from({ length: n }, (_, i) => run(i))); }
+    finally { clearInterval(watch); }
     if (o.signal?.aborted) throw new Error('cancelled');
     const texts = settled.flatMap(r => (r.status === 'fulfilled' ? [r.value] : []));
-    if (!texts.length) throw (settled[0] as PromiseRejectedResult).reason;
+    if (!texts.length) throw (settled.find((r, j) => r.status === 'rejected' && !own[j].signal.aborted) as PromiseRejectedResult | undefined ?? settled[0] as PromiseRejectedResult).reason;
     const judged = texts.map(text => ({ text, u: analyse(text) }));
     const better = (a: Understood<A>, b: Understood<A>) =>
       !!a.result && (!b.result || hasFewerProblems(a.result.problems, b.result.problems));
     const best = judged.reduce((b, x) => (better(x.u, b.u) ? x : b));
     const count = (u: Understood<A>) => (u.result ? String(u.result.problems.length) : 'not understood');
-    told(`The best of ${texts.length} answers written at once was taken (problems found: ${judged.map(x => count(x.u)).join(', ')}).`
-      + (texts.length < n ? ` ${n - texts.length} of ${n} failed.` : ''));
+    const failed = n - texts.length - queued;
+    told(`The best of ${texts.length} ${texts.length === 1 ? 'answer' : 'answers'} written at once was taken (problems found: ${judged.map(x => count(x.u)).join(', ')}).`
+      + (failed > 0 ? ` ${failed} of ${n} failed.` : '')
+      + (queued > 0 ? ` ${settings.model} writes one answer at a time, so ${queued} that only waited in its queue ${queued === 1 ? 'was' : 'were'} stopped; from now on it is asked for one.` : ''));
     return best.text;
   };
 
@@ -1357,7 +1421,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     try { return await roundIn(messages, later, mode, question); } finally { win.close(); }
   };
   const roundIn = async (messages: ChatMessage[], later: boolean, mode: AiLogMode, question: Question = false): Promise<Round<A>> => {
-    const many = !later && !question && !co.auto && profile.candidates > 1;
+    const many = !later && !question && !co.auto && profile.candidates > 1 && !serialServers.has(server);
     let bestOf: string | null = null;
     const label = many ? `Writing ${profile.candidates} answers at once with ${settings.model}...` : later ? undefined : co.waitLabel;
     let start: Start = many ? sendBest(messages, mode, profile.candidates, note => { bestOf = note; }) : send(messages, later, mode);
