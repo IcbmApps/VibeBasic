@@ -307,7 +307,7 @@ export const GAME3D_NOTES = [
   MODEL_NOTE,
   '- o.Solid = True: other objects cannot move into it; they stop against it or stand on it (walls, buildings, floors, platforms; a Solid ground plane holds objects with gravity).'
     + ' o.OnGround is True while o stands on a Solid object (jump only then). Collision is still raised once when they meet.',
-  '- o.Texture = "grass" (also "checker", "bricks", "stone", "wood", "water", "sand", "dirt", "metal", "tiles", "lava", "crate"; "bricks:gray" tints it; or "sprite:..." or a picture file).'
+  '- o.Texture = "grass" (also "checker", "bricks", "stone", "wood", "water", "sand", "dirt", "metal", "tiles", "lava", "crate", "asphalt", "concrete"; no other words; "bricks:gray" tints it; or "sprite:..." or a picture file).'
     + ' o.TextureSize = 4 repeats it every 4 units (0: once per face).',
   '- Properties: X, Y, Z, VX, VY, VZ, AX, AY, AZ (gravity: AY = -15), Speed (forward along Yaw), Yaw, Pitch, Roll, Spin (degrees per second of Yaw), Scale,'
     + ' Width, Height, Depth, Bottom, Top, Color, Alpha (0-1), Visible, Glow (not shaded), FlipX, Parent (o.Parent = car: it moves and turns with car; X, Y, Z are then on car),'

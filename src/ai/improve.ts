@@ -208,6 +208,23 @@ export function planPrompt(goal: string, history: readonly RoundNote[], remainin
 
 /** One attempt of a round, not applied yet. */
 export interface Candidate { what: string; problems: number; data?: unknown }
+
+/** A plan step about looks or layout only: one that the form's properties alone can do. */
+const LOOKS_STEP = /\b(caption|title|colou?rs?|fonts?|layout|align|alignment|spacing|sizes?|resize|width|height|tooltips?|tab ?index|tab order|access keys?|wording|texts?|labels?|icons?|background|polish|tidy|rename)\b/i;
+/**
+ * Whether an attempt left its plan step undone: the step needs code (it is not about looks or layout only) and the attempt
+ * does not change the form's code (live 2026-12-07: "Add mouse look ... and fix the camera" came back as a new caption and
+ * size, and was kept because the program still ran).
+ */
+export function skipsStep(project: Project, formId: string, item: PlanItem | undefined, cand: Candidate): boolean {
+  const proposed = (cand.data as { proposed?: { code?: string } | null } | undefined)?.proposed;
+  if (!item || !proposed || typeof proposed.code !== 'string' || LOOKS_STEP.test(item.title)) return false;
+  const form = project.forms.find(f => f.id === formId);
+  return !!form && form.code.trim() === proposed.code.trim();
+}
+/** The round's request again, after an attempt that did not do its step. */
+export const stepNotDone = (title: string, what: string): string =>
+  `\n\nYour previous answer did not do this step: it only did this: ${what}. Do the step itself now (${title}); it needs changes to the code, not only to the form's properties.`;
 /** How an attempt did when it was tried on a copy: ok (no error, its tests passed, the game works), tests passed, why not. */
 export interface Evaluation { ok: boolean; passed: number; why?: string }
 
@@ -309,6 +326,20 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       log(`Round ${round}: no change (the AI gave no usable change).`);
       if (++missed >= STUCK_AFTER) return end('stuck');
       continue;
+    }
+    // an attempt that left its step undone (no code for a step that needs code) is asked for once more
+    if (cands.length === 1 && item && skipsStep(ide.project, c.formId, item, cands[0])) {
+      log(`Round ${round}: the answer did not do the step (${short(cands[0].what, 80)}); asking again...`);
+      const x = await steps.propose(prompt + stepNotDone(item.title, cands[0].what), round, 2);
+      const stop = stopReason();
+      if (x === 'cancel' || stop) return end(stop ?? 'cancel');
+      cands.splice(0, 1, ...(x && !skipsStep(ide.project, c.formId, item, x) ? [x] : []));
+      if (!cands.length) {
+        notes.push({ round, outcome: 'nothing', what: '', why: 'the AI did not do the step', item: item.title });
+        log(`Round ${round}: no change (the AI did not do the step).`);
+        if (++missed >= STUCK_AFTER) return end('stuck');
+        continue;
+      }
     }
     let pick = cands[0], best = '';
     if (cands.length > 1) {

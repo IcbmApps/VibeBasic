@@ -17,6 +17,7 @@ import { LIBRARY_NAMES } from '../model/library3d';
 import { isGenLook, isModelLook, isModelName, MODEL_NAMES, MODEL_PART_HELP, parseModel, parseModelParts, type CustomModels, type Def } from '../model/models3d';
 import { lookName, namedLook, unknownSpriteText } from '../sprite/library';
 import { twipsToPx } from '../model/twips';
+import { isTextureName, TEXTURE_NAMES } from '../model/textures3d';
 import type { ControlDef, FormDef } from '../model/types';
 import { codeLines } from './soundCheck';
 
@@ -59,6 +60,14 @@ function look3dProblem(look: string, custom: CustomModels | null): string | null
   const names = [...MODEL_NAMES, ...LIBRARY_NAMES, ...(custom?.keys() ?? [])];
   const near = name && !names.includes(name) ? closest(name, names) : null;
   return near ? `"${look.trim()}" is not a model. Did you mean "model:${near}"?` : m;
+}
+
+/** A Texture value's problem: null for a texture word ("bricks:gray"), a sprite, a project sprite (@name), a picture file or "". */
+export function textureProblem(spec: string): string | null {
+  const s = spec.trim();
+  if (!s || s.startsWith('@') || isTextureName(s) || /^sprite:/i.test(s) || /\.(png|gif|jpe?g|bmp|webp|svg)$/i.test(s)) return null;
+  const near = closest(s.split(':')[0].toLowerCase(), [...TEXTURE_NAMES]);
+  return `"${s}" is not a texture${near ? `. Did you mean "${near}"?` : '.'} The textures are ${TEXTURE_NAMES.map(n => `"${n}"`).join(', ')} (a colour after a colon tints one, such as "bricks:gray"), "sprite:..." or a picture file.`;
 }
 
 /** Lines joined where they go on with " _" (a long DefineModel), each with the number of the first. */
@@ -221,6 +230,12 @@ function kindProblems(kind: GameKind, games: ReadonlyMap<string, ControlDef>, co
         ? (namedLook(named, name) === undefined ? `${unknownSpriteText(name)} The project's sprites: ${Object.keys(named ?? {}).map(n => `@${n}`).join(', ') || 'none'}.` : null)
         : kind.lookProblem(look, custom);
       if (problem) report(`${m[1]}.${kind.add}: ${problem}`);
+    }
+    // a 3D texture written as a literal: one of the texture words, a sprite or a picture file, as the run time takes it
+    if (!is2d) for (const m of line.matchAll(/(?:\b([A-Za-z]\w*)|(?<![\w)]))\s*\.\s*Texture\s*=\s*("(?:[^"]|"")*")/gi)) {
+      const t = literal(m[2]);
+      if (t === null || !textureProblem(t)) continue;
+      report(`${m[1] ?? ''}.Texture = "${t}": ${textureProblem(t)}`);
     }
     // members of Sprite variables
     for (const m of line.matchAll(/(?<![\w.])([A-Za-z]\w*)\s*\.\s*([A-Za-z]\w*)\b/g)) {

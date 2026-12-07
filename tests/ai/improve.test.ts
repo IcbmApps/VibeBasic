@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { holdDialog } from '../../src/ai/askDialog';
 import {
   FULL_HISTORY, REVIEW_EVERY, STUCK_AFTER, gameProblem, historyText, improveDialog, improveLoop, improvePrompt, improveSummary,
-  parseImprovePlan, rank, reportHtml, runFolder, runImprove, type Candidate, type ImproveChoices, type ImproveSteps, type PlanItem, type RoundNote,
+  parseImprovePlan, rank, reportHtml, runFolder, runImprove, skipsStep, type Candidate, type ImproveChoices, type ImproveSteps, type PlanItem, type RoundNote,
 } from '../../src/ai/improve';
 import type { RunAndFixResult } from '../../src/ai/runAndFix';
 import { defaultAiSettings } from '../../src/ai/settings';
@@ -477,4 +477,20 @@ test('the whole run stays in one AI window: attempts, trying them, judging and t
     expect(form.props.Caption).toBe('Second attempt');
     expect(document.querySelector('.dlg98')).toBeNull();
   } finally { seen.disconnect(); }
+});
+
+test('an attempt that leaves its step undone (no code for a step that needs code) is asked for once more', async () => {
+  const { ide, form, c } = setup({ rounds: 1, plan: true });
+  const f = fake(ide, form.id, { plans: [[{ title: 'Add mouse look and fix the camera' }]] });
+  const same = { what: 'Set Form.Caption = "City"', problems: 0, data: { proposed: { code: "' start" } } };
+  const coded = { what: 'Mouse look added', problems: 0, data: { proposed: { code: "' start\nSub X()\nEnd Sub" } } };
+  const answers = [same, coded];
+  f.steps.propose = async prompt => { f.asked.push(prompt); return answers.shift()!; };
+  f.steps.apply = (cand: Candidate) => { ide.stack.execute(setCodeCmd(form.id, `${form.code}\n' ${cand.what}`)); };
+  const r = await improveLoop(ide, c, f.steps);
+  expect(f.asked).toHaveLength(2);
+  expect(f.asked[1]).toContain('did not do this step');
+  expect(r.notes[0]).toMatchObject({ outcome: 'kept', what: 'Mouse look added' });
+  // a looks step may be done by the form's properties alone
+  expect(skipsStep(ide.project, form.id, { title: 'Give the buttons a clearer caption and font' }, { ...same, data: { proposed: { code: form.code } } })).toBe(false);
 });

@@ -252,3 +252,23 @@ test('3D: generated models, vary= and the new shapes are checked like models', (
   expect(p[1]).toMatch(/"cedar" is not a kind of gen:tree: use kind=pine/);
   expect(p).toHaveLength(2);
 });
+
+test('3D: a texture word that does not exist is found before the program runs; asphalt and concrete exist', () => {
+  const code = [
+    'Private Sub Form_Load()',
+    '  Dim r As Object3D',
+    '  Set r = Game3D1.AddObject("road", "plane:20:20", 0, 0, 0)',
+    '  r.Texture = "asphalt": r.TextureSize = 4',
+    '  r.Texture = "concrete:gray"',
+    '  r.Texture = "marble"',
+    '  With r',
+    '    .Texture = "brick"',
+    '  End With',
+    '  r.Texture = "sprite:tile"',
+    'End Sub',
+  ].join('\n');
+  const problems = gameProblems(game3dForm(), code);
+  expect(problems).toHaveLength(2);
+  expect(problems[0]).toMatch(/^r\.Texture = "marble": "marble" is not a texture/);
+  expect(problems[1]).toMatch(/^\.Texture = "brick": "brick" is not a texture\. Did you mean "bricks"\?/);
+});

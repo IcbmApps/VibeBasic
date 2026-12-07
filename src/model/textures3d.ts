@@ -1,11 +1,11 @@
 // Textures for Game3DView objects that need no picture file: small (32 x 32) pixel textures made from a word, in the spirit of
 // 1990s console games. "checker", "checker:red:white", "bricks", "bricks:#a04030", "grass", "stone", "wood", "water", "sand",
-// "dirt", "metal", "tiles", "lava", "crate". The colour after the name tints it (checker: two colours).
+// "dirt", "metal", "tiles", "lava", "crate", "asphalt", "concrete". The colour after the name tints it (checker: two colours).
 // The run session turns them into PNG data URLs (GameImages), as it does sprites.
 
 import { parseColor, type Rgb } from '../sprite/colors';
 
-export const TEXTURE_NAMES = ['checker', 'bricks', 'grass', 'stone', 'wood', 'water', 'sand', 'dirt', 'metal', 'tiles', 'lava', 'crate'] as const;
+export const TEXTURE_NAMES = ['checker', 'bricks', 'grass', 'stone', 'wood', 'water', 'sand', 'dirt', 'metal', 'tiles', 'lava', 'crate', 'asphalt', 'concrete'] as const;
 type TextureName = typeof TEXTURE_NAMES[number];
 
 const SIZE = 32;
@@ -13,7 +13,7 @@ const SIZE = 32;
 const BASE: Record<TextureName, Rgb> = {
   checker: [220, 220, 220], bricks: [168, 72, 48], grass: [70, 150, 60], stone: [130, 130, 135], wood: [150, 100, 55],
   water: [40, 100, 190], sand: [215, 190, 130], dirt: [120, 85, 55], metal: [150, 160, 170], tiles: [200, 200, 190],
-  lava: [230, 80, 20], crate: [170, 120, 60],
+  lava: [230, 80, 20], crate: [170, 120, 60], asphalt: [62, 62, 66], concrete: [175, 172, 165],
 };
 
 /** Is this a texture word ("grass", "checker:red:white")? */
@@ -87,6 +87,13 @@ export function makeTexture(spec: string): { rgba: Uint8Array; w: number; h: num
       case 'metal': {
         const rivet = (x % 16 === 3 || x % 16 === 12) && (y % 16 === 3 || y % 16 === 12);
         c = rivet ? shade(base, 1.3) : shade(base, 0.9 + (y % 4 === 0 ? 0.08 : 0) + n * 0.06);
+        break;
+      }
+      case 'asphalt': c = n > 0.93 ? shade(base, 1.6) : shade(base, 0.8 + n * 0.3); break;   // dark with light grit
+      case 'concrete': {
+        // slabs with seams, lightly speckled
+        const seam = x % 32 === 31 || y % 16 === 15;
+        c = seam ? shade(base, 0.7) : shade(base, 0.92 + n * 0.14);
         break;
       }
       case 'grass': c = shade(base, 0.7 + n * 0.5); break;
