@@ -11,7 +11,7 @@
 // Exit For/Do/Sub and GoTo travel as completion values, not exceptions.
 
 import type {
-  AlignStmt, ArrayBound, CaseTest, CompareOp, ConstDecl, DebugAssertStmt, ErrorStmt, Expr, ForEachStmt, ForStmt, GotoStmt, LabelStmt, MidStmt, MissingArg,
+  AlignStmt, ArrayBound, AssignStmt, IfStmt, CaseTest, CompareOp, ConstDecl, DebugAssertStmt, ErrorStmt, Expr, ForEachStmt, ForStmt, GotoStmt, LabelStmt, MidStmt, MissingArg,
   OnGotoStmt, ProcDecl, ReturnStmt, SelectStmt, Stmt, VarDecl, VBTypeName,
 } from '../ast';
 import { VBRuntimeError, internalError } from '../errors';
@@ -28,7 +28,7 @@ import {
   type Slot,
 } from './scope';
 import {
-  afterHostCall, assign, awaitHost, callBuiltin, callProc, classCall, constExpr, evalArgValues, evalExpr, formMethod, hostRefs, lookup,
+  NOT_SYNC, afterHostCall, assign, assignNow, awaitHost, callBuiltin, callProc, classCall, constExpr, evalArgValues, evalExpr, evalNow, formMethod, hostRefs, lookup,
   forEachSource, hostArgs, memberGet, methodArgs, objectFactory, shownArgs, textBinary, variableOf, withObject,
 } from './eval';
 import { compareResult, plain, truthy } from './operators';
@@ -147,7 +147,22 @@ export function* execBlock(f: Frame, body: Stmt[], start = 0): Gen<Completion> {
   while (i < body.length) {
     const s = body[i];
     const gen = rt.editGen;
-    const c = yield* execStmt(f, s);
+    let c: Completion;
+    if (s.kind === 'assign') {
+      // a plain assignment (`x = x + 1`, `a(i) = v`) runs here, without the generators of execStmt and assign
+      const due = atBoundary(f, s.line);
+      if (!due && assignFast(f, s)) {
+        c = undefined;
+        if (rt.dying !== null) yield* reap(f.run, rt.callDepth);
+      } else c = yield* execStmt(f, s, due);
+    } else if (s.kind === 'if') {
+      // an If whose conditions are all False (the common case in a search loop) is done here
+      const due = atBoundary(f, s.line);
+      if (!due && ifSkipped(f, s)) {
+        c = undefined;
+        if (rt.dying !== null) yield* reap(f.run, rt.callDepth);
+      } else c = yield* execStmt(f, s, due);
+    } else c = yield* execStmt(f, s);
     if (c === undefined) {
       if (rt.editGen === gen) i++;
       else {
@@ -223,9 +238,32 @@ function* boundary(f: Frame, stoppable = true, s?: Stmt): Gen<void> {
 
 const notStoppable = (s: Stmt) => s.kind === 'dim' || s.kind === 'const' || s.kind === 'label';
 
-/** Runs one statement: boundary checks, then the statement with error handling (and retry). */
-export function* execStmt(f: Frame, s: Stmt): Gen<Completion> {
-  if (atBoundary(f, s.line)) {
+/** `assignNow` for an assignment statement; false (nothing done) when it is not a plain case or failed (see execBlock). */
+function assignFast(f: Frame, s: AssignStmt): boolean {
+  try {
+    return assignNow(f, s.target, s.value, s.isSet);
+  } catch {
+    return false;   // nothing was done: the statement runs again the general way, which handles the error
+  }
+}
+
+/**
+ * True when every condition of an If is False on the fast path (`condNow`) and there is no Else part: the statement does
+ * nothing more. False when a branch runs or a condition needs the general way (the statement then runs as usual and
+ * evaluates its conditions again: the fast path had no side effects).
+ */
+function ifSkipped(f: Frame, s: IfStmt): boolean {
+  if (s.elseBody && s.elseBody.length > 0) return false;
+  for (const b of s.branches) if (condNow(f, b, b.cond) !== false) return false;
+  return true;
+}
+
+/**
+ * Runs one statement: boundary checks, then the statement with error handling (and retry). `due`: the caller has already
+ * passed the boundary (`atBoundary`) and this is its result.
+ */
+export function* execStmt(f: Frame, s: Stmt, due?: boolean): Gen<Completion> {
+  if (due ?? atBoundary(f, s.line)) {
     try {
       yield* boundary(f, !notStoppable(s), s);
     } catch (e) {
@@ -258,6 +296,23 @@ export function* execStmt(f: Frame, s: Stmt): Gen<Completion> {
  * `Loop While/Until` test leaves the loop.
  */
 function* guardedCond(f: Frame, at: { line: number }, e: Expr, onResumeNext: boolean): Gen<boolean> {
+  const fast = condNow(f, at, e);
+  if (fast !== undefined) return fast;
+  return yield* guardedCondGen(f, at, e, onResumeNext);
+}
+
+/** A condition on the fast path (`evalNow`), or undefined: it needs the generator path, or failed (nothing was done). */
+function condNow(f: Frame, at: { line: number }, e: Expr): boolean | undefined {
+  f.line = at.line;
+  try {
+    const v = evalNow(f, e);
+    return v === NOT_SYNC ? undefined : truthy(v);
+  } catch {
+    return undefined;
+  }
+}
+
+function* guardedCondGen(f: Frame, at: { line: number }, e: Expr, onResumeNext: boolean): Gen<boolean> {
   for (;;) {
     f.line = at.line;   // read each time: an edit made at an error in the condition may have moved the line
     try {
@@ -826,7 +881,7 @@ function* execInner(f: Frame, s: Stmt): Gen<Completion> {
     case 'gfx': yield* execGraphics(f, s); return;
     case 'if': {
       for (const b of s.branches) {
-        if (yield* guardedCond(f, b, b.cond, true)) return yield* execBlock(f, b.body);
+        if (condNow(f, b, b.cond) ?? (yield* guardedCondGen(f, b, b.cond, true))) return yield* execBlock(f, b.body);
       }
       return s.elseBody ? yield* execBlock(f, s.elseBody) : undefined;
     }

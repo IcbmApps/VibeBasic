@@ -273,6 +273,16 @@ export class VBArray {
 
   get(idx: number[]): VBValue { return this.data[this.offset(idx)]; }
 
+  /** `get([i])` without the index array (the interpreter's fast path for `a(i)`); the same errors. */
+  get1(i: number): VBValue {
+    const b = this.bounds;
+    if (b.length !== 1) throw new VBRuntimeError(9);
+    const k = bankers(i);
+    const d = b[0];
+    if (!(k >= d[0] && k <= d[1])) throw new VBRuntimeError(9);
+    return this.data[k - d[0]];
+  }
+
   /** The subtype noted for the element at `idx` with `noteSub`, while it still holds that value. */
   subAt(idx: number[]): string | undefined {
     if (!this.subs) return undefined;

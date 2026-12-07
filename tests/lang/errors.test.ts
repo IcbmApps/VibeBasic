@@ -367,3 +367,27 @@ describe('plain JS errors from host code (final review)', () => {
     expect(await prog.immediate('? Error(51)')).toBe('Internal error');
   });
 });
+
+// The fast paths (plain assignments and If conditions done without generators, eval.ts `assignNow` / exec.ts `condNow`)
+// do nothing when they fail: the statement runs again the general way, with its error handling.
+describe('fast paths keep VB error handling', () => {
+  test('an overflowing typed assignment, a bad array index and a failing built-in are trapped where they happen', async () => {
+    const out = await run(lines(
+      'Sub Main()', '  Dim i As Integer, a(1 To 3) As Long, d As Double', '  On Error Resume Next',
+      '  i = 40000', '  Debug.Print Err.Number; i', '  Err.Clear',
+      '  a(4) = 1', '  Debug.Print Err.Number', '  Err.Clear',
+      '  d = Sqr(-1)', '  Debug.Print Err.Number; d', '  Err.Clear',
+      '  i = 7: a(2) = i * 2: d = Sqr(16) + a(2)', '  Debug.Print Err.Number; i; a(2); d',
+      'End Sub'));
+    expect(out).toEqual([' 6  0 ', ' 9 ', ' 5  0 ', ' 0  7  14  18 ']);
+  });
+
+  test('an If condition that fails runs its body under Resume Next; one that is False is skipped', async () => {
+    const out = await run(lines(
+      'Sub Main()', '  Dim a(1 To 2) As Single, n As Long, i As Long', '  On Error Resume Next',
+      '  If a(5) > 0 Then Debug.Print "body"', '  Debug.Print Err.Number', '  Err.Clear',
+      '  For i = 1 To 100', '    If i > 50 And i Mod 2 = 0 Then n = n + 1', '  Next', '  Debug.Print n',
+      'End Sub'));
+    expect(out).toEqual(['body', ' 9 ', ' 25 ']);
+  });
+});

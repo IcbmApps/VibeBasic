@@ -125,6 +125,12 @@ export class SpriteObject implements VBObject {
 
   hasMember(name: string): boolean { const l = lc(name); return SPRITE_PROPS.has(l) || SPRITE_METHODS.has(l) || this.s.extra.has(l); }
 
+  /** A property (built-in or the program's own) without side effects: see VBObject.readMember. */
+  readMember(name: string): VBValue | undefined {
+    const l = lc(name);
+    return SPRITE_PROPS.has(l) || this.s.extra.has(l) ? this.getMember(name, []) : undefined;
+  }
+
   getMember(name: string, args: VBValue[]): VBValue {
     const l = lc(name);
     if (SPRITE_METHODS.has(l)) return this.callMethod(name, args) as VBValue;

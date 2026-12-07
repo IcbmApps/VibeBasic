@@ -147,6 +147,12 @@ export class Object3D implements VBObject {
 
   hasMember(name: string): boolean { const l = lc(name); return OBJECT3D_PROPS.has(l) || OBJECT3D_METHODS.has(l) || this.t.extra.has(l); }
 
+  /** A property (built-in or the program's own) without side effects: see VBObject.readMember. */
+  readMember(name: string): VBValue | undefined {
+    const l = lc(name);
+    return OBJECT3D_PROPS.has(l) || this.t.extra.has(l) ? this.getMember(name, []) : undefined;
+  }
+
   getMember(name: string, args: VBValue[]): VBValue {
     const l = lc(name);
     if (OBJECT3D_METHODS.has(l)) return this.callMethod(name, args) as VBValue;

@@ -55,6 +55,12 @@ export interface VBObject {
    * Sub, a value that would wait); throws NotLoaded for a property of a form that is not loaded. Absent: no value.
    */
   peekMember?(name: string): VBValue | undefined;
+  /**
+   * A property read that has no side effects and starts no events or waits (`e.X` of a game object), for the
+   * interpreter's fast path, which may read it again; undefined when the name is not such a property (a method, a name
+   * the object does not have: `getMember` then decides). Absent: every read goes through `getMember`.
+   */
+  readMember?(name: string): VBValue | undefined;
   /** Print, PSet, Line, Circle and Scale on this object (Form, PictureBox, Printer); absent: error 438. */
   graphics?(call: GraphicsCall): void | Promise<void>;
 }

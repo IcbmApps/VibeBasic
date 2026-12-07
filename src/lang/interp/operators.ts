@@ -181,6 +181,38 @@ export function compareResult(op: string, c: -1 | 0 | 1): boolean {
 }
 
 export function binaryOp(op: BinaryOp, a: VBValue, b: VBValue): VBValue {
+  // fast paths for the common cases (two numbers, two Booleans); the same results as the general path below
+  if (typeof a === 'number' && typeof b === 'number') {
+    let r: number;
+    switch (op) {
+      case '+': r = a + b; break;
+      case '-': r = a - b; break;
+      case '*': r = a * b; break;
+      case '/':
+        if (b === 0) throw new VBRuntimeError(a === 0 ? 6 : 11);
+        r = a / b;
+        break;
+      case '=': return a === b;
+      case '<>': return a !== b;
+      case '<': return a < b;
+      case '>': return a > b;
+      case '<=': return a <= b;
+      case '>=': return a >= b;
+      default: return binaryGeneral(op, a, b);
+    }
+    if (!Number.isFinite(r)) throw new VBRuntimeError(6);
+    return r;
+  }
+  if (typeof a === 'boolean' && typeof b === 'boolean') {
+    switch (op) {
+      case 'and': return a && b;
+      case 'or': return a || b;
+    }
+  }
+  return binaryGeneral(op, a, b);
+}
+
+function binaryGeneral(op: BinaryOp, a: VBValue, b: VBValue): VBValue {
   if (op === 'is') {
     const okA = a instanceof NothingT || isObject(a);
     const okB = b instanceof NothingT || isObject(b);

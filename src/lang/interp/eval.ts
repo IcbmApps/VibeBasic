@@ -87,8 +87,11 @@ export function constExpr(f: Frame, e: Expr): VBValue {
  * `call` is true when the name is used with call arguments (`Left(s, 2)`).
  */
 export function lookup(f: Frame, key: string, name: string, call = false): Binding | undefined {
-  const local = f.locals.get(key);
-  if (local) return local;
+  return f.locals.get(key) ?? outerLookup(f, key, name, call);
+}
+
+/** `lookup` after the locals (the caller has looked there). */
+function outerLookup(f: Frame, key: string, name: string, call: boolean): Binding | undefined {
   const m = f.module;
   const rt = f.run.rt;
   const g = rt.globals;
@@ -259,6 +262,10 @@ export function textBinary(op: BinaryExpr['op'], a: VBValue, b: VBValue): VBValu
 /** A number that may be a Single that is not whole (`maybeSingle` in values.ts; local, the checks run often). */
 const isSingleFrac = (v: VBValue): v is number => typeof v === 'number' && Math.fround(v) === v && Math.floor(v) !== v;
 
+/** The lower-case key of a name node (or procedure), kept on the node (a symbol: not part of the AST that JSON and the tests see). */
+const KEY = Symbol('key');
+const keyOf = (e: { name: string }): string => ((e as { [KEY]?: string })[KEY] ??= lc(e.name));
+
 /** Marker: the expression needs the generator path. */
 const NOT_SYNC = Symbol('notSync');
 /** Expressions that once needed the generator path (performance hint only). */
@@ -271,23 +278,26 @@ function syncValue(v: VBValue): VBValue | typeof NOT_SYNC {
 
 /**
  * Fast path: evaluates expressions made only of literals, variables,
- * constants, operators, array elements and record fields without creating
- * generators. Returns NOT_SYNC (before any side effect) for anything else:
- * procedure/built-in calls, host objects (also held in variables, array
- * elements or fields), With members, undeclared names. It never calls into
- * host code, so falling back to the generator path never repeats a host call.
+ * constants, operators, array elements, record fields, built-ins without side
+ * effects (PURE_BUILTINS) and properties a host object reads without side
+ * effects (`VBObject.readMember`) without creating generators. Returns
+ * NOT_SYNC (before any side effect) for anything else: procedure calls, other
+ * built-ins, host objects as values (also held in variables, array elements or
+ * fields), With members, undeclared names. It never calls host code that could
+ * have an effect, so falling back to the generator path repeats nothing that
+ * matters.
  */
 function evalSync(f: Frame, e: Expr): VBValue | typeof NOT_SYNC {
   switch (e.kind) {
     case 'number': case 'string': case 'bool': return e.value;
     case 'name': {
-      const key = lc(e.name);
+      const key = keyOf(e);
       const local = f.locals.get(key);
       if (local) return syncValue(local.value);
       if (key === 'empty') return Empty;
       if (key === 'null') return Null;
       if (key === 'me') return NOT_SYNC;
-      const b = lookup(f, key, e.name);
+      const b = outerLookup(f, key, e.name, false);
       return b instanceof Variable || b instanceof ValueRef ? syncValue(b.value) : NOT_SYNC;
     }
     case 'unary': {
@@ -308,17 +318,30 @@ function evalSync(f: Frame, e: Expr): VBValue | typeof NOT_SYNC {
         if (typeof r === 'number' && (r > e.hi! || r < e.lo!)) throw new VBRuntimeError(6);
         return r;
       }
+      // a Single node (`x + 0.5` with x As Single): rounded to a Single, as slowBinary does
+      if (k === 3 && e.st === 'Single' && e.text !== true && e.op !== '&') {
+        const r = binaryOp(e.op, a, b);
+        return typeof r === 'number' ? toSingle(r) : r;
+      }
       return slowBinary(f, e, a, b);
     }
     case 'call': {
       const t = e.target;
       if (t.kind !== 'name') return NOT_SYNC;
-      const key = lc(t.name);
-      if (f.returnVar && key === lc(f.proc!.name)) return NOT_SYNC;
-      const b = f.locals.get(key) ?? lookup(f, key, t.name, true);
+      const key = keyOf(t);
+      if (f.returnVar && key === keyOf(f.proc!)) return NOT_SYNC;
+      const b = f.locals.get(key) ?? outerLookup(f, key, t.name, true);
+      if (b instanceof BuiltinRef) return PURE_BUILTINS.has(b.name) ? pureBuiltin(f, b, e) : NOT_SYNC;
       if (!(b instanceof Variable)) return NOT_SYNC;
       const arr = b.value;
       if (!(arr instanceof VBArray)) return NOT_SYNC;
+      if (e.args.length === 1) {
+        const a = e.args[0];
+        if (a.kind === 'missing') return NOT_SYNC;
+        const v = evalSync(f, a);
+        if (v === NOT_SYNC) return v;
+        return syncValue(arr.get1(typeof v === 'number' ? v : toNumber(v)));
+      }
       const idx: number[] = new Array(e.args.length);
       for (let i = 0; i < e.args.length; i++) {
         const a = e.args[i];
@@ -330,12 +353,97 @@ function evalSync(f: Frame, e: Expr): VBValue | typeof NOT_SYNC {
       return syncValue(arr.get(idx));
     }
     case 'member': {
-      if (e.object.kind !== 'name' && e.object.kind !== 'member' && e.object.kind !== 'call') return NOT_SYNC;
-      const base = evalSync(f, e.object);
+      const o = e.object;
+      if (o.kind === 'name') {
+        // a property of a host object that can be read without side effects (`e.X` of a game object): VBObject.readMember
+        const host = nameObject(f, o);
+        if (host !== undefined) {
+          if (!host.readMember) return NOT_SYNC;
+          const v = host.readMember(e.name);
+          return v === undefined ? NOT_SYNC : syncValue(v);
+        }
+      } else if (o.kind !== 'member' && o.kind !== 'call') return NOT_SYNC;
+      const base = evalSync(f, o);
       return base instanceof VBRecord ? syncValue(getField(base, e.name)) : NOT_SYNC;
     }
   }
   return NOT_SYNC;
+}
+
+/**
+ * Built-ins without side effects or state (the fast path may evaluate them again on the generator path): math and
+ * conversions.
+ */
+const PURE_BUILTINS = new Set([
+  'abs', 'sgn', 'int', 'fix', 'sqr', 'log', 'exp', 'sin', 'cos', 'tan', 'atn', 'round', 'cint', 'clng', 'cdbl', 'csng', 'cbool', 'cbyte',
+]);
+
+/** A call of a PURE_BUILTINS built-in on the fast path (positional arguments only), as callBuiltin. */
+function pureBuiltin(f: Frame, b: BuiltinRef, e: CallOrIndex): VBValue | typeof NOT_SYNC {
+  const args = e.args;
+  if (argNames(args)) return NOT_SYNC;
+  const argv: VBValue[] = new Array(args.length);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.kind === 'missing') return NOT_SYNC;
+    const v = evalSync(f, a);
+    if (v === NOT_SYNC) return v;
+    argv[i] = v;
+  }
+  const r = builtinCall(f, b, args, argv);
+  return r instanceof Promise ? NOT_SYNC : r;
+}
+
+/**
+ * `e` evaluated on the fast path (`evalSync`), or NOT_SYNC when it needs the generator path (nothing was evaluated, and
+ * `evalExpr` then goes straight to the generator path). An error it throws left no side effect: the caller can evaluate
+ * again with `evalExpr` and its error handling.
+ */
+export function evalNow(f: Frame, e: Expr): VBValue | typeof NOT_SYNC {
+  if (needsGen.has(e)) return NOT_SYNC;
+  const v = evalSync(f, e);
+  if (v === NOT_SYNC) needsGen.add(e);
+  return v;
+}
+export { NOT_SYNC };
+
+/** Types whose variables and array elements `assignNow` stores directly. */
+const PLAIN_TYPES = new Set<VBTypeName>(['Integer', 'Long', 'Single', 'Double', 'Byte', 'Boolean', 'Currency']);
+
+/**
+ * `target = src` done at once when it is a plain case (a number or Boolean into a variable or a one-index array element of
+ * a numeric or Boolean type, with a value `evalNow` can give); false when it is not, with nothing done. As `assign` with
+ * `src` (`into` and `plain` change nothing for these). An error it throws left no side effect (the caller runs the
+ * statement again the general way, with its error handling).
+ */
+export function assignNow(f: Frame, target: Expr, src: Expr, isSet: boolean): boolean {
+  if (isSet) return false;
+  if (target.kind === 'name') {
+    const key = keyOf(target);
+    const b = f.locals.get(key) ?? (key === 'me' ? undefined : outerLookup(f, key, target.name, false));
+    if (!(b instanceof Variable) || !PLAIN_TYPES.has(b.type) || b.opts.isConst || b.opts.isArray) return false;
+    const v = evalNow(f, src);
+    if (typeof v !== 'number' && typeof v !== 'boolean') return false;
+    b.set(v);
+    return true;
+  }
+  if (target.kind === 'call' && target.args.length === 1 && target.target.kind === 'name') {
+    const t = target.target;
+    const key = keyOf(t);
+    const b = f.locals.get(key) ?? (key === 'me' ? undefined : outerLookup(f, key, t.name, true));
+    if (!(b instanceof Variable)) return false;
+    const arr = b.value;
+    if (!(arr instanceof VBArray) || !PLAIN_TYPES.has(arr.elemType)) return false;
+    const a = target.args[0];
+    if (a.kind === 'missing') return false;
+    const v = evalNow(f, src);
+    if (typeof v !== 'number' && typeof v !== 'boolean') return false;
+    const i = evalNow(f, a);
+    if (i === NOT_SYNC) return false;
+    arr.set([toNumber(i)], v);
+    return true;
+  }
+  return false;
 }
 
 export function* evalExpr(f: Frame, e: Expr): Gen<VBValue> {
@@ -365,7 +473,17 @@ export function* evalExpr(f: Frame, e: Expr): Gen<VBValue> {
       if (key === 'null') return Null;
       return yield* bindingValue(f, bindingOf(f, e), e);
     }
-    case 'member': return yield* evalMember(f, e, null);
+    case 'member': {
+      // `obj.Name` of a host object in a variable or a control (`e.X`, `Game3D1.MouseDX`): read here, without the
+      // generators of evalMember, memberBase and memberGet
+      const base = nameObject(f, e.object);
+      if (base === undefined) return yield* evalMember(f, e, null);
+      const r = base.getMember(e.name, []);
+      if (r instanceof Promise) return yield* awaitHost(f, r);
+      const p = hostCalm(f);
+      if (p) yield* afterNested(f, p);
+      return r;
+    }
     case 'withMember': return yield* memberGet(f, withObject(f), e.name, null);
     case 'withObject': return withObject(f);
     case 'call': return yield* evalCall(f, e);
@@ -469,15 +587,22 @@ function* bindingValue(f: Frame, b: Binding | undefined, e: NameExpr): Gen<VBVal
  * handler that waits in a MsgBox), wait for them, as VB6 runs them nested.
  */
 export function* afterHostCall(f: Frame): Gen<void> {
-  const rt = f.rt;
+  const p = hostCalm(f);
+  if (p) yield* afterNested(f, p);
+}
+
+/** The synchronous part of afterHostCall: the checks, and the nested runs to wait for (undefined: none). */
+function hostCalm(f: Frame): Promise<void> | undefined {
   stopIfEnded(f);
-  checkOverflow(rt);
-  const p = rt.nestedRuns(f.run);
-  if (p) {
-    yield p;
-    stopIfEnded(f);
-    checkOverflow(rt);
-  }
+  checkOverflow(f.rt);
+  return f.rt.nestedRuns(f.run);
+}
+
+/** The rest of afterHostCall when there are nested runs: waits for them, then checks again. */
+function* afterNested(f: Frame, p: Promise<void>): Gen<void> {
+  yield p;
+  stopIfEnded(f);
+  checkOverflow(f.rt);
 }
 
 const END = new EndSignal();
@@ -578,12 +703,30 @@ export function withObject(f: Frame): VBValue {
 
 /** The object part of `x.y`: a value, or an enum/module name for `Color.Red` / `Module1.Total`. */
 function* memberBase(f: Frame, e: Expr): Gen<VBValue | EnumRef | ModuleRef> {
+  const o = nameObject(f, e);
+  if (o !== undefined) return o;
   if (e.kind === 'name') {
     const b = bindingOf(f, e);
     if (b instanceof EnumRef || b instanceof ModuleRef) return b;
     return yield* bindingValue(f, b, e);
   }
   return yield* evalExpr(f, e);
+}
+
+/**
+ * The host object a name stands for when that is all it is (a variable holding a host object, not a class object; a
+ * control or other host name): memberBase's result for it, without generators. Undefined for anything else (nothing
+ * done).
+ */
+function nameObject(f: Frame, e: Expr): VBObject | undefined {
+  if (e.kind !== 'name') return undefined;
+  const key = keyOf(e);
+  const b = f.locals.get(key) ?? (key === 'me' ? undefined : outerLookup(f, key, e.name, false));
+  let v: VBValue;
+  if (b instanceof Variable) v = b.value;
+  else if (b instanceof ObjectRef) return b.obj instanceof ClassValue ? undefined : b.obj;
+  else return undefined;
+  return typeof v === 'object' && !(v instanceof ClassValue) && isObject(v) ? v : undefined;
 }
 
 function* evalMember(f: Frame, e: MemberExpr, args: (Expr | MissingArg)[] | null): Gen<VBValue> {
