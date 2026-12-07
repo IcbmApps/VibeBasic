@@ -211,7 +211,7 @@ test('Describe with AI: View and Effort shape the request, are remembered, and t
   expect((document.querySelector('.spd98-busy') as HTMLElement).hidden).toBe(false);
   const panelText = () => document.querySelector('.ai-wait-stats')!.textContent!;
   await vi.waitFor(() => expect(panelText()).toMatch(/Writing the answer/));
-  expect(panelText()).toMatch(/≈ 1 thinking, 1 answer/);
+  expect(panelText()).toMatch(/≈ 4 thinking, 12 answer/);
   expect(panelText()).toMatch(/192\.168\.1\.5:8000 \(LAN\)/);
   expect(button('Stop')).toHaveLength(1);
   finish('[{"name":"car","look":"sprite:ship:color=red"}]');

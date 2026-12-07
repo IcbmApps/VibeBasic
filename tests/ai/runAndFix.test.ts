@@ -215,7 +215,8 @@ describe('AI > Test and Fix the Program', () => {
     const done = runTestAndFix(ide, backend, document);
     expect(ide.busy).toBe(true);
     await vi.waitFor(() => expect(box()).toContain('one run-time error fixed'), { timeout: 5000 });
-    expect(document.querySelector('.dlg98 .title98, .dlg98')?.textContent).toContain('Test and Fix the Program');
+    // the end shows in the run's own AI window, not in a message box of its own
+    expect(document.querySelectorAll('.dlg98')).toHaveLength(1);
     ok();
     await done;
     expect(p.forms[0].code).toBe(fixed);

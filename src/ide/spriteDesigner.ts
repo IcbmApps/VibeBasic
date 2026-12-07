@@ -548,7 +548,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     let stats = new StreamStats(Date.now());
     const tune: SmallTune = {
       ...(profile.thinking ? { thinking: profile.thinking } : {}), maxTokens: profile.maxTokens,
-      onDelta: (kind, t) => { log.add(kind, t); stats.add(kind, Date.now()); },
+      onDelta: (kind, t) => { log.add(kind, t); stats.add(kind, Date.now(), t); },
       onUsage: u => { stats.usage = u; },
     };
     const info = { baseUrl: settings.baseUrl, maxTokens: smallBudget(settings, tune) };

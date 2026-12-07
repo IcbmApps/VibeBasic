@@ -786,7 +786,9 @@ async function askAboutErrorNow(ide: IdeState, backend: Backend, fix: ErrorToFix
   await backend.focusMainWindow?.().catch(() => {});
   const settings = await settingsOrSetup(ide, backend, doc);
   if (!settings) return;
-  const hold = holdDialog(doc, `Asking ${settings.model} about the error...`);
+  // the AI window at once, which the request then goes on in
+  const shared = new WaitWindow(doc, waitInfoFor(backend, settings));
+  const hold = shared.holdFor(`Asking ${settings.model} about the error...`);
   try {
     const win = ui.openCode(fix.itemId);
     win.gotoLine(fix.error.line);   // the cursor marks the failing procedure for the merge
@@ -794,7 +796,7 @@ async function askAboutErrorNow(ide: IdeState, backend: Backend, fix: ErrorToFix
     if (!first) { hold.close(); await warn(doc, 'Could not build the request.'); return; }
     const carryOn = ide.mode === 'break' && !!ui.continueAfterFix;   // the program keeps its place and variables
     sessionLog.write('Ask AI', `Fix request for error ${fix.error.number} (${fix.error.description}) at line ${fix.error.line}, ${settings.model}`);
-    const applied = await runCodeConversation({ ide, backend, settings, doc, hold }, { first, itemId: fix.itemId, codeWin: win, beforeApply: carryOn ? undefined : ui.end, mode: 'fix' });
+    const applied = await runCodeConversation({ ide, backend, settings, doc, hold, shared }, { first, itemId: fix.itemId, codeWin: win, beforeApply: carryOn ? undefined : ui.end, mode: 'fix' });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
     if (applied) ui.openCode(fix.itemId).gotoLine(fix.error.line);
     if (applied && carryOn && ide.mode === 'break') await ui.continueAfterFix!();

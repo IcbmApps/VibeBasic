@@ -10,7 +10,7 @@ import type { IdeState } from '../ide/ideState';
 import { compositeCmd, setCodeCmd } from '../model/commands';
 import type { ControlDef, Project } from '../model/types';
 import { messageBox98 } from '../ui98/dialogs';
-import { type ErrorToFix, type Hold, type WaitWindow, exclusive, holdDialog, onAiAbort, runCodeConversation, settingsOrSetup } from './askDialog';
+import { type ErrorToFix, type Hold, WaitWindow, exclusive, holdDialog, onAiAbort, runCodeConversation, settingsOrSetup, waitInfoFor } from './askDialog';
 import { liveContextTokens } from './detect';
 import { buildCodeRequest, buildFixRequest } from './context';
 import { openTry, settle, type TryRun } from './tryRun';
@@ -405,7 +405,12 @@ export async function runAndFixAndReport(ide: IdeState, backend: Backend, settin
   const fixes = r.fixed === 1 ? 'one run-time error' : `${r.fixed} run-time errors`;
   const undo = r.fixed ? ' (Edit > Undo takes the fixes back)' : '';
   let report: string | undefined;
-  const say = async (prompt: string, buttons: number) => { if (o.quiet) report = prompt; else await messageBox98(doc, { prompt, title: o.title ?? 'AI Wizard', buttons }); };
+  const say = async (prompt: string, buttons: number) => {
+    if (o.quiet) report = prompt;
+    // in the window the run took place in, when it has one
+    else if (o.window) { o.window.steps.set([]); await o.window.ask(prompt, [{ label: 'OK', value: 'ok', default: true, cancel: true }]); }
+    else await messageBox98(doc, { prompt, title: o.title ?? 'AI Wizard', buttons });
+  };
   const t = r.tests;
   if (t && r.outcome === 'ok') {
     // the plan's test cases ran: always say how they went
@@ -433,7 +438,16 @@ export function runTestAndFix(ide: IdeState, backend: Backend, doc: Document = d
     if (!ide.project.forms.length) { await messageBox98(doc, { prompt: 'The project has no form to try.', title: 'Test and Fix the Program', buttons: 48 }); return; }
     const stored = await settingsOrSetup(ide, backend, doc);
     if (!stored) return;
-    const contextTokens = await liveContextTokens(backend, stored);
-    await runAndFixAndReport(ide, backend, { ...stored, ...(contextTokens ? { contextTokens } : {}) }, doc, { title: 'Test and Fix the Program', always: true });
+    // one window from the start: it comes up at once, before the server is asked for the model's limit, and holds every try,
+    // fix and the end
+    const win = new WaitWindow(doc, waitInfoFor(backend, stored));
+    win.keep();
+    try {
+      const hold = win.holdFor(`Connecting to ${stored.model}...`);
+      const contextTokens = await liveContextTokens(backend, stored);
+      if (hold.cancelled()) return;
+      hold.close();
+      await runAndFixAndReport(ide, backend, { ...stored, ...(contextTokens ? { contextTokens } : {}) }, doc, { title: 'Test and Fix the Program', always: true, window: win });
+    } finally { win.release(); }
   });
 }

@@ -561,9 +561,17 @@ export function improveWithAi(ide: IdeState, backend: Backend, doc: Document = d
     if (!choices || ide.project !== project) return;
     const stored = await settingsOrSetup(ide, backend, doc);
     if (!stored) return;
-    const contextTokens = await liveContextTokens(backend, stored);
-    const settings: AiSettings = withEffort({ ...stored, ...(contextTokens ? { contextTokens } : {}) }, choices.effort);
-    await runImprove(ide, backend, settings, doc, choices);
+    // the run's window comes up at once, before the server is asked for the model's limit (up to DETECT_WAIT_MS)
+    const win = new WaitWindow(doc, waitInfoFor(backend, stored));
+    win.keep();
+    try {
+      const hold = win.holdFor(`Connecting to ${stored.model}...`);
+      const contextTokens = await liveContextTokens(backend, stored);
+      if (hold.cancelled()) return;
+      hold.close();
+      const settings: AiSettings = withEffort({ ...stored, ...(contextTokens ? { contextTokens } : {}) }, choices.effort);
+      await runImprove(ide, backend, settings, doc, choices, { window: win });
+    } finally { win.release(); }
   });
 }
 
