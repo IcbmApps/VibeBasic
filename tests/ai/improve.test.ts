@@ -2,10 +2,10 @@
 // AI > Improve the Program: the plan and its reviews, the suite of test cases that grows, forks with the best kept, the game
 // check, snapshots, the time limit, and rounds undone when what fails stays.
 import { afterEach, expect, test, vi } from 'vitest';
-import { holdDialog } from '../../src/ai/askDialog';
+import { duplicateControls, holdDialog } from '../../src/ai/askDialog';
 import {
   FULL_HISTORY, REVIEW_EVERY, STUCK_AFTER, gameProblem, historyText, improveDialog, improveLoop, improvePrompt, improveSummary,
-  parseImprovePlan, rank, reportHtml, runFolder, runImprove, skipsStep, type Candidate, type ImproveChoices, type ImproveSteps, type PlanItem, type RoundNote,
+  didStep, parseImprovePlan, rank, reportHtml, runFolder, runImprove, skipsStep, type Candidate, type ImproveChoices, type ImproveSteps, type PlanItem, type RoundNote,
 } from '../../src/ai/improve';
 import type { RunAndFixResult } from '../../src/ai/runAndFix';
 import { defaultAiSettings } from '../../src/ai/settings';
@@ -13,7 +13,7 @@ import type { PlanTest } from '../../src/ai/wizardPlan';
 import { BrowserBackend } from '../../src/backend/browserBackend';
 import { IdeState } from '../../src/ide/ideState';
 import { setCodeCmd } from '../../src/model/commands';
-import { newProject } from '../../src/model/controls';
+import { newControl, newProject } from '../../src/model/controls';
 import { parseProject } from '../../src/model/serialize';
 
 afterEach(() => { vi.useRealTimers(); document.body.innerHTML = ''; });
@@ -31,11 +31,13 @@ function setup(o: Partial<ImproveChoices> = {}) {
 /** Steps where each attempt appends a line to the code; the try answers from `checks` in order. Records what was asked. */
 function fake(ide: IdeState, formId: string, o: { checks?: RunAndFixResult['outcome'][]; plans?: (PlanItem[] | null)[]; evals?: { ok: boolean; passed: number }[];
   judge?: number; games?: (string | null)[]; clock?: { t: number } } = {}) {
+  const titles: string[] = [];
   const asked: string[] = [], planned: { prompt: string; review: boolean }[] = [], checked: (readonly PlanTest[])[] = [], snaps: number[] = [];
   let n = 0;
   const steps: ImproveSteps = {
-    plan: async (prompt, review) => { planned.push({ prompt, review }); return o.plans?.shift() ?? null; },
-    propose: async prompt => { asked.push(prompt); n++; return { what: `idea ${n}`, problems: 0, data: n }; },
+    plan: async (prompt, review) => { planned.push({ prompt, review }); const p = o.plans?.shift() ?? null; titles.push(...(p ?? []).map(x => x.title)); return p; },
+    // an answer says what it did in the words of its step, as the model's do
+    propose: async prompt => { asked.push(prompt); n++; const t = titles.find(x => prompt.includes(`This round's step of the plan: ${x}`)); return { what: `idea ${n}${t ? ` (${t})` : ''}`, problems: 0, data: n }; },
     evaluate: async () => o.evals?.shift() ?? { ok: true, passed: 0 },
     judge: async () => o.judge ?? 0,
     apply: (cand: Candidate) => {
@@ -493,4 +495,30 @@ test('an attempt that leaves its step undone (no code for a step that needs code
   expect(r.notes[0]).toMatchObject({ outcome: 'kept', what: 'Mouse look added' });
   // a looks step may be done by the form's properties alone
   expect(skipsStep(ide.project, form.id, { title: 'Give the buttons a clearer caption and font' }, { ...same, data: { proposed: { code: form.code } } })).toBe(false);
+});
+
+test('a round that did something else than its step keeps its change, and the step comes back next, once', async () => {
+  const { ide, form, c } = setup({ rounds: 3, plan: true });
+  const f = fake(ide, form.id, { plans: [[{ title: 'Align the HUD into one tidy panel' }, { title: 'Green cash text' }]] });
+  const answers = ['Removed the duplicate game and sound controls', 'The HUD is one tidy panel now', 'Cash text is green'];
+  f.steps.propose = async prompt => { f.asked.push(prompt); return { what: answers.shift()!, problems: 0 }; };
+  const r = await improveLoop(ide, c, f.steps);
+  expect(r.notes.map(n => [n.outcome, n.item])).toEqual([['kept', 'Align the HUD into one tidy panel'], ['kept', 'Align the HUD into one tidy panel'], ['kept', 'Green cash text']]);
+  expect(didStep('Colour the HUD text consistently: cash in green', 'Gave the HUD one consistent colour palette')).toBe(true);
+});
+
+test('a second game view over the first, or a second SoundFX, is a problem of the answer', () => {
+  const f = newProject().forms[0];
+  const g = newControl(f, 'Game3DView', { left: 0, top: 0, width: 4800, height: 3600 }, null); g.name = 'Game3D1';
+  const s = newControl(f, 'SoundFX', { left: 0, top: 0, width: 480, height: 480 }, null); s.name = 'Sfx1';
+  f.controls.push(g, s);
+  const p = structuredClone(f);
+  const g2 = newControl(p, 'Game3DView', { left: 120, top: 120, width: 4800, height: 3600 }, null); g2.name = 'Game3D2';
+  const s2 = newControl(p, 'SoundFX', { left: 5000, top: 0, width: 480, height: 480 }, null); s2.name = 'Sfx2';
+  const g3 = newControl(p, 'Game3DView', { left: 6000, top: 4000, width: 1000, height: 1000 }, null); g3.name = 'MiniMap';
+  p.controls.push(g2, s2, g3);
+  expect(duplicateControls(f, p, ['Game3D2', 'Sfx2', 'MiniMap'])).toEqual([
+    'The form already has Game3D1 (a Game3DView); your answer adds Game3D2 on top of it. Use Game3D1 and do not add Game3D2.',
+    'The form already has Sfx1 (a SoundFX); your answer adds Sfx2. Use Sfx1 and do not add Sfx2.',
+  ]);
 });

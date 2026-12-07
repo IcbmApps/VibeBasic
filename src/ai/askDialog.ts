@@ -9,7 +9,7 @@ import type { Backend } from '../backend/backend';
 import { showOptions } from '../ide/optionsDialog';
 import type { CodeWindow } from '../ide/codeWindow';
 import type { IdeState } from '../ide/ideState';
-import type { FormDef, Project } from '../model/types';
+import type { ControlDef, FormDef, Project } from '../model/types';
 import { listProcedures } from '../model/procedures';
 import { type DialogButton, messageBox98, messageContent, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
@@ -1049,6 +1049,30 @@ const saveLearned = (backend: Backend): void => {
 export const resetLearned = (): void => { loopProne.clear(); serialServers.clear(); serverSlots.clear(); learnedLoad = null; };
 const rejectsPenalties = (message: string): boolean => /\b(400|422)\b/.test(message) && /presence_penalty|penalt/i.test(message);
 
+/** The kinds of control a form needs one of: a second game view is drawn over the first, and one SoundFX plays every sound. */
+const ONE_PER_FORM = new Set(['GameView', 'Game3DView', 'SoundFX']);
+const num = (v: unknown): number => (typeof v === 'number' ? v : Number(v) || 0);
+/**
+ * The problems of controls an answer adds (`added`, by name) that the form already has: a SoundFX when it has one, a GameView or
+ * Game3DView over one of the same kind.
+ */
+export function duplicateControls(form: FormDef, proposed: FormDef, added: readonly string[]): string[] {
+  const out: string[] = [];
+  const names = new Set(added.map(n => n.toLowerCase()));
+  const rect = (c: ControlDef) => ({ l: num(c.props.Left), t: num(c.props.Top), r: num(c.props.Left) + num(c.props.Width), b: num(c.props.Top) + num(c.props.Height) });
+  for (const c of proposed.controls) {
+    if (!names.has(c.name.toLowerCase()) || !ONE_PER_FORM.has(c.type)) continue;
+    const first = form.controls.find(o => {
+      if (o.type !== c.type || o.name.toLowerCase() === c.name.toLowerCase()) return false;
+      if (c.type === 'SoundFX') return true;
+      const a = rect(o), b = rect(c);
+      return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+    });
+    if (first) out.push(`The form already has ${first.name} (a ${c.type}); your answer adds ${c.name}${c.type === 'SoundFX' ? '' : ' on top of it'}. Use ${first.name} and do not add ${c.name}.`);
+  }
+  return out;
+}
+
 /** Whether a request is a question (questionMode): its reply is shown as text; 'unless-code': unless it has usable code. */
 type Question = boolean | 'unless-code';
 
@@ -1861,6 +1885,9 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
     // the layout check of the proposed form: new problems of the controls the answer adds or changes (all of them when it resizes the form)
     let proposed: FormDef | null = null;
     try { proposed = applyFormOpsToClone(form, parsed); } catch { /* the preview reports it */ }
+    // a second game view over the first, or a second SoundFX: the program has one already (live 2026-12-07: a later round
+    // added a Game3DView and a SoundFX over the existing ones, and the next round spent itself removing them)
+    if (proposed) problems.push(...duplicateControls(form, proposed, extra.map(x => x.name)));
     // controls a little past the right or bottom edge: the form grows, instead of a model round
     const grow = proposed ? growForOverflow(proposed, touchedNames(parsed.ops, proposed)) : null;
     if (grow) {

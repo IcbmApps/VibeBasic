@@ -73,7 +73,7 @@ test('improveLoop starts with the given suite: the first round must keep those t
   const checked: (readonly PlanTest[])[] = [], asked: string[] = [];
   const steps: ImproveSteps = {
     plan: async () => null,
-    propose: async prompt => { asked.push(prompt); return { what: 'idea', problems: 0 }; },
+    propose: async prompt => { asked.push(prompt); return { what: `idea ${(/This round's step of the plan: (.*)/.exec(prompt)?.[1] ?? '')}`, problems: 0 }; },
     evaluate: async () => ({ ok: true, passed: 0 }),
     judge: async () => 0,
     apply: () => { ide.stack.execute(setCodeCmd(form.id, `${form.code}\n' x`)); },
@@ -96,7 +96,7 @@ function planned(ide: IdeState, plans: (PlanItem[] | null)[]) {
   const asked: string[] = [], plansAsked: boolean[] = [];
   const steps: ImproveSteps = {
     plan: async (_p, review) => { plansAsked.push(review); return plans.shift() ?? null; },
-    propose: async prompt => { asked.push(prompt); return { what: `idea ${asked.length}`, problems: 0 }; },
+    propose: async prompt => { asked.push(prompt); return { what: `idea ${asked.length} ${(/This round's step of the plan: (.*)/.exec(prompt)?.[1] ?? '')}`, problems: 0 }; },
     evaluate: async () => ({ ok: true, passed: 0 }),
     judge: async () => 0,
     apply: () => { ide.stack.execute(setCodeCmd(form.id, `${form.code}

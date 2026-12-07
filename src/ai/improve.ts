@@ -222,6 +222,19 @@ export function skipsStep(project: Project, formId: string, item: PlanItem | und
   const form = project.forms.find(f => f.id === formId);
   return !!form && form.code.trim() === proposed.code.trim();
 }
+const STOP_WORDS = new Set(['the', 'and', 'with', 'that', 'this', 'from', 'into', 'over', 'under', 'make', 'made', 'more', 'less', 'each',
+  'every', 'when', 'than', 'them', 'they', 'their', 'its', 'add', 'added', 'adds', 'new', 'now', 'use', 'uses', 'same', 'one', 'all', 'not', 'for']);
+/** The words of a text that say what it is about: three letters or more, cut to five (colour, colours, coloured are one). */
+const keyWords = (text: string): Set<string> =>
+  new Set((text.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && w.length >= 3).map(w => w.slice(0, 5)));
+/**
+ * Whether what a round did (its own description) is about its plan step: they share a key word (live 2026-12-07: "Align the HUD
+ * into one tidy panel" came back as "Removed the duplicate game and sound controls", and the panel was never made).
+ */
+export function didStep(title: string, what: string): boolean {
+  const done = keyWords(what);
+  return [...keyWords(title)].some(w => done.has(w));
+}
 /** The round's request again, after an attempt that did not do its step. */
 export const stepNotDone = (title: string, what: string): string =>
   `\n\nYour previous answer did not do this step: it only did this: ${what}. Do the step itself now (${title}); it needs changes to the code, not only to the form's properties.`;
@@ -267,6 +280,8 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
   const notes: RoundNote[] = [];
   let suite: PlanTest[] = (o.suite ?? []).slice(-MAX_SUITE);
   let plan: PlanItem[] = [];
+  /** Plan steps put back once because their round did something else. */
+  const putBack = new Set<string>();
   let planned = false, hadPlan = false, keptSinceReview = 0, missed = 0;
   const project = ide.project;
   const log = (t: string) => o.log?.(t);
@@ -374,6 +389,12 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       const note = [best, ...parts].filter(Boolean).join(', ');
       notes.push({ round, outcome: 'kept', what: what + (note ? ` (${note})` : ''), ...(item ? { item: item.title } : {}) });
       log(`Round ${round}: kept${note ? ` (${note})` : ''}.`);
+      // a round that did something else than its step keeps its change, and the step comes back next (once)
+      if (item && !didStep(item.title, what) && !putBack.has(item.title)) {
+        putBack.add(item.title);
+        plan.unshift(item);
+        log(`Round ${round}: its step was not done ("${short(item.title, 80)}"); it comes next.`);
+      }
       await steps.snapshot(round, notes);
     };
     const undo = (why: string): boolean => {
