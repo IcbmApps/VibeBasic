@@ -1,5 +1,6 @@
 import type { Backend } from '../backend/backend';
 import { SOUND_INSTRUCTION } from './soundNotes';
+import { ZFIGHT_INSTRUCTION } from './zFight';
 import { MODEL_INSTRUCTION } from './modelNotes';
 import { SPRITE_INSTRUCTION } from './spriteNotes';
 import type { AiNote, FormDef } from '../model/types';
@@ -24,6 +25,8 @@ export interface AskRequest {
   soundDesign?: boolean;
   /** Give the sprites pixel-art looks (the GameView notes go with the request). */
   sprites?: boolean;
+  /** Check the 3D view for flickering surfaces (z-fighting) before the answer is shown (zFight.ts), and tell the AI to avoid them. */
+  zfight?: boolean;
   /** Give the Game3DView's things models, ready-made or of the program's own (the Game3DView notes go with the request). */
   models?: boolean;
   /** Thinking level and output budget for this request only; undefined: as the Effort says, else as in Tools > Options > AI. */
@@ -134,6 +137,12 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
   models.input.disabled = o.codeMode && !has3d;
   models.el.title = models.input.disabled ? 'Ask AI on the form to add a Game3DView first; models live in a Game3DView.'
     : 'People, buildings, vehicles, weapons and items get ready-made models ("model:soldier") or models the AI designs of its own (DefineModel).';
+  // flickering surfaces in 3D: the answer is run and its objects checked before it is shown
+  const zfight = check('Check for flickering surfaces (z-fighting)', false);
+  const syncZ = () => { zfight.input.disabled = o.codeMode ? !has3d : !(has3d || models.input.checked); };
+  models.input.addEventListener('change', syncZ);
+  syncZ();
+  zfight.el.title = 'VibeBasic runs the game with the answer and looks for surfaces that lie exactly on each other (a road on the ground at the same height, boxes sharing a face), which flicker; the AI fixes them before you see the answer.';
   // Debug mode: picked by the user, or preselected while the request reads as a bug report and the user has not picked
   const mode = h('select', { class: 'ai-mode', 'aria-label': 'Mode' },
     h('option', { value: 'change' }, 'Change or add something'), h('option', { value: 'debug' }, 'Find and fix a bug'));
@@ -285,7 +294,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
       h('div', { class: 'ai-attachments' }, thumbnail, referencesEl), add,
       h('div', { class: 'ai-context-note' }, 'Reference images: PNG, JPEG or WebP · up to 2 files · 5 MiB each. Click an image to enlarge.'), status),
     earlierBox,
-    h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, soundDesign.el, sprites.el, models.el),
+    h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, soundDesign.el, sprites.el, models.el, zfight.el),
     h('fieldset', { class: 'ai-power' }, h('legend', {}, 'AI power'),
       h('label', { class: 'ai-power-row' }, 'Effort:', effort), effortNote, useHard.el,
       h('label', { class: 'ai-power-row' }, 'Thinking:', thinking), h('label', { class: 'ai-power-row' }, 'Output budget:', budget), limitNote, powerNote),
@@ -395,6 +404,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     ...(soundDesign.input.checked && !soundDesign.input.disabled ? { soundDesign: true } : {}),
     ...(sprites.input.checked ? { sprites: true } : {}),
     ...(models.input.checked ? { models: true } : {}),
+    ...(zfight.input.checked && !zfight.input.disabled ? { zfight: true } : {}),
     effort: effort.value as EffortLevel,
     ...(thinking.value ? { thinking: thinking.value as Thinking } : {}),
     ...(budget.value === 'max' && context ? { maxTokens: context } : budget.value && budget.value !== 'max' ? { maxTokens: Number(budget.value) } : {}) };
@@ -411,6 +421,7 @@ export function requestInstructions(request: AskRequest, procName?: string): str
     request.sound ? SOUND_INSTRUCTION : '',
     request.sprites ? SPRITE_INSTRUCTION : '',
     request.models ? MODEL_INSTRUCTION : '',
+    request.zfight ? ZFIGHT_INSTRUCTION : '',
     request.explain ? 'Explain the changes in at most three sentences. In form mode put this in an optional "explanation" string field next to "ops" and "code". In code mode put it outside the code block; this request permits up to three sentences instead of the usual one.' : '',
   ].filter(Boolean);
 }

@@ -39,6 +39,7 @@ import { type AiSettings, loadAiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER, type AiChatOptions, type AiUsage, type AiResponseMetadata } from './sse';
 import { classifyAiError } from './errors';
 import { designSoundsPass, soundsSnapshot } from './soundPass';
+import { readObjects3d, zFightPairs, zFightText } from './zFight';
 import { StreamLog } from './streamLog';
 import { type ChatMessage, type ContentPart, contentChars, contentText } from './types';
 import { autoFixEventNames, isSyntaxProblem, validateCode } from './validate';
@@ -703,10 +704,22 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     return problems.length ? { complaint: playComplaint(after, problems), pictures: after.shots, failed: 'the game check failed', failNote: `${PLAY_FAILED_NOTE} ${problems.map(x => x.text).join(' ')}` }
       : { note: playNote(after), passed: 'no new problems in the game' };
   } : undefined;
-  const verify: Verify | undefined = playCheck || debugVerify ? async (proposed, signal) => {
+  // the flicker check (ticked in the request dialog): faces of the 3D objects that lie exactly on each other
+  const zForm = request?.zfight ? gameFormOf(project, itemId) : null;
+  const zCheck: Verify | undefined = zForm && zForm.controls.some(c => c.type === 'Game3DView') ? async (proposed, signal) => {
+    const objs = await readObjects3d(proposed, backend, doc, zForm.name, { signal }).catch(() => null);
+    if (!objs || signal.aborted) return null;
+    const pairs = zFightPairs(objs);
+    sessionLog.write('Ask AI', `Flicker check: ${objs.length} objects, ${pairs.length} pairs of faces on each other${pairs.length ? `:\n${pairs.map(p => `  ${p.text}`).join('\n')}` : ''}`);
+    return pairs.length ? { complaint: zFightText(pairs), failed: 'the flicker check failed', failNote: `VibeBasic still found flickering surfaces: ${pairs.slice(0, 3).map(p => p.text).join(' ')}` }
+      : { note: `VibeBasic checked the ${objs.length} objects of the 3D view: no surfaces lie on each other, so nothing flickers.`, passed: 'no flickering surfaces' };
+  } : undefined;
+  const verify: Verify | undefined = playCheck || debugVerify || zCheck ? async (proposed, signal) => {
     const played = playCheck ? await playCheck(proposed, signal).catch(() => null) : null;
-    if (played?.complaint || signal.aborted || !debugVerify) return played;
-    return (await debugVerify(proposed, signal)) ?? played;
+    if (played?.complaint || signal.aborted) return played;
+    const z = zCheck ? await zCheck(proposed, signal).catch(() => null) : null;
+    if (z?.complaint || signal.aborted || !debugVerify) return z ?? played;
+    return (await debugVerify(proposed, signal)) ?? z ?? played;
   } : undefined;
   const session: AiSession = { ide, backend, settings, doc, hold, request, prepare, planned: o.planned, shared: o.window };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
