@@ -148,7 +148,14 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
       const after = [...await sprites(), ...await camera()];
       const moved = after.filter(s => now.some(b => b.name === s.name && reacted(b, s, k.dir)));
       if (moved.length) lines.push(`${held}: ${listed(moved)} ${is3d ? 'moved or turned' : `moved ${k.dir}`}.`);
-      else if (/false/i.test(await t.session.immediate(`? ${g}.Running`).catch(() => ''))) { lines.push(`${held}: the game had stopped (Running = False).`); break; }
+      else if (/false/i.test(await t.session.immediate(`? ${g}.Running`).catch(() => ''))) {
+        // a game over a second or two after the start is a bug (live 2026-12-07: platforms made Fixed, so not Solid, and the hero
+        // fell through the floor three times: Game Over before the player could do anything)
+        lines.push(`${held}: the game had stopped (Running = False).`);
+        problems.push({ key: 'stopped', text: `The game stopped by itself (${gameDef.name}.Running = False) within ${((o.warmupMs ?? PLAY_WARMUP_MS) + holdMs * (keys.indexOf(k) + 1)) / 1000} s of the start, while only ${k.key} was held:`
+          + ' something ends it at once. Look for a player that falls through the floor (a Fixed sprite is not Solid: platforms must not be Fixed), a life lost every tick, or a game over test that is true at the start.' });
+        break;
+      }
       else if (is3d) {
         lines.push(`${held}: no object moved or turned, and neither did the camera.`);
         const code = `vbKey${k.key}`;

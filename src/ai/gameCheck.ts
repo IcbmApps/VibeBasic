@@ -255,4 +255,16 @@ function kindProblems(kind: GameKind, games: ReadonlyMap<string, ControlDef>, co
     report(`${name} is used but never Set, so it is Nothing (run-time error 91). Create it first, such as ${kind.example(name, game)} in Form_Load.`);
   }
   if (is2d) for (const m of cameraMouseProblems([...games.values()], code, allCode)) report(m);
+  // a sprite made both Solid and Fixed: Fixed is a screen position (a score) and leaves it out of Solid, so nothing stands on it
+  // (live 2026-12-07: "fixed in place" platforms, and the hero fell through the floor: Game Over before the player could move)
+  if (is2d) {
+    const solid = new Map<string, string>(), fixed = new Set<string>();
+    for (const line of mine) {
+      for (const m of line.matchAll(/\b([A-Za-z]\w*)\s*\.\s*Solid\s*=\s*True\b/gi)) solid.set(m[1].toLowerCase(), m[1]);
+      for (const m of line.matchAll(/\b([A-Za-z]\w*)\s*\.\s*Fixed\s*=\s*True\b/gi)) fixed.add(m[1].toLowerCase());
+    }
+    for (const [v, name] of solid) {
+      if (fixed.has(v)) report(`${name}.Fixed = True with ${name}.Solid = True: Fixed means a place on the screen that ignores the camera (for a score), and a Fixed sprite is left out of Solid, so nothing stands on it or stops against it. A platform or wall stays where it is without Fixed: remove ${name}.Fixed = True.`);
+    }
+  }
 }

@@ -62,6 +62,8 @@ export class SessionLog {
 
   /** Adds an entry. Free when the log is off. */
   write(topic: string, text: string, now = new Date()): void {
+    // development only (npm run dev, where there is no log file): the entries for checks in the browser's console
+    if (import.meta.env?.DEV) ((globalThis as Record<string, unknown>).__vbLog as string[] | undefined ?? ((globalThis as Record<string, unknown>).__vbLog = [] as string[]) as string[]).push(formatEntry(now, topic, text));
     if (this.state === 'off') return;
     if (this.state === 'early' && this.queue.length >= EARLY_MAX) return;
     this.queue.push(formatEntry(now, topic, text));

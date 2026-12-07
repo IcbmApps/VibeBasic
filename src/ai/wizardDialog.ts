@@ -191,7 +191,10 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
     || 'The sounds and music the build adds are designed afterwards by the Sound Designer\'s own AI step (one more small request).';
   // a game gets sound effects, a 2D game pixel-art sprites and a 3D game 3D models, unless the user has chosen otherwise (the box
   // was ticked or unticked by hand)
-  const fits: Record<string, (text: string) => boolean> = { sound: soundsLikeGame, soundDesign: soundsLikeGame, sprites: t => soundsLikeGame(t) && !asks3dGame(t), models: asks3dGame, zfight: asks3dGame };
+  // and a game goes without the form extras: a Default button and buttons in the tab order take Enter and Space from the game, and
+  // "check the input" made the planner add a name box to a racing game (live 2026-12-07)
+  const fits: Record<string, (text: string) => boolean> = { sound: soundsLikeGame, soundDesign: soundsLikeGame, sprites: t => soundsLikeGame(t) && !asks3dGame(t), models: asks3dGame, zfight: asks3dGame,
+    keys: t => !soundsLikeGame(t), validate: t => !soundsLikeGame(t) };
   for (const { w, c: ch } of checks) if (fits[w.id]) {
     const keepChoice = () => { manual.add(w.id); };
     ch.input.addEventListener('input', keepChoice);

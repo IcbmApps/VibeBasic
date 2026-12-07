@@ -54,6 +54,8 @@ export interface Ide { state: IdeState; layout: IdeLayout; actions: IdeActions; 
 /** `prompt`: the New Project dialog at start (when Options > General, Prompt for project is on); the app's own start asks for it. */
 export function startIde(backend: Backend, root: HTMLElement = document.getElementById('app') ?? document.body, o: { prompt?: boolean } = {}): Ide {
   const state = new IdeState(newProject());
+  // development only (npm run dev): the IDE's state for checks in the browser's console
+  if (import.meta.env?.DEV) (globalThis as Record<string, unknown>).__vbState = state;
   // every AI request about the open project carries its rules (Project Properties > AI)
   backendWithRules(backend, () => state.project.aiRules);
   // a server that cannot be reached: the same model on another preset (LAN away from home: Tailscale), for this session

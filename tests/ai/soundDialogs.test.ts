@@ -80,8 +80,16 @@ test('new wizard examples update suggestions after Cancel and preserve only deli
   const features = () => ['Sound effects', 'Pixel-art sprites', '3D models'].map(label => checkbox(label).checked);
   let r = wizardDialog(document);
   choose('Tip calculator');
+  const formExtras = () => ['Enter / Esc keys', 'Check the input'].map(label => checkbox(label).checked);
+  const extrasForForm = formExtras();
+  choose('Platform game');
+  const extrasForGame = formExtras();
+  choose('Tip calculator');
   button('Cancel').click();
   await r;
+  // a game goes without the form extras (they take Enter and Space from the game)
+  expect(extrasForForm).toEqual([true, true]);
+  expect(extrasForGame).toEqual([false, false]);
 
   r = wizardDialog(document);
   choose('3D coin hunt');

@@ -1311,9 +1311,10 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   /** `giveUpOnLoop`: Best of N, when another answer is still on its way: a loop ends this answer instead of retrying it. */
   const send = (all: ChatMessage[], followUp: boolean, mode: AiLogMode, free = false, giveUpOnLoop?: () => boolean): Start => async (outer, ui) => {
     let level = effort && followUp && settings.fastFollowUp === true && profile.fastFollowUp ? 'low' : effort;
-    // a review thinks at most high: it reads an answer against the request, it does not write one (live 2026-12-07: a review at
-    // xhigh thought 114k tokens in 395 s and corrected little)
-    if (mode === 'review' && level === 'xhigh') level = 'high';
+    // a review and a plan think at most high: a review reads an answer against the request, a plan lays out the form and its test
+    // cases; neither writes the program (live 2026-12-07: a review at xhigh thought 114k tokens in 395 s and corrected little, the
+    // AI Wizard's plan for a racing game thought over 33k tokens for minutes)
+    if ((mode === 'review' || mode === 'plan') && level === 'xhigh') level = 'high';
     // Wrap up stops the request in flight as Cancel would, but only this one: `o` carries a signal that both abort
     const stop = new AbortController();
     const relayStop = () => stop.abort();

@@ -138,3 +138,18 @@ test('3D: keys that move and turn nothing are a problem, with Turn or Move to fi
     backend, document, ARROWS, fast);
   expect(empty!.problems[0].text).toContain('Set player = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)');
 }, 15000);
+
+test('a game that stops by itself in the first seconds is a problem', async () => {
+  const r = await playGame(game([
+    'Dim t As Single',
+    'Private Sub Form_Load()',
+    '    Game1.AddSprite "player", "box:32:white", 400, 560',
+    'End Sub',
+    'Private Sub Game1_Tick(ByVal DeltaTime As Single)',
+    '    t = t + DeltaTime',
+    '    If t > 0.25 Then Game1.Stop',
+    'End Sub',
+  ]), backend, document, ARROWS, fast);
+  expect(r!.problems.map(p => p.key)).toEqual(['stopped']);
+  expect(r!.problems[0].text).toMatch(/stopped by itself .*a Fixed sprite is not Solid/);
+}, 15000);

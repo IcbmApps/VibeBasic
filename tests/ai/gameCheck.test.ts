@@ -271,3 +271,10 @@ test('3D: a texture word that does not exist is found before the program runs; a
   expect(problems).toHaveLength(1);   // "brick" is taken as bricks
   expect(problems[0]).toMatch(/^r\.Texture = "marble": "marble" is not a texture/);
 });
+
+test('a sprite made both Solid and Fixed is a problem (nothing stands on a Fixed sprite)', () => {
+  const code = ['Private Sub AddPlat(x As Single, y As Single)', '    Dim p As Sprite', '    Set p = Game1.AddSprite("plat", "rect:100x20:gray", x, y)',
+    '    p.Solid = True', '    p.Fixed = True', 'End Sub'].join('\n');
+  expect(gameProblems(gameForm(), code).join('\n')).toMatch(/p\.Fixed = True with p\.Solid = True: .*remove p\.Fixed = True/);
+  expect(gameProblems(gameForm(), code.replace('    p.Fixed = True\n', ''))).toEqual([]);
+});

@@ -141,7 +141,7 @@ export const GAME_NOTES = [
   '- Properties: X, Y (the centre), Left, Top, Right, Bottom, Width, Height, VX, VY (px per second), AX, AY (px per second per second), Speed, Direction, Angle,'
     + ' Spin (degrees per second), Scale, Alpha (0-1), Visible, FlipX, FlipY, Layer (higher in front), Color, Text, Size, Fixed (True: a screen position that ignores the camera, for a score),'
     + ' Name, Tag, Value. Any other property you assign is kept on the sprite (s.Health = 3); assign it before you read it.',
-  '- s.Solid = True: other sprites cannot move into it; they stop against it or land on it (floors, platforms, walls; Fixed sprites are left out).'
+  '- s.Solid = True: other sprites cannot move into it; they stop against it or land on it (floors, platforms, walls). A sprite without VX or VY stays where it is: never make a platform Fixed (Fixed is for a score on the screen and leaves the sprite out of Solid).'
     + ' s.OnGround is True while s stands on a Solid sprite: jump only then. Collision is still raised once when they meet.',
   '- A platformer: the floor and platforms are Solid, the player has AY = 900, Tick sets player.VX = 0 and then -220 or 220 while Left or Right is held,'
     + ' and If Game1.KeyPressed(vbKeySpace) And player.OnGround Then player.VY = -480. Never move the player out of platforms yourself.',
