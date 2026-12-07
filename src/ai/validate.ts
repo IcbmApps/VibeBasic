@@ -632,6 +632,14 @@ export function validateCode(code: string, ctx: ValidateContext): string[] {
   }
 
   const procs = listProcedures(code);
+  // Return outside GoSub is run-time error 3 (live 2026-12-07: "Return" to leave Game3D1_Tick, as in other languages)
+  const lines = code.split(/\r?\n/);
+  for (const p of procs) {
+    const body = lines.slice(p.line, p.endLine - 1);
+    if (body.some(l => /\bGoSub\b/i.test(l.replace(/"[^"]*"/g, '""').replace(/'.*$/, '')))) continue;
+    const at = body.findIndex(l => /(?:^|:|\bThen|\bElse)\s*Return\s*(?:$|:|')/i.test(l.replace(/"[^"]*"/g, '""').replace(/'.*$/, '').trim()));
+    if (at >= 0) report(`Line ${p.line + at + 1}: Return without GoSub in ${p.name} is run-time error 3. Leave ${p.kind === 'function' ? `a Function with ${p.name} = value then Exit Function` : 'a Sub with Exit Sub'}.`);
+  }
   const seen = new Set<string>();
   for (const p of procs) {
     const k = `${lc(p.name)} ${p.property ?? ''}`;   // a Property Get, Let and Set of one name belong together

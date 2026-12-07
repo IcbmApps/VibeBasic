@@ -60,7 +60,7 @@ test('kept rounds stay as their own undo steps; a round whose errors stay is und
   expect(r.notes.map(n => n.outcome)).toEqual(['kept', 'undone', 'kept']);
   expect(form.code).toBe("' start\n' idea 1\n' idea 3");
   expect(ide.stack.depth).toBe(2);
-  expect(f.asked[2]).toContain('Round 1 (kept): idea 1');
+  expect(f.asked[2]).toMatch(/Round 1 \(kept\) \(code: \+1 \/ -0 lines\): idea 1/);
   expect(f.asked[2]).toMatch(/Round 2 \(undone: Run-time error 9.*\): idea 2/);
   expect(f.snaps).toEqual([0, 1, 3]);
 });

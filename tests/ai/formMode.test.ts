@@ -275,3 +275,13 @@ test('an answer with only the changed procedure keeps the other procedures as th
   expect(r.ok && r.code).not.toContain('y = 2');
   expect(r.ok && r.codeChanges?.map(c => c.name)).toEqual(['Tick']);
 });
+
+test('a property set to the value it has is left out, unless the answer also changes it elsewhere', async () => {
+  const { newForm } = await import('../../src/model/controls');
+  const form = newForm('Form1', '');
+  form.props.Caption = 'City';
+  const r = parseFormOps(JSON.stringify({ ops: [{ op: 'form', props: { Caption: 'City', Width: 6000 } }] }), form);
+  expect(r.ok && r.ops).toEqual([{ op: 'form', props: { Width: 6000 } }]);
+  const back = parseFormOps(JSON.stringify({ ops: [{ op: 'form', props: { Caption: 'X' } }, { op: 'form', props: { Caption: 'City' } }] }), form);
+  expect(back.ok && back.ops.length).toBe(2);
+});

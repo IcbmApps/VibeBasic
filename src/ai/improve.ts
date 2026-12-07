@@ -46,6 +46,7 @@ export interface PlanItem { title: string; test?: PlanTest }
 
 /** What one round did: kept (and checked, or not tried), undone (and why), or nothing (the AI gave no usable change). */
 export interface RoundNote { round: number; outcome: 'kept' | 'undone' | 'nothing'; what: string; why?: string;
+  /** A kept round: how many lines of code it added and removed. */ lines?: { added: number; removed: number };
   /** The plan step it built. */ item?: string }
 
 export interface ImproveChoices {
@@ -114,7 +115,9 @@ export function historyText(history: readonly RoundNote[]): string[] {
   return history.map((n, i) => {
     const what = i < cut ? short(n.what, 60) : n.what;
     const why = n.why ? (i < cut ? short(n.why, 50) : n.why) : '';
-    return n.outcome === 'kept' ? `- Round ${n.round} (kept): ${what}`
+    const step = n.item && n.outcome === 'kept' ? ` [step: ${i < cut ? short(n.item, 60) : n.item}]` : '';
+    const lines = n.lines ? ` (code: +${n.lines.added} / -${n.lines.removed} lines)` : '';
+    return n.outcome === 'kept' ? `- Round ${n.round} (kept)${step}${lines}: ${what}`
       : n.outcome === 'undone' ? `- Round ${n.round} (undone${why ? `: ${why}` : ''}; do not try it the same way again): ${what}`
         : `- Round ${n.round}: no change${why ? ` (${why})` : ''}.`;
   });
@@ -202,7 +205,8 @@ export function planPrompt(goal: string, history: readonly RoundNote[], remainin
     `The goal of the run: ${goal.trim()}`,
     ...(earlier.length ? ['', 'Rounds so far:', ...earlier] : []),
     ...(remaining.length ? ['', 'Steps still in the old plan (keep, change or drop them):', ...remaining.map(r => `- ${r.title}`)] : []),
-    ...(review ? ['', 'First find what is weakest now for the goal (in the code, the form and its picture), then plan the steps that fix that.'] : []),
+    ...(review ? ['', 'First find what is weakest now for the goal (in the code, the form and its picture), then plan the steps that fix that.'
+      + ' A kept round that changed code did its step: do not plan it again; check the code as it is now instead.'] : []),
   ].join('\n');
 }
 
@@ -239,12 +243,12 @@ export function didStep(title: string, what: string, changed?: ReadonlySet<strin
   // VibeBasic's own list of the changes (describeOps: "Add code: Form_Load; Set Form.Caption = ..."), when the model wrote no
   // summary, says nothing of what the change is about: only the changed lines can (live 2026-12-07: "Add road lane markings"
   // came back as "Set Game3D1.Width = 9000; Replace code: Form_Load", with no markings)
-  if (what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code)$/.test(p.trim()))) return !changed;
+  if (what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code|\d+ more changes)$/.test(p.trim()))) return !changed;
   const done = keyWords(what);
   return step.some(w => done.has(w));
 }
-/** The key words of the lines a round changed in the code: the lines added and the lines removed. */
-export function changedWords(before: string, after: string): Set<string> {
+/** The lines a round added to the code and the lines it removed (as many times as they occur). */
+export function changedLines(before: string, after: string): { added: string[]; removed: string[] } {
   const count = new Map<string, number>();
   for (const l of before.split('\n')) { const t = l.trim(); if (t) count.set(t, (count.get(t) ?? 0) + 1); }
   const changed: string[] = [];
@@ -254,8 +258,14 @@ export function changedWords(before: string, after: string): Set<string> {
     const n = count.get(t) ?? 0;
     if (n > 0) count.set(t, n - 1); else changed.push(t);
   }
-  for (const [t, n] of count) for (let k = 0; k < n; k++) changed.push(t);
-  return keyWords(changed.join('\n'));
+  const removed: string[] = [];
+  for (const [t, n] of count) for (let k = 0; k < n; k++) removed.push(t);
+  return { added: changed, removed };
+}
+/** The key words of the lines a round changed in the code: the lines added and the lines removed. */
+export function changedWords(before: string, after: string): Set<string> {
+  const c = changedLines(before, after);
+  return keyWords([...c.added, ...c.removed].join('\n'));
 }
 /** The round's request again, after an attempt that did not do its step. */
 export const stepNotDone = (title: string, what: string): string =>
@@ -405,14 +415,16 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
     const codeOf = () => ide.project.forms.find(f => f.id === c.formId)?.code ?? '';
     const before = codeOf();
     steps.apply(pick, round);
-    const changed = changedWords(before, codeOf());
+    const diff = changedLines(before, codeOf());
+    const changed = keyWords([...diff.added, ...diff.removed].join('\n'));
     const what = pick.what;
     log(`Round ${round}: ${what}${best ? ` (${best})` : ''}`);
     const keep = async (parts: string[] = []) => {
       missed = 0;
       keptSinceReview++;
       const note = [best, ...parts].filter(Boolean).join(', ');
-      notes.push({ round, outcome: 'kept', what: what + (note ? ` (${note})` : ''), ...(item ? { item: item.title } : {}) });
+      notes.push({ round, outcome: 'kept', what: what + (note ? ` (${note})` : ''), ...(item ? { item: item.title } : {}),
+        ...(diff.added.length || diff.removed.length ? { lines: { added: diff.added.length, removed: diff.removed.length } } : {}) });
       log(`Round ${round}: kept${note ? ` (${note})` : ''}.`);
       // a round that did something else than its step keeps its change, and the step comes back next (once)
       if (item && !didStep(item.title, what, changed) && !putBack.has(item.title)) {

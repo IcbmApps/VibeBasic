@@ -635,6 +635,23 @@ export function parseFormOps(reply: string, form: FormDef, fixCode?: (code: stri
     if (merged && merged.changes.length) { code = merged.source; codeChanges = merged.changes; }
     else if (!merged) r.drop(refusal.refused ? `Ignored the code: ${refusal.refused.replace(/\n/g, ' ')} Send each changed procedure complete, from its first line to its End line.` : 'Ignored code that could not be merged into the form.');
   }
+  // properties set to the value they already have change nothing; they are left out, so they neither look like work in
+  // the summary nor become undo steps (live 2026-12-07: the same Caption, BorderStyle and StartUpPosition in two rounds)
+  const touched = new Set(ops.filter(o => o.op === 'add' || o.op === 'delete').map(o => (o as { name: string }).name.toLowerCase()));
+  const same = (a: PropValue | undefined, b: PropValue) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
+  // a property set more than once in the answer is kept: the last one may put back what an earlier one changed
+  const target = (o: FormOp) => (o.op === 'form' ? '(form)' : o.op === 'set' ? `${o.name.toLowerCase()}(${o.index ?? ''})` : '');
+  const setCount = new Map<string, number>();
+  for (const o of ops) if (o.op === 'form' || o.op === 'set') for (const k of Object.keys(o.props)) setCount.set(`${target(o)}.${k}`, (setCount.get(`${target(o)}.${k}`) ?? 0) + 1);
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const o = ops[i];
+    if (o.op !== 'form' && o.op !== 'set') continue;
+    if (o.op === 'set' && touched.has(o.name.toLowerCase())) continue;
+    const was = o.op === 'form' ? form.props : form.controls.find(c => c.name.toLowerCase() === o.name.toLowerCase() && c.index === o.index)?.props;
+    if (!was) continue;
+    for (const k of Object.keys(o.props)) if (setCount.get(`${target(o)}.${k}`) === 1 && same(was[k], o.props[k])) delete o.props[k];
+    if (!Object.keys(o.props).length) ops.splice(i, 1);
+  }
   if (!ops.length && code === null) {
     return warnings.length ? { ...fail, raw: `${reply}\n\nIgnored:\n${warnings.join('\n')}`, ...(issues.length ? { issues } : {}) } : fail;
   }
@@ -836,6 +853,15 @@ function autosize(c: ControlDef, r: Report): Record<string, number> | null {
 
 const quote = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const fmt = (v: PropValue): string => (typeof v === 'string' ? quote(v) : Array.isArray(v) ? quote(v.join(', ')) : typeof v === 'boolean' ? (v ? 'True' : 'False') : String(v));
+
+/** A one-line summary of an answer that has no explanation of its own: the code changes first (they are what usually matters),
+ *  then the ops, at most four, and how many more (live 2026-12-07: the first three were form properties, and the code change
+ *  that did the step was cut off). */
+export function shortSummary(p: Ok): string {
+  const all = describeOps(p);
+  const ordered = [...all.filter(l => /code\b/i.test(l)), ...all.filter(l => !/code\b/i.test(l))];
+  return ordered.slice(0, 4).join('; ') + (ordered.length > 4 ? `; ${ordered.length - 4} more changes` : '');
+}
 
 export function describeOps(p: Ok): string[] {
   const lines: string[] = [];

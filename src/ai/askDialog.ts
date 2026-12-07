@@ -33,7 +33,7 @@ import { fitText, layoutProblems, snapNearMisses } from './layoutCheck';
 import { LoopWatch } from './loopDetect';
 import { addAiLogEntry, newAiRequestId, describeRequest, finishAiLogEntry, type AiLogEntry, type AiLogMode } from './aiLog';
 import { isProse, questionMode, showAnswer } from './answerDialog';
-import { FORM_CHANGES_ONLY, FORM_RESPONSE_FORMAT, FORM_STRUCTURED_OUTPUTS, NOT_UNDERSTOOD, applyFormOpsToClone, describeOps, formOpsToCommand, growForOverflow, formOpsText, joinFormOps, parseFormOps, resendsWholeAnswer, type ParsedFormOps } from './formMode';
+import { shortSummary, FORM_CHANGES_ONLY, FORM_RESPONSE_FORMAT, FORM_STRUCTURED_OUTPUTS, NOT_UNDERSTOOD, applyFormOpsToClone, describeOps, formOpsToCommand, growForOverflow, formOpsText, joinFormOps, parseFormOps, resendsWholeAnswer, type ParsedFormOps } from './formMode';
 import { type PreviewResult, showCodePreview, showFormPreview } from './previewDialogs';
 import { type AiSettings, loadAiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER, type AiChatOptions, type AiUsage, type AiResponseMetadata } from './sse';
@@ -1965,13 +1965,13 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
     },
     async a => {
       if (o.propose) {
-        const what = a.parsed.explanation?.trim() || describeOps(a.parsed).slice(0, 3).join('; ') || 'changed the code';
+        const what = a.parsed.explanation?.trim() || shortSummary(a.parsed) || 'changed the code';
         o.propose({ parsed: a.parsed, proposed: a.proposed, problems: [...a.problems], what });
         return;
       }
       try {
         ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes'));
-        o.explained?.(a.parsed.explanation?.trim() || describeOps(a.parsed).slice(0, 3).join('; ') || 'changed the code');
+        o.explained?.(a.parsed.explanation?.trim() || shortSummary(a.parsed) || 'changed the code');
       } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); }
       o.onApplied?.(s.request?.debug ? a.parsed.explanation : undefined);
     }, { mode: 'form', auto: o.auto, noPreview: o.noPreview, waitLabel: o.waitLabel, structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,

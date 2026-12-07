@@ -492,3 +492,10 @@ test('Chr of a literal past 255 is a problem (error 5 at run time); ChrW and Chr
   const p = validateCode('Private Sub X()\n    Debug.Print Chr(271) & ChrW(10003) & "Chr(999)" & Chr$(65)\nEnd Sub', { moduleName: 'Module1', form: null });
   expect(p.filter(x => x.includes('Chr('))).toEqual(['Line 2: Chr(271) raises error 5 (Chr takes 0 to 255); use ChrW(271) for other characters.']);
 });
+
+test('Return without GoSub is reported; with a GoSub in the procedure it is fine', () => {
+  const p = validateCode('Private Sub Tick()\n    If x > 1 Then Return\n    y = 1\nEnd Sub', { moduleName: 'Form1', form: null });
+  expect(p).toContain('Line 2: Return without GoSub in Tick is run-time error 3. Leave a Sub with Exit Sub.');
+  expect(validateCode('Private Sub Tick()\n    GoSub Step1\n    Exit Sub\nStep1:\n    y = 1\n    Return\nEnd Sub', { moduleName: 'Form1', form: null })
+    .some(x => /Return without GoSub/.test(x))).toBe(false);
+});

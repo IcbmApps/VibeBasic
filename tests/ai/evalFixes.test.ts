@@ -92,7 +92,7 @@ test('form mode leniency: set of the form, props.tab, 1/0 Booleans, Tabs as capt
   ] }), f);
   if (!r.ok) throw new Error('not parsed');
   expect(r.ops.slice(0, 2)).toEqual([{ op: 'form', props: { Caption: 'Main' } }, { op: 'form', props: { BorderStyle: 3 } }]);
-  expect(r.ops[2]).toEqual({ op: 'set', name: 'SSTab1', index: null, props: { TabCaption: ['General', 'View', 'Advanced'], Tabs: 3 } });
+  expect(r.ops[2]).toEqual({ op: 'set', name: 'SSTab1', index: null, props: { TabCaption: ['General', 'View', 'Advanced'] } });   // Tabs: 3 is what it has already
   expect(r.ops[3]).toMatchObject({ op: 'add', name: 'optA', tab: 2, props: { Value: true, Top: 600 } });
   expect(r.ops[4]).toMatchObject({ props: { Value: 1 } });   // a CheckBox's Value is 0/1/2, not a Boolean
   expect(r.issues).toEqual([expect.stringMatching(/^Ignored operation newForm: form mode changes only Form1 and cannot add a form/)]);
@@ -175,7 +175,7 @@ test('form mode: a small overflow is fixed without a check round', async () => {
   await vi.waitFor(() => expect(text()).toContain('AI Suggestion'));
   expect(b.aiChat).toHaveBeenCalledTimes(1);
   expect(text()).toContain('Made the form 375 twips wider so that cmdOK fits.');
-  expect([...document.querySelectorAll('.ai-op')].map(e => e.textContent)).toEqual(['Set Form.Height = 3600', 'Add CommandButton cmdOK', 'Set Form.Width = 5175']);
+  expect([...document.querySelectorAll('.ai-op')].map(e => e.textContent)).toEqual(['Add CommandButton cmdOK', 'Set Form.Width = 5175']);
   click('OK');
   await p;
   expect(s.project.forms[0].props.Width).toBe(5175);
