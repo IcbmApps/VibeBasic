@@ -237,3 +237,18 @@ test('the wizard\'s game examples: the 3D ones bring the 3D notes, the platforme
   expect(asks3dGame(ex('First-person shooter'))).toBe(true);
   expect(asks3dGame(ex('Platform game'))).toBe(false);
 });
+
+test('3D: generated models, vary= and the new shapes are checked like models', () => {
+  const code = [
+    'Private Sub Form_Load()',
+    '  Game3D1.AddObject "a", "gen:trees", 0, , 5',
+    '  Game3D1.AddObject "b", "gen:tree:kind=cedar", 0, , 5',
+    '  Game3D1.AddObject "c", "gen:house:floors=2,roof=gable", 0, , 5',
+    '  Game3D1.AddObject "d", "capsule:0.3x1.6:red", 0, 1, 0',
+    '  Game3D1.AddObject "e", "model:soldier:vary=0.3", 0, , 5',
+    'End Sub'].join('\n');
+  const p = gameProblems(game3dForm(), code);
+  expect(p[0]).toBe('Game3D1.AddObject: "gen:trees" is not a generator. Did you mean "gen:tree"?');
+  expect(p[1]).toMatch(/"cedar" is not a kind of gen:tree: use kind=pine/);
+  expect(p).toHaveLength(2);
+});

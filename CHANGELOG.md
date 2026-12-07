@@ -5,9 +5,13 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- **Generated 3D models.** `gen:tree`, `gen:rock`, `gen:plant`, `gen:house`, `gen:creature` and `gen:vehicle` build a varied low-poly model from a few settings, such as `"gen:tree:kind=pine"` or `"gen:house:floors=2,roof=gable"`, and each object comes out different unless `seed=` is given: a loop of AddObject makes a forest, a village or a herd. The AI is told about them and uses them for nature, buildings, creatures and vehicles.
+- **`vary=` on any 3D model.** `"model:soldier:vary=0.3"` varies its size, height and colours a little, so twenty soldiers are not identical.
+- **Four new low-poly 3D shapes.** `wedge` (ramps, roofs), `dome` (a half sphere), `capsule` (round ends: limbs, pipes) and `bevel` (a box with cut edges), as object looks and as parts of DefineModel. They keep the PlayStation 1 look.
 - **The AI sees the game.** A model that sees pictures now gets pictures of the running game with VibeBasic's game reports, for GameView and Game3DView alike: Ask AI's mouse probe sends one after the game has started and one after the last click, and when the key check finds a problem its complaint carries the game before and after the keys. Improve the Program shows the running game to its reviews and lets its judge see each attempt's game. The pictures are taken from the game's own canvas in the hidden run (no screen capture), at most 800 px, and are left out for a model that cannot see pictures or with Send form picture set to Off.
 
 ### Changed
+- **3D games draw at 640 x 480.** A new Game3DView renders at 640 x 480 instead of 320 x 240 (still with chunky pixels); saved games keep their size.
 - **Improve the Program runs in one window.** The whole run now stays in the AI's own window from start to end: the goal, the run's log and the time so far sit at its top, and planning, each attempt, trying it on a copy, comparing attempts, test and fix and the game check all show below them, instead of a new dialog for each step. The summary at the end comes in the same window.
 
 ## [0.21.0] - 2026-12-07

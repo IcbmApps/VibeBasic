@@ -1,6 +1,14 @@
 // What the AI is told about 3D models of a program's own (Game3DView.DefineModel, models3d.ts): a line of the Game3DView notes,
 // and the instruction the wizard's "3D models" option and Ask AI's box add to a request.
+import { GEN_KINDS } from '../model/generate3d';
 import { MAX_MODEL_PARTS, MODEL_PART_HELP } from '../model/models3d';
+
+/** The Game3DView notes' line on generated models (generate3d.ts). */
+export const GEN_NOTE = '- Generated models, different each time (a forest, a village, a herd): '
+  + Object.entries(GEN_KINDS).map(([n, g]) => `"gen:${n}" (${g.settings.map(x => (x === 'kind' && g.kinds ? `kind=${g.kinds.join('/')}` : `${x}=`)).join(', ')})`).join(', ')
+  + '. Example: For i = 1 To 30: Game3D1.AddObject "tree" & i, "gen:tree:kind=pine", Rnd * 80 - 40, , Rnd * 80 - 40: Next.'
+  + ' seed=7 makes the same one every time; without seed= each object differs. vary=0.3 on any "model:" or "gen:" look varies its size and colours'
+  + ' (twenty soldiers that are not identical). color=, color2= and size= work as for models.';
 
 /** The Game3DView notes' line on models of the program's own. */
 export const MODEL_NOTE = '- Models of your own, for what the ready-made ones lack (a shop, a market stall, a pistol, a robot, a dragon): in Form_Load, before'
@@ -10,6 +18,7 @@ export const MODEL_NOTE = '- Models of your own, for what the ready-made ones la
   + ' for collisions: a building the player walks into is separate Solid wall objects, not one model.';
 
 /** The instruction for a request that wants 3D models (the Game3DView notes go with it: asks3dGame matches "Game3DView"). */
-export const MODEL_INSTRUCTION = 'Give the Game3DView\'s people, buildings, vehicles, weapons and items real looks: use the ready-made models'
-  + ' ("model:soldier", "model:house", ...) and, for each kind of thing they lack, design a model of its own with Game3D1.DefineModel in Form_Load'
+export const MODEL_INSTRUCTION = 'Give the Game3DView\'s people, buildings, vehicles, weapons and items real looks: use generated models for nature,'
+  + ' buildings, creatures and vehicles ("gen:tree", "gen:house", "gen:creature", ...), the ready-made models ("model:soldier", ...) with vary= for crowds,'
+  + ' and, for each kind of thing they lack, design a model of its own with Game3D1.DefineModel in Form_Load'
   + ' (5 to 25 parts in a main and a second colour, its front toward +Z), then add it as "model:name". Not plain cubes.';

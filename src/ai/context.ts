@@ -10,6 +10,7 @@ import { CONTROL_TYPES, FONT_ALIASES, type PropDef } from '../model/controls';
 import { absoluteRect, shownInDesign } from '../ide/designerLogic';
 import { gameScreen } from '../model/game';
 import { MODEL_NAMES } from '../model/models3d';
+import { GEN_NOTE } from './modelNotes';
 import { formClientTwips, isLine } from '../model/geometry';
 import { twipsToPx } from '../model/twips';
 import { hasMenuBar, isMenu, shortcutText } from '../model/menus';
@@ -295,10 +296,12 @@ export const GAME3D_NOTES = [
   'Objects:',
   '- Set o = Game3D1.AddObject("name", shape, x, y, z) returns an Object3D (Dim o As Object3D). X, Y, Z is the centre; without Y it stands on the ground (Y = 0).'
     + ' Shapes: "cube:2:red", "box:4x1x2:gray" (W x H x D), "sphere:1:yellow" (radius), "cylinder:0.5x2:blue" (radius x height), "cone:1x3:green",'
-    + ' "pyramid:2:orange", "plane:40x40:green" (flat: the ground, a floor, water), and pictures that always face the camera: "sprite:tree", "sprite:coin" (pixel art, see the sprite notes if given), "@name", "tree.png".',
+    + ' "pyramid:2:orange", "wedge:2x1x3:gray" (slopes down to the front: ramps, roofs), "dome:1:white" (half sphere), "capsule:0.3x1.6:tan" (round ends: limbs, pipes),'
+    + ' "bevel:2x1x2:gray" (a box with cut edges), "plane:40x40:green" (flat: the ground, a floor, water), and pictures that always face the camera: "sprite:tree", "sprite:coin" (pixel art, see the sprite notes if given), "@name", "tree.png".',
   `- Ready-made models, one object each (it moves, collides and is picked as one; they stand on the ground and face +Z): ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}.`
     + ' Settings: "model:soldier:color=gray", "model:barrel:color=red,size=1.5" (color2= is the second colour). Use them for people, enemies, buildings, vehicles and props:'
     + ' never build those out of many boxes yourself.',
+  GEN_NOTE,
   MODEL_NOTE,
   '- o.Solid = True: other objects cannot move into it; they stop against it or stand on it (walls, buildings, floors, platforms; a Solid ground plane holds objects with gravity).'
     + ' o.OnGround is True while o stands on a Solid object (jump only then). Collision is still raised once when they meet.',

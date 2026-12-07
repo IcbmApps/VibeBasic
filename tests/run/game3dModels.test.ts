@@ -190,3 +190,16 @@ test('the first-person example in the AI notes runs without a run-time error', a
     expect(session.state).not.toBe('ended');
   } finally { box.mockRestore(); }
 });
+
+test('gen: looks add a generated model, different each time unless seed= is given', async () => {
+  const e = engine();
+  const sizes = [];
+  for (let i = 0; i < 4; i++) sizes.push(get(await e.add(`t${i}`, 'gen:tree:kind=oak'), 'Height'));
+  expect(new Set(sizes).size).toBeGreaterThan(1);
+  const a = await e.add('a', 'gen:rock:seed=9'), b = await e.add('b', 'gen:rock:seed=9');
+  expect(get(a, 'Width')).toBeCloseTo(get(b, 'Width') as number, 9);
+  expect(get(a, 'Bottom')).toBeCloseTo(0, 5);
+  await e.step();
+  expect(e.lastFrame().o.length).toBeGreaterThan(8);
+  await expect(e.add('x', 'gen:dragon')).rejects.toThrow(/is not a generator/);
+});

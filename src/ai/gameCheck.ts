@@ -11,7 +11,8 @@ import { closest } from '../audio/recipe';
 import { cameraMouseProblems } from './cameraCheck';
 import { gameScreen, lookProblem } from '../model/game';
 import { shapeProblem } from '../model/game3d';
-import { isModelLook, isModelName, MODEL_NAMES, MODEL_PART_HELP, parseModel, parseModelParts, type CustomModels, type Def } from '../model/models3d';
+import { GEN_NAMES } from '../model/generate3d';
+import { isGenLook, isModelLook, isModelName, MODEL_NAMES, MODEL_PART_HELP, parseModel, parseModelParts, type CustomModels, type Def } from '../model/models3d';
 import { lookName, namedLook, unknownSpriteText } from '../sprite/library';
 import { twipsToPx } from '../model/twips';
 import type { ControlDef, FormDef } from '../model/types';
@@ -42,6 +43,12 @@ interface GameKind { control: string; object: string; members: Map<string, strin
 function look3dProblem(look: string, custom: CustomModels | null): string | null {
   if (!isModelLook(look)) return shapeProblem(look);
   const name = (look.split(':')[1] ?? '').trim().toLowerCase();
+  if (isGenLook(look)) {   // a generator: its name, kinds and settings (any seed)
+    const m = parseModel(look);
+    if (typeof m !== 'string') return null;
+    const near = name && !GEN_NAMES.includes(name) ? closest(name, GEN_NAMES) : null;
+    return near ? `"${look.trim()}" is not a generator. Did you mean "gen:${near}"?` : m;
+  }
   if (!custom && !MODEL_NAMES.includes(name)) return null;   // it may be one the program defines under a computed name
   const m = parseModel(look, custom ?? undefined);
   if (typeof m !== 'string') return null;

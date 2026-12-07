@@ -39,3 +39,7 @@ test('an output limit learnt from a server is kept for later sessions, the lowes
   expect(outputLimits()).toEqual({ 'https://api.deepseek.com/v1|deepseek-flash': 393216 });
   resetOutputLimits();
 });
+
+test('the Game3DView notes tell of generated models, vary= and the new shapes', () => {
+  for (const t of ['"gen:tree"', 'seed=', 'vary=', '"wedge:', '"capsule:', 'kind=pine/oak']) expect(GAME3D_NOTES).toContain(t);
+});
