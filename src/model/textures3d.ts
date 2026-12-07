@@ -16,9 +16,23 @@ const BASE: Record<TextureName, Rgb> = {
   lava: [230, 80, 20], crate: [170, 120, 60], asphalt: [62, 62, 66], concrete: [175, 172, 165],
 };
 
-/** Is this a texture word ("grass", "checker:red:white")? */
+/** Common words for the textures, as the AI writes them ("road" for asphalt, "brick" for bricks): taken as the texture. */
+export const TEXTURE_ALIASES: Readonly<Record<string, TextureName>> = {
+  road: 'asphalt', tarmac: 'asphalt', street: 'asphalt', pavement: 'concrete', sidewalk: 'concrete', cement: 'concrete',
+  brick: 'bricks', brickwall: 'bricks', rock: 'stone', rocks: 'stone', cobble: 'stone', cobblestone: 'stone', cobblestones: 'stone',
+  gravel: 'dirt', mud: 'dirt', earth: 'dirt', soil: 'dirt', plank: 'wood', planks: 'wood', wooden: 'wood', timber: 'wood',
+  steel: 'metal', iron: 'metal', tile: 'tiles', lawn: 'grass', turf: 'grass', beach: 'sand', sea: 'water', ocean: 'water',
+  lake: 'water', magma: 'lava', box: 'crate', checkerboard: 'checker', checkered: 'checker', chess: 'checker',
+};
+/** The texture a word names, aliases included; null when it is none. */
+function textureOf(word: string): TextureName | null {
+  const w = word.trim().toLowerCase();
+  return (TEXTURE_NAMES as readonly string[]).includes(w) ? w as TextureName : TEXTURE_ALIASES[w] ?? null;
+}
+
+/** Is this a texture word ("grass", "checker:red:white", or an alias such as "road")? */
 export function isTextureName(spec: string): boolean {
-  return (TEXTURE_NAMES as readonly string[]).includes(spec.split(':')[0].trim().toLowerCase());
+  return textureOf(spec.split(':')[0]) !== null;
 }
 
 /** A small, repeatable noise: the same texture for the same word every time. */
@@ -33,8 +47,8 @@ const shade = (c: Rgb, k: number): Rgb => [clamp(c[0] * k), clamp(c[1] * k), cla
 /** The texture of a word as RGBA (32 x 32); null when the word is not a texture. */
 export function makeTexture(spec: string): { rgba: Uint8Array; w: number; h: number } | null {
   const parts = spec.split(':').map(p => p.trim());
-  const name = parts[0].toLowerCase() as TextureName;
-  if (!(TEXTURE_NAMES as readonly string[]).includes(name)) return null;
+  const name = textureOf(parts[0]);
+  if (!name) return null;
   const tint = parts[1] ? parseColor(parts[1]) : null;
   const base = tint ?? BASE[name];
   const second = parts[2] ? parseColor(parts[2]) : null;

@@ -475,6 +475,8 @@ export interface AskAiOptions { prompt?: () => Promise<string | null>;
   /** The AI Wizard: design the sounds the build added in the Sound Designer (soundPass.ts); `said` gets what it did. */
   soundDesign?: () => boolean;
   soundsDesigned?: (said: string) => void;
+  /** The AI Wizard: check the 3D view of the build for flickering surfaces before it is kept (as Ask AI's box does). */
+  zfight?: () => boolean;
   /** The Effort when `prompt` (the AI Wizard) replaces the request dialog, asked once the prompt is given. */
   effort?: () => EffortLevel | undefined;
   /** The request dialog's text to start from (the Sprite Designer's Use in Ask AI...). */
@@ -590,7 +592,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
     const soundsBefore = soundsSnapshot(project);
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan, noPreview: o.noPreview,
-      gamePictures, window: win,
+      gamePictures, window: win, zfight: request ? !!request.zfight : !!o.zfight?.(),
       ...(run ? { runText: runContextText(run) } : {}),
       ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
@@ -608,7 +610,8 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean; noPreview?: boolean; window?: WaitWindow;
   /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string;
   /** The user pressed Ask AI Again after the game did the same as before (askAi opens the request dialog again). */ askedAgain?: () => void;
-  /** "Send form picture" is not Off: a model that sees pictures gets pictures of the game with the game reports (gameShot.ts). */ gamePictures?: boolean }): Promise<boolean> {
+  /** "Send form picture" is not Off: a model that sees pictures gets pictures of the game with the game reports (gameShot.ts). */ gamePictures?: boolean;
+  /** Check the 3D view for flickering surfaces (the request's box, or the AI Wizard's choice). */ zfight?: boolean }): Promise<boolean> {
   const { settings, hold, project, itemId, codeMode, codeWin, prompt, request } = o;
   // pictures of the game go along when the setting allows them and the model is not known to be blind
   const pictures = !!o.gamePictures && imagesAvailable(settings);
@@ -705,7 +708,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
       : { note: playNote(after), passed: 'no new problems in the game' };
   } : undefined;
   // the flicker check (ticked in the request dialog): faces of the 3D objects that lie exactly on each other
-  const zForm = request?.zfight ? gameFormOf(project, itemId) : null;
+  const zForm = o.zfight ? gameFormOf(project, itemId) : null;
   const zCheck: Verify | undefined = zForm && zForm.controls.some(c => c.type === 'Game3DView') ? async (proposed, signal) => {
     const objs = await readObjects3d(proposed, backend, doc, zForm.name, { signal }).catch(() => null);
     if (!objs || signal.aborted) return null;

@@ -111,7 +111,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   const runWizard = () => {
     let tryIt = false;
     let effort: EffortLevel = 'normal';
-    let soundDesign = false;
+    let soundDesign = false, zfight = false;
     let polish: { rounds: number; minutes: number; plan: PlanSize } = { rounds: 0, minutes: 0, plan: 'small' };
     let request = '';
     let designed = '';
@@ -125,7 +125,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
       window: win,
       prompt: async () => {
         start = state.stack.depth;
-        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; }, onSoundDesign: on => { soundDesign = on; },
+        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; }, onSoundDesign: on => { soundDesign = on; }, onZFight: on => { zfight = on; },
           onPolish: (rounds, minutes, plan) => { polish = { rounds, minutes, plan }; } });
         request = text ?? '';
         return text;
@@ -133,7 +133,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
       // the wizard runs straight through: the build is applied without the preview, the try and the improvement rounds say
       // nothing on the way, and one window at the end tells all of it and asks whether to keep it
       effort: () => effort, plan: true, noPreview: true,
-      soundDesign: () => soundDesign, soundsDesigned: t => { designed = t; },
+      soundDesign: () => soundDesign, zfight: () => zfight, soundsDesigned: t => { designed = t; },
       // at Thorough and Maximum the plan's test cases are run as well; Keep improving then runs Improve the Program toward the request
       afterApply: async (formId, settings, plan) => {
         const project = state.project;

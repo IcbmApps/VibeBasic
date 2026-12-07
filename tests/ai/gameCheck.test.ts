@@ -268,7 +268,6 @@ test('3D: a texture word that does not exist is found before the program runs; a
     'End Sub',
   ].join('\n');
   const problems = gameProblems(game3dForm(), code);
-  expect(problems).toHaveLength(2);
+  expect(problems).toHaveLength(1);   // "brick" is taken as bricks
   expect(problems[0]).toMatch(/^r\.Texture = "marble": "marble" is not a texture/);
-  expect(problems[1]).toMatch(/^\.Texture = "brick": "brick" is not a texture\. Did you mean "bricks"\?/);
 });

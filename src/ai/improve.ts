@@ -32,6 +32,7 @@ import { buildFormRequest } from './context';
 import { liveContextTokens } from './detect';
 import { EFFORT_HINTS, EFFORT_LABELS, EFFORT_LEVELS, withEffort, type EffortLevel } from './effortLevels';
 import { describeOps, formOpsToCommand } from './formMode';
+import { readObjects3d, zFightPairs } from './zFight';
 import { gameFormOf, probeGame, type ProbeResult } from './gameProbe';
 import { lookAtGame } from './gameShot';
 import { THINKING_LABELS } from './optionsTab';
@@ -825,6 +826,20 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
         const probe = await probeGame(q, backend, doc, 'click', { formName: g.name, signal }).catch(() => null);
         const bad = gameProblem(probe, sprites);
         if (bad) return { ok: false, passed, why: bad };
+        // a 3D game: an attempt that makes more surfaces lie on each other (they flicker) than the program had is not taken
+        if (g.controls.some(x => x.type === 'Game3DView')) {
+          step('checking for flickering surfaces');
+          const after = await readObjects3d(q, backend, doc, g.name, { signal }).catch(() => null);
+          const before = after ? await readObjects3d(ide.project, backend, doc, g.name, { signal }).catch(() => null) : null;
+          if (after && before) {
+            const now = zFightPairs(after), was = zFightPairs(before);
+            if (now.length > was.length) {
+              const old = new Set(was.map(x => `${x.a}|${x.b}`));
+              const fresh = now.filter(x => !old.has(`${x.a}|${x.b}`));
+              return { ok: false, passed, why: `it makes surfaces flicker (z-fighting): ${(fresh[0] ?? now[0]).text}` };
+            }
+          }
+        }
       }
       return { ok: true, passed };
     }).then(r => (r === 'cancel' ? 'cancel' : r)),
