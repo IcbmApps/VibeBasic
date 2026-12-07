@@ -147,7 +147,7 @@ export class StreamStats {
     rows.push(['Speed:', rate === null ? '-' : `${exact ? '' : '≈ '}${rate.toFixed(1)} tokens/s`], ['Tokens:', split]);
     if (r?.thinkingBudget && !this.answer && !exact) rows.push(['Thinking:', `${pct(thought, r.thinkingBudget)} of the ${k(r.thinkingBudget)} budget`]);
     // what the answer holds so far and where it is (progress.ts), once it has started
-    if (progress) rows.push(['Answer:', progress.sofar], ['At:', progress.at]);
+    if (progress) rows.push(['Answer:', progress.shown?.sofar ?? progress.sofar], ['At:', progress.shown?.at ?? progress.at]);
     if (info?.maxTokens) rows.push(['Budget:', `${pct(out, info.maxTokens)} of ${n(info.maxTokens)} used`]);
     const prompt = this.usage?.promptTokens ?? (r ? r.promptChars / STREAM_CHARS_PER_TOKEN : undefined);
     if (prompt !== undefined) rows.push(['Prompt:', `${exact ? '' : '≈ '}${n(prompt)} tokens${this.usage?.cachedTokens !== undefined ? ` (${n(this.usage.cachedTokens)} cached)` : ''}`]);

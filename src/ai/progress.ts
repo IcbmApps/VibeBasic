@@ -4,7 +4,23 @@
 // shows here at once: a section that keeps growing, or one item with hundreds of keys.
 import { stripThinking } from './clean';
 
-export interface AnswerProgress { sofar: string; at: string }
+/** `sofar` and `at` name the answer's own JSON keys (workKind reads them); `shown` says the same in words for the dialog. */
+export interface AnswerProgress { sofar: string; at: string; shown?: { sofar: string; at: string } }
+
+/** The answer's sections in words: [one, many]. */
+const SECTION_WORDS: Record<string, [string, string]> = {
+  ops: ['change', 'changes'], controls: ['control', 'controls'], tests: ['test case', 'test cases'], steps: ['step', 'steps'],
+  forms: ['form', 'forms'], items: ['item', 'items'], notes: ['note', 'notes'], problems: ['problem', 'problems'],
+};
+/** The kinds of form changes in words ("2 added, 1 to the form"). */
+const OP_WORDS: Record<string, string> = {
+  add: 'added', set: 'changed', form: 'to the form', remove: 'removed', delete: 'removed', move: 'moved', rename: 'renamed',
+  menu: 'to the menu', code: 'code', sprite: 'sprites', sound: 'sounds',
+};
+const plural = (count: number, key: string): string => {
+  const w = SECTION_WORDS[key];
+  return w ? `${n(count)} ${count === 1 ? w[0] : w[1]}` : `${short(key)}: ${n(count)}`;
+};
 
 /** An object holds more keys than this: the count goes into the place ("(412 keys)"). */
 const MANY_KEYS = 20;
@@ -125,6 +141,15 @@ function jsonProgress(json: string): AnswerProgress {
   };
   const sofar = sections.length ? sections.map(describe).join(' · ')
     : root?.kind === 'arr' ? `${n(root.count)} ${root.count === 1 ? 'item' : 'items'}` : 'starting';
+  // the same in words: "3 changes (2 added, 1 to the form) · 222 lines of code"
+  const say = (s: Section): string => {
+    const f = s.frame;
+    if (!f) return s.lines > 0 ? `${n(s.lines + 1)} lines of ${s.key === 'code' ? 'code' : short(s.key)}` : short(s.key);
+    if (f.kind === 'obj') return `${short(s.key)} (${n(f.count)} ${f.count === 1 ? 'part' : 'parts'})`;
+    const kinds = [...s.ops].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${n(v)} ${OP_WORDS[k] ?? short(k)}`).join(', ');
+    return `${plural(f.count, s.key)}${kinds ? ` (${kinds})` : ''}`;
+  };
+  const sofarShown = sections.length ? sections.map(say).join(' · ') : sofar;
   // the place: each object's last key and each array's item number, from the root inwards
   const parts: string[] = [];
   const inner = stack[stack.length - 1];
@@ -135,5 +160,14 @@ function jsonProgress(json: string): AnswerProgress {
     else if (f.lastKey !== null) parts.push(short(f.lastKey));
   }
   const many = inner?.kind === 'obj' && inner.count > MANY_KEYS ? ` (${n(inner.count)} keys)` : '';
-  return { sofar, at: stack.length ? `${parts.join(' › ') || 'start'}${many}` : 'done' };
+  // the place in words: an item of a known section is named by it ("change 3 › props"), the root key as the section
+  const words: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const item = /^item (.+)$/.exec(parts[i]);
+    const w = item && i > 0 ? SECTION_WORDS[parts[i - 1]] : undefined;
+    if (w) words[words.length - 1] = `${w[0]} ${item![1]}`;
+    else words.push(i === 0 && parts[i] === 'code' ? 'writing the code' : parts[i]);
+  }
+  const at = stack.length ? `${parts.join(' › ') || 'start'}${many}` : 'done';
+  return { sofar, at, shown: { sofar: sofarShown, at: stack.length ? `${words.join(' › ') || 'starting'}${many}` : 'done' } };
 }

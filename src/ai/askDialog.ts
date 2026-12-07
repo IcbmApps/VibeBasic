@@ -192,7 +192,10 @@ export class WaitWindow {
   /** What the owner of a kept window shows above the steps (Improve's goal, round and log). */
   private top: HTMLElement | null = null;
 
-  constructor(readonly doc: Document, private readonly info?: WaitInfo, private readonly signal?: AbortSignal) {}
+  constructor(readonly doc: Document, private info?: WaitInfo, private readonly signal?: AbortSignal) {}
+
+  /** A window made before the server was known (the AI Wizard's) learns it from the first conversation. */
+  useInfo(info: WaitInfo): void { this.info ??= info; }
 
   get isOpen(): boolean { return this.ui !== null; }
 
@@ -201,7 +204,12 @@ export class WaitWindow {
    * VibeBasic's own work between them (Improve the Program) stays in one window instead of a dialog for each step. Cancel still
    * closes it (the step in progress answers 'cancel'); `release` ends the keeping and closes it.
    */
-  keep(top: HTMLElement | null = null): void { this.kept = true; this.top = top; }
+  keep(top: HTMLElement | null = null): void {
+    this.kept = true;
+    // an open window swaps its top part now (Improve's goal and log comes and goes in the AI Wizard's window)
+    if (this.ui && this.top !== top) { this.top?.remove(); if (top) this.steps.el.before(top); }
+    this.top = top;
+  }
   release(): void { this.kept = false; this.close(); }
 
   /**
@@ -447,6 +455,8 @@ export async function exclusive(ide: IdeState, task: () => Promise<void>): Promi
 /** `o.prompt`: asks for the request instead of the plain prompt dialog (the AI Wizard's dialog); null cancels.
  *  `o.afterApply`: runs, still as part of this request, once a form-mode proposal was applied (the wizard's run and fix). */
 export interface AskAiOptions { prompt?: () => Promise<string | null>;
+  /** A kept window every step runs in, from connecting to the end (the AI Wizard's), instead of dialogs of their own. */
+  window?: WaitWindow;
   /** After the form proposal was applied; `plan`: the AI Wizard's plan, when one was made (its test cases are run). */
   afterApply?: (itemId: string, settings: AiSettings, plan?: WizardPlan) => Promise<void>;
   /** The AI Wizard: plan the program before building it when the Effort says so (EffortProfile.plan). */
@@ -539,13 +549,14 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
   const prompt = customPrompt ?? request?.prompt;
   if (!prompt) { probe.abort(); return false; }
   // a modal dialog from here on, until the conversation's own dialogs take over
-  const hold = holdDialog(doc, `Connecting to ${stored.model}...`);
+  const hold = o.window ? o.window.holdFor(`Connecting to ${stored.model}...`) : holdDialog(doc, `Connecting to ${stored.model}...`);
   try {
     let settings = await Promise.race([Promise.all([withDetected(stored, detecting), limit]).then(([s, n]) => (n ? { ...s, contextTokens: n } : s)), hold.result.then(() => null)]);
     // cancelled, or the IDE changed meanwhile (another project, the program started, the code window closed)
     if (!settings || hold.cancelled() || ide.mode !== mode || ide.project !== project || (codeMode && ui.codeWindowFor(itemId) !== codeWin)) return false;
     // the Effort sets the thinking level and the least output budget; what the dialog picked for this request wins
     settings = withEffort(settings, request ? request.effort : o.effort?.(), request?.thinking);
+    o.window?.useInfo(waitInfoFor(backend, settings));
     // pictures stay on for a request with a form picture or references, and for a game form, whose reports may bring pictures of the game
     const gamePictures = stored.formPicture !== 'off' && !!gameFormOf(project, itemId);
     if (request) settings = { ...settings, formPicture: request.formPicture || request.references.length || gamePictures ? undefined : 'off',
@@ -555,7 +566,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     // the AI Wizard at Thorough or Maximum plans first; a plan that failed leaves the request as it was
     let plan: WizardPlan | undefined;
     if (o.plan && !codeMode && effortProfile(settings.effort).plan) {
-      const planned = await planProgram({ ide, backend, settings, doc, hold }, prompt);
+      const planned = await planProgram({ ide, backend, settings, doc, hold, shared: o.window }, prompt);
       if (planned === 'cancel' || ide.project !== project) return false;
       plan = planned ?? undefined;
     }
@@ -563,7 +574,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan, noPreview: o.noPreview,
-      gamePictures,
+      gamePictures, window: o.window,
       ...(run ? { runText: runContextText(run) } : {}),
       ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
@@ -573,7 +584,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
 }
 
 async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: { settings: AiSettings; hold: Hold; project: IdeState['project']; itemId: string;
-  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean; noPreview?: boolean;
+  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean; noPreview?: boolean; window?: WaitWindow;
   /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string;
   /** The user pressed Ask AI Again after the game did the same as before (askAi opens the request dialog again). */ askedAgain?: () => void;
   /** "Send form picture" is not Off: a model that sees pictures gets pictures of the game with the game reports (gameShot.ts). */ gamePictures?: boolean }): Promise<boolean> {
@@ -677,7 +688,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     if (played?.complaint || signal.aborted || !debugVerify) return played;
     return (await debugVerify(proposed, signal)) ?? played;
   } : undefined;
-  const session: AiSession = { ide, backend, settings, doc, hold, request, prepare, planned: o.planned };
+  const session: AiSession = { ide, backend, settings, doc, hold, request, prepare, planned: o.planned, shared: o.window };
   // an applied answer to the request dialog is remembered (not the AI Wizard's: its prompt describes a whole program)
   const remember = (changed: string[], cause?: string) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed, new Date(), cause); };
   const applied = codeMode

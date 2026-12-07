@@ -596,7 +596,8 @@ function runPanel(info: string, log: readonly string[], t0: number): { el: HTMLE
  * the run starts with; `o.title`: the title of the message box at the end.
  */
 export async function runImprove(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document, c: ImproveChoices,
-  o: { suite?: readonly PlanTest[]; title?: string; /** No closing message box: the summary is returned (the AI Wizard). */ quiet?: boolean } = {}): Promise<ImproveResult & { summary: string }> {
+  o: { suite?: readonly PlanTest[]; title?: string; /** No closing message box: the summary is returned (the AI Wizard). */ quiet?: boolean;
+    /** A kept window to run in (the AI Wizard's), which stays up afterwards, instead of one of its own. */ window?: WaitWindow } = {}): Promise<ImproveResult & { summary: string }> {
   const t0 = Date.now();
   const deadline = c.minutes > 0 ? t0 + c.minutes * 60_000 : Infinity;
   const timeLimit = deadline === Infinity ? undefined : new AbortController();
@@ -619,8 +620,11 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   const game = () => gameFormOf(ide.project, c.formId);
   // one window for the whole run
   panel = runPanel(info, log, t0);
-  const win = new WaitWindow(doc, waitInfoFor(backend, settings), signal);
+  const win = o.window ?? new WaitWindow(doc, waitInfoFor(backend, settings), signal);
+  win.useInfo(waitInfoFor(backend, settings));
   win.keep(panel.el);
+  /** The end of the run: its own window goes, a borrowed one stays up without the run's part. */
+  const done = () => { if (o.window) win.keep(null); else win.release(); };
   /** Runs `task` in the run's window; 'cancel' when its Cancel was pressed. */
   const phase = async <T>(title: string, now: string, task: (signal: AbortSignal, step: (t: string) => void) => Promise<T>): Promise<T | 'cancel'> => {
     if (deadlineReached()) return 'cancel';
@@ -800,7 +804,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   const timer = timeLimit && setTimeout(() => timeLimit.abort(), Math.max(0, deadline - Date.now()));
   let r: ImproveResult;
   try { r = await improveLoop(ide, c, steps, { log: say, suite: o.suite, deadlineReached }); }
-  catch (e) { win.release(); panel.dispose(); throw e; }
+  catch (e) { done(); panel.dispose(); throw e; }
   finally { clearTimeout(timer); }
   lastNotes = r.notes;
   await writeReport().catch(e => saveFailed('Could not save report.html', e));
@@ -814,6 +818,6 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
     win.steps.set([]);
     await win.ask(summary, [{ label: 'OK', value: 'ok', default: true, cancel: true }]);
   }
-  win.release();
+  done();
   return { ...r, summary };
 }

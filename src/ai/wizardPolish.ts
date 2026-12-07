@@ -2,6 +2,7 @@
 // wizard's own request. The rounds plan their steps with test cases, try each one and undo what breaks the program; the plan's
 // test cases that passed after the build go into the run's suite, so no round may break them. At Effort Maximum each round
 // makes as many attempts as Maximum writes answers, and the best one that runs and passes is kept.
+import type { WaitWindow } from './askDialog';
 import { effortProfile, type EffortLevel } from './effortLevels';
 import { MAX_FORKS, MAX_ROUNDS, type ImproveChoices, type PlanSize } from './improve';
 import type { RunAndFixResult } from './runAndFix';
@@ -46,10 +47,18 @@ export function polishSuite(tests: readonly PlanTest[], tried: RunAndFixResult |
  * The AI Wizard's one question, at the very end: what it did (the build, the try and the improvement rounds, each as its own
  * part) and whether to keep it. 'undo' takes all of it back. Until here the wizard ran without stopping.
  */
+export const WIZARD_DONE_NOTE = 'Keep it to go on working on the program (Edit > Undo still takes back each step), or Undo All to take back everything the AI Wizard did.';
+/** wizardDone in the AI Wizard's own window, where the whole run took place: the end shows there instead of in a new dialog. */
+export async function wizardDoneIn(win: WaitWindow, parts: readonly string[]): Promise<'keep' | 'undo'> {
+  win.steps.set([]);
+  const v = await win.ask(`${parts.filter(Boolean).join('\n\n')}\n\n${WIZARD_DONE_NOTE}`,
+    [{ label: 'Keep', value: 'keep', default: true, cancel: true }, { label: 'Undo All', value: 'undo' }]);
+  return v === 'undo' ? 'undo' : 'keep';
+}
 export async function wizardDone(doc: Document, parts: readonly string[]): Promise<'keep' | 'undo'> {
   const text = h('div', { class: 'aiw-done', role: 'document' }, parts.filter(Boolean).join('\n\n'));
   const content = h('div', {}, text,
-    h('p', { class: 'aiw-done-note' }, 'Keep it to go on working on the program (Edit > Undo still takes back each step), or Undo All to take back everything the AI Wizard did.'));
+    h('p', { class: 'aiw-done-note' }, WIZARD_DONE_NOTE));
   const v = await showDialog98(doc, { title: 'AI Wizard', content,
     buttons: [{ label: 'Keep', value: 'keep', default: true, cancel: true }, { label: 'Undo All', value: 'undo' }] });
   return v === 'undo' ? 'undo' : 'keep';

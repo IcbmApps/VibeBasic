@@ -397,9 +397,10 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
  */
 export async function runAndFixAndReport(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document,
   o: { title?: string; always?: boolean; tests?: readonly PlanTest[]; request?: string; onDropped?: (test: PlanTest) => void;
-    /** No message box: what it would say goes into the result's `report` (the AI Wizard says it all at the end). */ quiet?: boolean } = {}): Promise<RunAndFixResult & { report?: string }> {
+    /** No message box: what it would say goes into the result's `report` (the AI Wizard says it all at the end). */ quiet?: boolean;
+    /** A kept window to work in (the AI Wizard's) instead of dialogs of its own. */ window?: WaitWindow } = {}): Promise<RunAndFixResult & { report?: string }> {
   const events: string[] = [];
-  const r = await runAndFix(ide, backend, settings, doc, { onEvent: e => events.push(e), tests: o.tests, request: o.request, onDropped: o.onDropped });
+  const r = await runAndFix(ide, backend, settings, doc, { onEvent: e => events.push(e), tests: o.tests, request: o.request, onDropped: o.onDropped, window: o.window });
   const steps = events.length ? `\n\nWhat happened:\n${events.map(e => `- ${e}`).join('\n')}` : '';
   const fixes = r.fixed === 1 ? 'one run-time error' : `${r.fixed} run-time errors`;
   const undo = r.fixed ? ' (Edit > Undo takes the fixes back)' : '';
