@@ -492,6 +492,7 @@ export class GameControl implements RichControl {
       await this.collide();
       this.camera();
       this.emit();
+      this.h.flush?.();   // the window is waiting for this frame: not at the next timed flush, which a busy tick holds up
     } finally {
       this.tickEdges = null;
       this.busy = false;

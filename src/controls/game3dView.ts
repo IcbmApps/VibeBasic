@@ -10,7 +10,7 @@ import { FrameQueue, drawScreenOps, gameInput, lerp, lerpAngle, type GameInput, 
 import { Raster3D, type Texture } from './raster3d';
 import type { Ctx, Renderer } from './render';
 
-interface PaintState { sample: Sample<Game3DFrame> | null; width: number; height: number; dpr: number }
+interface PaintState { sample: Sample<Game3DFrame> | null; width: number; height: number; dpr: number; aim?: string }
 
 /** The objects of a moment between frames a and b (k: 0 at a, 1 at b). */
 export function between(a: Game3DFrame, b: Game3DFrame, k: number): { cam: number[]; objects: FrameObject[] } {
@@ -70,9 +70,20 @@ export function game3dView(c: Ctx): Renderer {
     const win = c.el.ownerDocument.defaultView ?? window;
     input = gameInput(c, canvas, logical, acceptsInput);
     painted = null;
-    // MouseDX / MouseDY: every move over the game; with MouseLook a click also holds the pointer (pointer lock; Esc lets it go)
+    // MouseDX / MouseDY: every move over the game; with MouseLook a click holds the pointer (pointer lock; Esc lets it go), and
+    // only the moves while it is held count, so a free pointer crossing the game does not turn the view
     const cv = canvas;
-    const onMove = (e: MouseEvent): void => { if (acceptsInput()) { lookDx += e.movementX || 0; lookDy += e.movementY || 0; } };
+    let lookSent = 0;
+    const sendLook = (): void => {
+      if (lookDx || lookDy) { c.fire('vbuseraction', { verb: 'look', dx: lookDx, dy: lookDy }); lookDx = 0; lookDy = 0; }
+      lookSent = performance.now();
+    };
+    const onMove = (e: MouseEvent): void => {
+      if (!acceptsInput() || (c.bool('MouseLook') && !locked())) return;
+      lookDx += e.movementX || 0; lookDy += e.movementY || 0;
+      // sent at once (the next Tick may come before the next paint), at most every 4 ms for a fast mouse; the rest at the paint
+      if (performance.now() - lookSent >= 4) sendLook();
+    };
     const onDown = (): void => {
       if (!acceptsInput() || !c.bool('MouseLook') || locked()) return;
       try { void (cv.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* not offered here */ }
@@ -87,7 +98,7 @@ export function game3dView(c: Ctx): Renderer {
     const loop = (): void => {
       raf = win.requestAnimationFrame(loop);
       input?.flushMove();
-      if (lookDx || lookDy) { c.fire('vbuseraction', { verb: 'look', dx: lookDx, dy: lookDy }); lookDx = 0; lookDy = 0; }
+      sendLook();
       paint();
     };
     raf = win.requestAnimationFrame(loop);
@@ -144,12 +155,14 @@ export function game3dView(c: Ctx): Renderer {
     const width = Math.round(cw * dpr), height = Math.round(ch * dpr);
     const resized = canvas.width !== width || canvas.height !== height;
     const p = queue.pick();
+    // looking with the held pointer: the view turns as the newest frame says, not a tick and a half behind as the rest plays
+    const aim = locked() ? queue.latest() : null;
     const prev = painted?.sample;
     if (!dirty && !resized && painted?.width === cw && painted.height === ch && painted.dpr === dpr
-      && prev?.a.content === p?.a.content && prev?.b.content === p?.b.content && prev?.k === p?.k) return;
+      && prev?.a.content === p?.a.content && prev?.b.content === p?.b.content && prev?.k === p?.k && painted.aim === aim?.content) return;
 
     dirty = false;
-    painted = { sample: p, width: cw, height: ch, dpr };
+    painted = { sample: p, width: cw, height: ch, dpr, aim: aim?.content };
     if (resized) { canvas.width = width; canvas.height = height; }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#000';
@@ -165,7 +178,8 @@ export function game3dView(c: Ctx): Renderer {
     view = { x: (cw - sw * k) / 2, y: (ch - sh * k) / 2, k };
     const l = lowRes(sw, sh);
     if (l) {
-      const { cam, objects } = between(p.a.f, f, p.k);
+      const now = between(p.a.f, f, p.k), objects = now.objects;
+      const cam = aim && aim.f !== f ? [...now.cam.slice(0, 3), aim.f.cam[3], aim.f.cam[4], now.cam[5]] : now.cam;
       l.raster.render({ cam, env: f.env, objects }, texture);
       l.g.putImageData(l.image, 0, 0);
       g.imageSmoothingEnabled = false;

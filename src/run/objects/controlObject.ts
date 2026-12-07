@@ -392,6 +392,7 @@ export class ControlObject implements VBObject, DataConsumer {
       props: this.props, name: this.def.name,
       raise: (event, args) => this.ctx.raise?.(this, event, args) ?? Promise.resolve(),
       send: p => this.send(p),
+      flush: () => this.queue.flush(),
       openMedia: (path, mime) => {
         const o = this.ctx.openMedia;
         return o ? o(path, mime) : Promise.reject(new VBRuntimeError(53));

@@ -15,6 +15,8 @@ export interface RichHost {
   raise(event: string, args: VBRef[]): Promise<void>;
   /** Sends `props` (already stored in `props`) to the window. */
   send(props: Record<string, PropValue>): void;
+  /** Sends what is queued now instead of at the next flush (a game's frame, which the window is waiting for). */
+  flush?(): void;
   /** Opens a file of the program (relative to App.Path) for the window to play: never the bytes in a patch (see mediaSource.ts).
    *  Rejects with error 53 when it is missing, or an Error when it cannot be played (too big). */
   openMedia(path: string, mime: string): Promise<OpenedMedia>;

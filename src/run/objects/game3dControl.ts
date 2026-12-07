@@ -107,6 +107,35 @@ function bounds(t: Thing): Bounds {
   return { x: p.x, y: p.y, z: p.z, hx, hy, hz, ball };
 }
 
+const GRID_CELL = 8;
+/** A wall spread over more cells than this is checked against everything (a big floor) instead of filling the grid. */
+const GRID_MAX_CELLS = 64;
+
+/**
+ * The Solid boxes in a grid over X and Z: `near(b)` gives, in ascending order, the index of every box whose X and Z range overlaps
+ * b's (and a few more), so an object is tested against the walls around it, not every wall of the world.
+ */
+export function wallGrid(boxes: readonly Bounds[]): (b: Bounds) => number[] {
+  const cells = new Map<string, number[]>();
+  const always: number[] = [];
+  const cell = (v: number): number => Math.floor(v / GRID_CELL);
+  boxes.forEach((w, i) => {
+    const x0 = cell(w.x - w.hx), x1 = cell(w.x + w.hx), z0 = cell(w.z - w.hz), z1 = cell(w.z + w.hz);
+    if (!Number.isFinite(x0 + x1 + z0 + z1) || (x1 - x0 + 1) * (z1 - z0 + 1) > GRID_MAX_CELLS) { always.push(i); return; }
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const k = `${x},${z}`, l = cells.get(k);
+      if (l) l.push(i); else cells.set(k, [i]);
+    }
+  });
+  return b => {
+    const x0 = cell(b.x - b.hx), x1 = cell(b.x + b.hx), z0 = cell(b.z - b.hz), z1 = cell(b.z + b.hz);
+    if (!Number.isFinite(x0 + x1 + z0 + z1) || (x1 - x0 + 1) * (z1 - z0 + 1) > GRID_MAX_CELLS) return boxes.map((_, i) => i);
+    const found = new Set(always);
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const i of cells.get(`${x},${z}`) ?? []) found.add(i);
+    return [...found].sort((p, q) => p - q);
+  };
+}
+
 function overlap(a: Bounds, b: Bounds): boolean {
   if (a.ball && b.ball) return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < a.hx + b.hx;
   if (a.ball || b.ball) {
@@ -444,6 +473,7 @@ export class Game3DControl implements RichControl {
       await this.collide();
       this.camera(dt);
       this.emit();
+      this.h.flush?.();   // the window is waiting for this frame: not at the next timed flush, which a busy tick holds up
     } finally {
       this.tickEdges = null;
       this.tickLook = null;
@@ -502,11 +532,15 @@ export class Game3DControl implements RichControl {
     }
     if (!walls.length) return [];
     const boxes = walls.map(bounds);
+    const near = wallGrid(boxes);
     const pairs: [Thing, Thing][] = [];
     for (const t of this.things) {
       if (t.solid || t.parent || !t.visible || t.kind === SHAPE.plane || t.ground) continue;
-      for (let i = 0; i < walls.length; i++) {
-        const s = walls[i], b = bounds(t), w = boxes[i];
+      // the walls in order, as before, but only those near it (a push moves it: then those near its new place join)
+      let b = bounds(t);
+      let todo = near(b);
+      for (let k = 0; k < todo.length; k++) {
+        const i = todo[k], s = walls[i], w = boxes[i];
         const px = b.hx + w.hx - Math.abs(b.x - w.x), py = b.hy + w.hy - Math.abs(b.y - w.y), pz = b.hz + w.hz - Math.abs(b.z - w.z);
         if (px > 0 && pz > 0 && py <= 0 && py > -0.02 && b.y > w.y) t.onGround = true;   // standing on it
         if (px <= 0 || py <= 0 || pz <= 0) continue;
@@ -527,6 +561,11 @@ export class Game3DControl implements RichControl {
           if (dir * t.vz < 0) t.vz = 0;
         }
         pairs.push(s.id < t.id ? [s, t] : [t, s]);
+        b = bounds(t);
+        const rest = todo.slice(k + 1);
+        for (const j of near(b)) if (j > i) rest.push(j);
+        todo = [i, ...[...new Set(rest)].sort((p, q) => p - q)];
+        k = 0;
       }
     }
     return pairs;

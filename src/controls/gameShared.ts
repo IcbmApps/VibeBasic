@@ -127,6 +127,9 @@ export class FrameQueue<F extends Timed> {
     while (this.frames.length > 6) this.frames.shift();
   }
 
+  /** The newest frame that arrived (what the session last worked out), not delayed for smooth play. */
+  latest(): Arrived<F> | null { return this.frames[this.frames.length - 1] ?? null; }
+
   pick(now = performance.now()): Sample<F> | null {
     const frames = this.frames;
     if (!frames.length) return null;
