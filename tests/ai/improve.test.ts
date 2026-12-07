@@ -524,3 +524,12 @@ test('a second game view over the first, or a second SoundFX, is a problem of th
     'The form already has Sfx1 (a SoundFX); your answer adds Sfx2. Use Sfx1 and do not add Sfx2.',
   ]);
 });
+
+test('didStep: a generated change list is judged by the words the round brought into the code', async () => {
+  const { newWords } = await import('../../src/ai/improve');
+  const gen = 'Set Game3D1.Width = 9000; Replace code: Form_Load';
+  const step = 'Add road lane markings (white dashed center lines)';
+  expect(didStep(step, gen, newWords('Sub Form_Load()\nEnd Sub', 'Sub Form_Load()\nMe.Width = 9000\nEnd Sub'))).toBe(false);
+  expect(didStep(step, gen, newWords('Sub Form_Load()\nEnd Sub', 'Sub Form_Load()\nAddLaneMarkings\nEnd Sub\nSub AddLaneMarkings()\nEnd Sub'))).toBe(true);
+  expect(didStep(step, gen)).toBe(true);   // nothing known about the code: as before
+});

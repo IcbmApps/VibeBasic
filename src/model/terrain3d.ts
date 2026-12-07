@@ -1,4 +1,4 @@
-// Terrain for Game3DView: a heightmap ground in PlayStation-1 style, from a look such as
+// Terrain for Game3DView (kind=flat is taken as the flattest hills): a heightmap ground in PlayStation-1 style, from a look such as
 //   "terrain:100x100:kind=hills,height=12,seed=4,water=2"
 // W x D in world units; height is the highest point above the terrain's Y (its lowest level, unlike other shapes whose Y is the
 // centre); water= puts a water surface at that height. Kinds: hills, mountains, island (water around unless water= says otherwise),
@@ -49,7 +49,11 @@ export function parseTerrain(spec: string, random: () => number = Math.random): 
     if (!SETTINGS.includes(key)) return `"${spec.trim()}": terrain has no setting "${k}"; it has ${SETTINGS.join(', ')}. Use ${TERRAIN_FORM}.`;
     set[key] = v;
   }
-  const kind = (set.kind ?? 'hills').toLowerCase() as TerrainKind;
+  // "flat" (live 2026-12-07, a city on "kind=flat"): the flattest hills, unless a height is given
+  const asked = (set.kind ?? 'hills').toLowerCase();
+  const flat = /^(?:flat|plain|plains|flatland|level|ground)$/.test(asked);
+  const kind = (flat ? 'hills' : asked) as TerrainKind;
+  if (flat && set.height === undefined) set.height = '0.5';
   if (!TERRAIN_KINDS.includes(kind)) return `"${spec.trim()}": there is no terrain kind "${set.kind}"; use ${TERRAIN_KINDS.join(', ')}.`;
   const n = (k: string, def: number): number | string => {
     if (set[k] === undefined) return def;

@@ -226,17 +226,25 @@ const STOP_WORDS = new Set(['the', 'and', 'with', 'that', 'this', 'from', 'into'
   'every', 'when', 'than', 'them', 'they', 'their', 'its', 'add', 'added', 'adds', 'new', 'now', 'use', 'uses', 'same', 'one', 'all', 'not', 'for']);
 /** The words of a text that say what it is about: three letters or more, cut to five (colour, colours, coloured are one). */
 const keyWords = (text: string): Set<string> =>
-  new Set((text.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && w.length >= 3).map(w => w.slice(0, 5)));
+  new Set((text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && w.length >= 3).map(w => w.slice(0, 5)));
 /**
  * Whether what a round did (its own description) is about its plan step: they share a key word (live 2026-12-07: "Align the HUD
  * into one tidy panel" came back as "Removed the duplicate game and sound controls", and the panel was never made).
  */
-export function didStep(title: string, what: string): boolean {
+export function didStep(title: string, what: string, added?: ReadonlySet<string>): boolean {
   // VibeBasic's own list of the changes (describeOps: "Add code: Form_Load; Set Form.Caption = ..."), when the model wrote no
-  // summary: it does not say what the change is about, so it is not taken for another one (an unchanged code is skipsStep's)
-  if (what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code)$/.test(p.trim()))) return true;
+  // summary: it does not say what the change is about, so the words the round brought into the code say it instead (live
+  // 2026-12-07: "Add road lane markings" came back as "Set Game3D1.Width = 9000; Replace code: Form_Load", with no markings)
+  if (what.split('; ').every(p => /^(?:Add \w+ \S+|Delete \S+|Set \S+\.\w+ = .*|(?:Add|Replace) code: .*|Change code)$/.test(p.trim()))) {
+    return !added || [...keyWords(title)].some(w => added.has(w));
+  }
   const done = keyWords(what);
   return [...keyWords(title)].some(w => done.has(w));
+}
+/** The key words of the code after a round that were not in it before (what the round brought in). */
+export function newWords(before: string, after: string): Set<string> {
+  const old = keyWords(before);
+  return new Set([...keyWords(after)].filter(w => !old.has(w)));
 }
 /** The round's request again, after an attempt that did not do its step. */
 export const stepNotDone = (title: string, what: string): string =>
@@ -383,7 +391,10 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       best = `attempt ${chosen + 1} of ${cands.length}`;
     }
     const start = ide.stack.depth;
+    const codeOf = () => ide.project.forms.find(f => f.id === c.formId)?.code ?? '';
+    const before = codeOf();
     steps.apply(pick, round);
+    const added = newWords(before, codeOf());
     const what = pick.what;
     log(`Round ${round}: ${what}${best ? ` (${best})` : ''}`);
     const keep = async (parts: string[] = []) => {
@@ -393,7 +404,7 @@ export async function improveLoop(ide: IdeState, c: ImproveChoices, steps: Impro
       notes.push({ round, outcome: 'kept', what: what + (note ? ` (${note})` : ''), ...(item ? { item: item.title } : {}) });
       log(`Round ${round}: kept${note ? ` (${note})` : ''}.`);
       // a round that did something else than its step keeps its change, and the step comes back next (once)
-      if (item && !didStep(item.title, what) && !putBack.has(item.title)) {
+      if (item && !didStep(item.title, what, added) && !putBack.has(item.title)) {
         putBack.add(item.title);
         plan.unshift(item);
         log(`Round ${round}: its step was not done ("${short(item.title, 80)}"); it comes next.`);
