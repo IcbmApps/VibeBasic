@@ -499,3 +499,12 @@ test('Return without GoSub is reported; with a GoSub in the procedure it is fine
   expect(validateCode('Private Sub Tick()\n    GoSub Step1\n    Exit Sub\nStep1:\n    y = 1\n    Return\nEnd Sub', { moduleName: 'Form1', form: null })
     .some(x => /Return without GoSub/.test(x))).toBe(false);
 });
+
+test('key names VB6 does not have are told by their VB6 name; the numpad and F13-F16 are known', () => {
+  const p = project();
+  const mod = (code: string) => validateCode(`Option Explicit\nSub Main()\n    Dim k As Integer\n${code}\nEnd Sub`, { moduleName: 'Module2', form: null, project: p });
+  expect(mod('    k = vbKeyLShift')).toEqual(['Variable not defined: vbKeyLShift (VB6 calls that key vbKeyShift)']);
+  expect(mod('    k = vbKeyNext')).toEqual(['Variable not defined: vbKeyNext (VB6 calls that key vbKeyPageDown)']);
+  expect(mod('    k = vbKeyNumpad5 + vbKeyF16 + vbKeyAdd + vbKeyPause')).toEqual([]);
+  expect(mod('    k = vbKeyWhatever')[0]).toMatch(/^Variable not defined: vbKeyWhatever \(VB6 has vbKeyA to vbKeyZ/);
+});

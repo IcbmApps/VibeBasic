@@ -334,6 +334,21 @@ interface Checker {
   globalProcs: Map<string, ProcDecl | null>;
 }
 
+/** Key names from other languages that VB6 has under another name (live 2026-12-07: vbKeyLShift, vbKeyNext and vbKeyPrior,
+ *  each a round of its own). */
+const KEY_NAMES: Record<string, string> = {
+  vbkeylshift: 'vbKeyShift', vbkeyrshift: 'vbKeyShift', vbkeylcontrol: 'vbKeyControl', vbkeyrcontrol: 'vbKeyControl', vbkeyctrl: 'vbKeyControl',
+  vbkeyalt: 'vbKeyMenu', vbkeylmenu: 'vbKeyMenu', vbkeyrmenu: 'vbKeyMenu', vbkeynext: 'vbKeyPageDown', vbkeyprior: 'vbKeyPageUp',
+  vbkeyenter: 'vbKeyReturn', vbkeyesc: 'vbKeyEscape', vbkeybackspace: 'vbKeyBack', vbkeydel: 'vbKeyDelete', vbkeycapslock: 'vbKeyCapital',
+};
+/** What an unknown vbKey name is called in VB6, or the key names VB6 has. */
+export function keyHint(name: string): string {
+  if (!/^vbkey/i.test(name)) return '';
+  const same = KEY_NAMES[name.toLowerCase()];
+  return same ? ` (VB6 calls that key ${same})`
+    : ' (VB6 has vbKeyA to vbKeyZ, vbKey0 to vbKey9, vbKeyF1 to vbKeyF16, vbKeyNumpad0 to vbKeyNumpad9, vbKeyShift, vbKeyControl, vbKeyMenu for Alt, vbKeyReturn, vbKeyEscape, vbKeySpace, vbKeyBack, vbKeyTab, the arrows vbKeyLeft/Up/Right/Down, vbKeyPageUp, vbKeyPageDown, vbKeyHome, vbKeyEnd, vbKeyInsert, vbKeyDelete; Shift has no left and right)';
+}
+
 function checkProc(c: Checker, p: ProcDecl): void {
   const { declared, implicit } = procNames(p);
   const objects = knownObjects(p, c.controls, c.module);
@@ -345,7 +360,7 @@ function checkProc(c: Checker, p: ProcDecl): void {
     const k = lc(name);
     if (!c.namesKnown || !c.optionExplicit || known(k) || reportedNames.has(k)) return;
     reportedNames.add(k);
-    c.report(`Variable not defined: ${name}`);
+    c.report(`Variable not defined: ${name}${keyHint(name)}`);
   };
   const callName = (name: string) => {
     const k = lc(name);

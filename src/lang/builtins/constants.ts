@@ -55,7 +55,15 @@ group({
 });
 for (let i = 0; i < 26; i++) c('vbKey' + String.fromCharCode(65 + i), 65 + i);
 for (let i = 0; i < 10; i++) c('vbKey' + i, 48 + i);
-for (let i = 1; i <= 12; i++) c('vbKeyF' + i, 111 + i);
+for (let i = 1; i <= 16; i++) c('vbKeyF' + i, 111 + i);
+// the rest of VB6's KeyCodeConstants
+group({
+  vbKeyLButton: 1, vbKeyRButton: 2, vbKeyCancel: 3, vbKeyMButton: 4, vbKeyClear: 12, vbKeyPause: 19, vbKeyCapital: 20,
+  vbKeySelect: 41, vbKeyPrint: 42, vbKeyExecute: 43, vbKeySnapshot: 44, vbKeyHelp: 47,
+  vbKeyMultiply: 106, vbKeyAdd: 107, vbKeySeparator: 108, vbKeySubtract: 109, vbKeyDecimal: 110, vbKeyDivide: 111,
+  vbKeyNumlock: 144, vbKeyScrollLock: 145,
+});
+for (let i = 0; i < 10; i++) c('vbKeyNumpad' + i, 96 + i);
 
 // Shift masks and mouse buttons (event arguments)
 group({ vbShiftMask: 1, vbCtrlMask: 2, vbAltMask: 4, vbLeftButton: 1, vbRightButton: 2, vbMiddleButton: 4 });

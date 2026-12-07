@@ -70,7 +70,9 @@ export async function tryProgram(project: Project, base: Backend, doc: Document,
     const boxes = form.controls.filter(c => c.type === 'TextBox');
     const buttons = form.controls.filter(c => c.type === 'CommandButton' && !CLOSING.test(`${caption(c)} ${c.name}`));
     for (const v of o.values ?? TRY_VALUES) {
-      const typed = `with ${JSON.stringify(v)} typed into ${boxes.length ? 'every text box' : 'nothing'}`;
+      // without text boxes the buttons are clicked once, and nothing is said about typing
+      if (!boxes.length && v !== (o.values ?? TRY_VALUES)[0]) break;
+      const typed = boxes.length ? `with ${JSON.stringify(v)} typed into every text box` : '';
       const typing = boxes.length ? `Typing ${JSON.stringify(v)} into ${boxes.length === 1 ? 'the text box' : `${boxes.length} text boxes`}` : '';
       if (typing) step(typing);
       for (const b of boxes) {
@@ -85,7 +87,7 @@ export async function tryProgram(project: Project, base: Backend, doc: Document,
         step(`${typing ? `${typing}, then c` : 'C'}licking ${caption(b) || b.name}`);
         await clickControl(t, form.name, b);
         await settle(pause);
-        const r = result(`${typed}, then clicking ${caption(b) || b.name}`);
+        const r = result(`${typed ? `${typed}, then ` : ''}clicking ${caption(b) || b.name}`);
         if (r) return r;
       }
     }
