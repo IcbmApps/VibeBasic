@@ -23,7 +23,14 @@
 /* a long message (Improve's round-by-round summary) scrolls in a sunken text box instead of making the window taller than the screen */
 .ai-wait-message.ai-wait-long .dlg98-message { align-items: flex-start; }
 .ai-wait-message.ai-wait-long .dlg98-text {
-  flex: 1 1 auto; min-width: 0; max-width: none; max-height: min(320px, 40vh); overflow-y: auto; padding: 3px 5px;
+  flex: 1 1 auto; min-width: 0; max-width: none; max-height: min(560px, 60vh); overflow-y: auto; padding: 3px 5px;
   background: #fff; color: #000; user-select: text; cursor: text;
   box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000;
 }
+
+/* at the end the robot, the numbers and the streamed answer have nothing more to show: the message takes their room, and in a
+   window the user sized it fills the height */
+.ai-wait-end .ai-wait-top, .ai-wait-end .ai-stream { display: none !important; }
+.ai-wait-end .ai-wait-long { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ai-wait-end .ai-wait-long .dlg98-message { flex: 1 1 auto; min-height: 0; }
+.dlg98-pinned .ai-wait-end .ai-wait-long .dlg98-text { max-height: none; align-self: stretch; min-height: 60px; }

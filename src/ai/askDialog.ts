@@ -305,7 +305,9 @@ export class WaitWindow {
    */
   async ask(prompt: string, buttons: DialogButton[], log = new StreamLog()): Promise<string> {
     const ui = this.open(log, '');
-    // the work is over: the robot and the bar stop, the message takes the label's place, the buttons replace Wrap up and Cancel
+    // the work is over: the robot and the bar stop, the message takes the label's place, the buttons replace Wrap up and Cancel;
+    // the robot, the numbers and the answer's text go (waitSteps.css), so the message has the room (live 2026-12-07: Improve's
+    // ten rounds scrolled in a box under a robot that was done)
     clearInterval(ui.timer);
     ui.anim.dispose();
     ui.panel.update([['Now:', 'Done'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
@@ -367,7 +369,7 @@ export class WaitWindow {
     if (!this.pinged) { this.pinged = true; void this.info?.ping?.().then(ms => { this.ping = ms; }, () => {}); }
     const labelEl = h('div', { class: 'ai-wait-label', title: label }, label);
     // the animation is as tall as the numbers beside it
-    const top = h('div', { style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px;min-width:0' }, panel.el, anim.el);
+    const top = h('div', { class: 'ai-wait-top', style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px;min-width:0' }, panel.el, anim.el);
     // A fixed width (waitSteps.css), so the dialog does not grow with a long label, step or number: the size grip makes it
     // bigger, and the box takes the room it gets (it keeps its place and size for the next request)
     const content = h('div', { class: 'ai-wait' }, top, ...(this.top ? [this.top] : []), this.steps.el, labelEl, bar, box);
