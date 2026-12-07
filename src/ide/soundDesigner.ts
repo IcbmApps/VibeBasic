@@ -2,25 +2,48 @@
 // sounds ("name|recipe" lines) and edits the selected one with a preset, sliders and the recipe text, kept in step both ways; Play
 // renders it (audio/synth.ts) and plays it here, the waveform shows it, Randomize and Mutate make variations, Export WAV writes
 // it. "Describe with AI" asks the configured AI for a few recipes (ai/soundPrompt.ts) to listen to and use. OK applies every
-// change as one undo step.
+// change as one undo step. Tools > Sound Designer opens it as a studio for the active form's SoundFX (adding Sfx1 when there is
+// none): sound effects and music side by side, music edited as notes (audio/notes.ts) or picked from the ready-made songs, and
+// the AI asked for either, with an Effort choice and live numbers while it works, as in the sprite designer.
 import type { Backend } from '../backend/backend';
 import type { FileSystemApi } from '../lang/fileio/fsApi';
 import { SilentOut, WebAudioOut, type AudioOut, type Voice } from '../audio/output';
 import {
   KEYS, mutateSpec, parseRecipe, presetSpec, PRESET_NAMES, PRESETS, randomRecipe, recipePreset, specRecipe, WAVES, type SoundSpec, type Wave,
 } from '../audio/recipe';
+import { isSong, SONG_NAMES, SONGS, songNotes } from '../audio/notes';
 import { checkSound, isMusic, renderSound } from '../audio/sound';
 import { renderSpec, SAMPLE_RATE } from '../audio/synth';
 import { encodeWav } from '../audio/wav';
 import { loadAiSettings } from '../ai/settings';
-import { askSmall } from '../ai/smallRequest';
-import { buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_VARIANTS, type SoundIdea } from '../ai/soundPrompt';
+import { EFFORT_LABELS, EFFORT_LEVELS } from '../ai/effortLevels';
+import { answerProgress } from '../ai/progress';
+import { askSmall, smallBudget, type SmallTune } from '../ai/smallRequest';
+import { buildMusicRequest, buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_EFFORT, SOUND_EFFORT_HINTS, type SoundIdea } from '../ai/soundPrompt';
+import { StreamLog } from '../ai/streamLog';
+import type { EffortLevel } from '../ai/types';
+import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
+import { addControlsCmd, compositeCmd, setPropertyCmd } from '../model/commands';
+import { CONTROL_TYPES, newControl } from '../model/controls';
+import type { IdeState } from './ideState';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import type { CustomEditor, CustomEditorEnv } from './imageListEditor';
 import './soundDesigner.css';
 
 const VB_OK_EXCL = 48;
+
+/** What Describe with AI makes (a sound effect or music) and its Effort, kept between designers and sessions. */
+const ASK_KEY = 'vibebasic.soundDesigner.ask';
+type AskKind = 'sound' | 'music';
+interface AskChoice { kind: AskKind; effort: EffortLevel }
+function loadAskChoice(): AskChoice {
+  try {
+    const v = JSON.parse(localStorage.getItem(ASK_KEY) ?? '{}') as Partial<AskChoice>;
+    return { kind: v.kind === 'music' ? 'music' : 'sound', effort: EFFORT_LEVELS.includes(v.effort!) ? v.effort! : 'normal' };
+  } catch { return { kind: 'sound', effort: 'normal' }; }
+}
+function saveAskChoice(c: AskChoice): void { try { localStorage.setItem(ASK_KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } }
 
 /** A slider of the designer: a setting, its range, and whether it moves on a log scale. */
 interface SliderDef { key: string; label: string; min: number; max: number; log?: boolean; step?: number }
@@ -118,11 +141,12 @@ class Preview {
       } catch { /* no sound */ }
       this.out = this.ctx ? new WebAudioOut(this.ctx) : new SilentOut();
     }
-    this.voice?.stop();
+    this.stop();
     this.voice = this.out.play(samples, { volume: 1, pan: 0, loop: false }, () => { this.voice = null; });
   }
+  stop(): void { this.voice?.stop(); this.voice = null; }
   close(): void {
-    this.voice?.stop();
+    this.stop();
     this.out?.close();
     void this.ctx?.close().catch(() => { /* closed */ });
     this.ctx = null; this.out = null;
@@ -157,7 +181,7 @@ async function writeFile(backend: Backend, path: string, bytes: Uint8Array): Pro
   try { await fs.fioWrite(id, 0, bytes); } finally { await fs.fioClose(id); }
 }
 
-export async function editSounds(env: CustomEditorEnv): Promise<void> {
+export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {}): Promise<void> {
   const { doc, backend } = env;
   const oldLines = Array.isArray(env.value) ? env.value.map(String) : [];
   const items: Item[] = itemsOf(oldLines);
@@ -166,7 +190,8 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
 
   // the list
   const list = h('div', { class: 'sd98-list', tabindex: '0', role: 'listbox', 'aria-label': 'Sounds' });
-  const add = h('button', { type: 'button' }, 'Add');
+  const add = h('button', { type: 'button', title: 'Add a sound effect' }, 'Add');
+  const addMusic = h('button', { type: 'button', title: 'Add music (a ready-made song to start from)' }, 'Music');
   const remove = h('button', { type: 'button' }, 'Remove');
   const name = h('input', { type: 'text', class: 'sd98-name', 'aria-label': 'Name' });
 
@@ -184,11 +209,39 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
   const play = h('button', { type: 'button', title: 'Play the sound (Space in the list)' }, 'Play');
   const randomize = h('button', { type: 'button', title: 'A random preset with random settings' }, 'Randomize');
   const mutate = h('button', { type: 'button', title: 'Change the settings a little' }, 'Mutate');
+  const stop = h('button', { type: 'button', title: 'Stop playing' }, 'Stop');
   const exportWav = h('button', { type: 'button' }, 'Export WAV...');
+  // music: the notes, or a ready-made song
+  const songSel = h('select', { 'aria-label': 'Song' }, h('option', { value: '' }, '(own notes)'),
+    ...SONG_NAMES.map(n => h('option', { value: n, title: SONGS[n].about }, n))) as HTMLSelectElement;
+  const notesBox = h('textarea', { class: 'sd98-notes', rows: '6', spellcheck: false, 'aria-label': 'Notes',
+    title: 'T tempo, O octave, < >, L length, V volume, W wave, A-G notes (# sharp, - flat), R rest, MS/MN/ML, | bar lines' }) as HTMLTextAreaElement;
+  const soundPanel = h('div', { class: 'sd98-panel' });
+  const musicPanel = h('div', { class: 'sd98-panel', hidden: true },
+    h('div', { class: 'sd98-row' }, h('label', { title: 'Pick a ready-made song, or (own notes) to write or change the notes' }, 'Song: ', songSel)),
+    h('label', { class: 'sd98-col' }, 'Notes:', notesBox));
 
   // Describe with AI
-  const describe = h('input', { type: 'text', class: 'sd98-describe', placeholder: 'a heavy metal door slamming', 'aria-label': 'Describe the sound' });
+  const describe = h('input', { type: 'text', class: 'sd98-describe', 'aria-label': 'Describe the sound' });
   const ask = h('button', { type: 'button' }, 'Ask AI');
+  const askChoice = loadAskChoice();
+  const kindSel = h('select', { 'aria-label': 'Make' }, h('option', { value: 'sound' }, 'Sound effect'), h('option', { value: 'music' }, 'Music')) as HTMLSelectElement;
+  const effortSel = h('select', { 'aria-label': 'Effort' }, ...EFFORT_LEVELS.map(e => h('option', { value: e, title: SOUND_EFFORT_HINTS[e] }, EFFORT_LABELS[e]))) as HTMLSelectElement;
+  kindSel.value = askChoice.kind; effortSel.value = askChoice.effort;
+  const askNote = h('div', { class: 'sd98-ai-note' });
+  const showAskNote = () => {
+    const e = effortSel.value as EffortLevel;
+    describe.placeholder = kindSel.value === 'music' ? 'calm forest music for a puzzle level' : 'a heavy metal door slamming';
+    askNote.textContent = `${SOUND_EFFORT_HINTS[e]} ${SOUND_EFFORT[e].variants} ideas.`;
+  };
+  for (const el of [kindSel, effortSel]) el.addEventListener('change', () => { saveAskChoice({ kind: kindSel.value as AskKind, effort: effortSel.value as EffortLevel }); showAskNote(); });
+  showAskNote();
+  // while the AI works: a moving bar, live numbers (waitStats.ts) and what it writes
+  const busy = h('div', { class: 'sd98-busy', hidden: true }, h('div', {}));
+  const panel = statsPanel();
+  const streamBox = h('div', { class: 'sd98-stream', 'aria-readonly': 'true' });
+  const live = h('div', { class: 'sd98-live', hidden: true }, busy, panel.el,
+    h('details', { class: 'sd98-stream-row' }, h('summary', {}, 'What the AI writes'), streamBox));
   const aiStatus = h('div', { class: 'sd98-ai-status', role: 'status', 'aria-live': 'polite' });
   const ideas = h('div', { class: 'sd98-ideas' });
   let asking: AbortController | null = null;
@@ -213,14 +266,19 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
     const music = !!it && isMusic(it.recipe);
     for (const el of [name, recipe, play, exportWav, remove]) (el as HTMLInputElement).disabled = !it;
     for (const el of [preset, wave, randomize, mutate, ...sliders.map(s => s.input)]) (el as HTMLInputElement).disabled = !it || music;   // music: notes only
-    if (!it) { name.value = ''; recipe.value = ''; message.textContent = 'Add a sound to start.'; drawWave(canvas, null); return; }
+    soundPanel.hidden = music; musicPanel.hidden = !music;
+    if (!it) { name.value = ''; recipe.value = ''; message.textContent = 'Add a sound or music to start.'; drawWave(canvas, null); return; }
     name.value = it.name;
-    if (!keepText) recipe.value = it.recipe;
+    if (!keepText) { recipe.value = it.recipe; notesBox.value = it.recipe; }
     if (music) {
       const c = checkSound(it.recipe);
-      message.textContent = c.ok ? (c.warnings.join(' ') || 'Music: edit the notes in the recipe box.') : c.errors[0];
+      const song = isSong(it.recipe) ? it.recipe.replace(/^\s*song\s*:\s*/i, '').trim().toLowerCase() : '';
+      songSel.value = SONGS[song] ? song : '';
+      const r = c.ok ? renderSound(it.recipe, 8000).samples : null;
+      const secs = r ? ` ${(r.length / 8000).toFixed(1)} s.` : '';
+      message.textContent = c.ok ? (c.warnings.join(' ') || (song ? `The song "${song}": pick (own notes) to change its notes.` : 'Music: edit the notes below.')) + secs : c.errors[0];
       message.classList.toggle('sd98-error', !c.ok);
-      drawWave(canvas, c.ok ? renderSound(it.recipe, 8000).samples : null);
+      drawWave(canvas, r);
       return;
     }
     const r = parseRecipe(it.recipe);
@@ -255,6 +313,24 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(items.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(); }
     else if (e.key === ' ') { e.preventDefault(); playCurrent(); }
   });
+  addMusic.addEventListener('click', () => {
+    items.splice(sel + 1, 0, { name: freeName(items, 'music'), recipe: 'song:arcade' });
+    sel++;
+    show();
+    name.focus(); name.select();
+  });
+  songSel.addEventListener('change', () => {
+    const it = current();
+    if (!it) return;
+    // a song: its name; (own notes): the notes of the song it was, to change
+    if (songSel.value) it.recipe = `song:${songSel.value}`;
+    else if (isSong(it.recipe)) it.recipe = `notes:${songNotes(it.recipe).notes ?? 'T120 L8 CDEC'}`;
+    show();
+    if (!songSel.value) notesBox.focus();
+  });
+  notesBox.addEventListener('input', () => { const it = current(); if (it) { it.recipe = notesBox.value.trim(); show(true); } });
+  notesBox.addEventListener('keydown', e => e.stopPropagation());   // Enter is a new line, not OK
+  stop.addEventListener('click', () => preview.stop());
   add.addEventListener('click', () => {
     items.splice(sel + 1, 0, { name: freeName(items, 'sound'), recipe: 'coin' });
     sel++;
@@ -307,49 +383,95 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
   ask.addEventListener('click', () => { void (async () => {
     if (asking) { asking.abort(); return; }
     const text = describe.value.trim();
-    if (!text) { aiStatus.textContent = 'Describe the sound first.'; describe.focus(); return; }
+    const music = kindSel.value === 'music';
+    if (!text) { aiStatus.textContent = `Describe the ${music ? 'music' : 'sound'} first.`; describe.focus(); return; }
     const settings = await loadAiSettings(backend);
     if (!settings.model.trim()) { aiStatus.textContent = 'Set up the AI server first in Tools > Options > AI.'; return; }
-    asking = new AbortController();
+    const ctrl = new AbortController();
+    asking = ctrl;
     ask.textContent = 'Stop';
-    aiStatus.textContent = `Asking ${settings.model}...`;
+    const effort = effortSel.value as EffortLevel;
+    const profile = SOUND_EFFORT[effort];
+    aiStatus.textContent = `Asking ${settings.model} (${music ? 'music' : 'sound effect'}, ${EFFORT_LABELS[effort]})...`;
     ideas.replaceChildren();
-    // a small task: little thinking, a small answer (askSmall asks again when the thinking used up the budget)
-    const signal = asking.signal;
-    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; };
+    // the live numbers: a fresh count for each request (the repair round and the retry start again), the text goes on in one box
+    const log = new StreamLog();
+    log.attach(streamBox);
+    let stats = new StreamStats(Date.now());
+    const tune: SmallTune = {
+      ...(profile.thinking ? { thinking: profile.thinking } : {}), maxTokens: profile.maxTokens,
+      onDelta: (kind, t) => { log.add(kind, t); stats.add(kind, Date.now(), t); },
+      onUsage: u => { stats.usage = u; },
+    };
+    const info = { baseUrl: settings.baseUrl, maxTokens: smallBudget(settings, tune) };
+    let ping: number | null | undefined;
+    void pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)).then(ms => { ping = ms; }, () => {});
+    let ended: { now: string; answer: string } | null = null;
+    const refresh = () => {
+      const rows = stats.lines(Date.now(), info, ping, ended ? null : answerProgress(log.answer()));
+      panel.update(ended ? rows.flatMap(r => r[0] === 'Now:' ? [r, ['Answer:', ended!.answer] as [string, string]] : [r])
+        .map(r => (r[0] === 'Now:' ? ['Now:', ended!.now] : r)) : rows);
+    };
+    live.hidden = false; busy.hidden = false;
+    refresh();
+    const ticker = setInterval(refresh, 250);
+    const again = (line: string) => { refresh(); log.separator(line); stats = new StreamStats(Date.now()); };
+    const t0 = Date.now();
+    let tokens = 0;
+    const count = () => { tokens += stats.usage?.completionTokens ?? stats.thinking + stats.answer; };
+    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; count(); again('--- Asking again without long thinking ---'); };
     try {
-      const first = buildSoundRequest(text, SOUND_VARIANTS, current()?.name);
-      let reply = await askSmall(backend, settings, first, signal, retry);
+      // the selected item's name is a hint for the names when it is the same kind
+      const it = current();
+      const hint = it && isMusic(it.recipe) === music ? it.name : undefined;
+      const first = (music ? buildMusicRequest : buildSoundRequest)(text, profile.variants, hint, effort);
+      let reply = await askSmall(backend, settings, first, ctrl.signal, retry, tune);
       let got = parseSoundReply(reply);
       if (!got.sounds.length && got.problems.length) {
-        aiStatus.textContent = 'Fixing the answer...';
-        reply = await askSmall(backend, settings, repairSoundRequest(first, reply, got.problems), signal, retry);
+        aiStatus.textContent = `Fixing the answer: ${got.problems[0]}`;
+        count(); again('--- Fixing the answer ---');
+        reply = await askSmall(backend, settings, repairSoundRequest(first, reply, got.problems), ctrl.signal, retry, tune);
         got = parseSoundReply(reply);
       }
+      count();
       showIdeas(got.sounds);
-      aiStatus.textContent = got.sounds.length ? `${got.sounds.length} ${got.sounds.length === 1 ? 'idea' : 'ideas'}: Play to listen, Use to add one.` : `No usable sound: ${got.problems[0] ?? 'empty answer'}`;
+      const n = got.sounds.length;
+      ended = { now: 'Done', answer: n ? `${n} ${n === 1 ? 'idea' : 'ideas'}` : 'nothing usable' };
+      const took = `${((Date.now() - t0) / 1000).toFixed(1)} s, ${tokens.toLocaleString('en-US')} tokens`;
+      aiStatus.textContent = n ? `${n} ${n === 1 ? 'idea' : 'ideas'} (${took}): Play to listen, Use to add one.`
+        : `Nothing usable (${took}): ${got.problems[0] ?? 'empty answer'}`;
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      aiStatus.textContent = asking.signal.aborted || m === 'cancelled' ? 'Stopped.' : `The AI request failed: ${m}`;
-    } finally { asking = null; ask.textContent = 'Ask AI'; }
+      const stopped = ctrl.signal.aborted || m === 'cancelled';
+      ended = { now: stopped ? 'Stopped' : 'Failed', answer: '-' };
+      aiStatus.textContent = stopped ? 'Stopped.' : `The AI request failed: ${m}`;
+    } finally {
+      clearInterval(ticker);
+      refresh();
+      log.detach();
+      busy.hidden = true;
+      asking = null; ask.textContent = 'Ask AI';
+    }
   })(); });
   describe.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); ask.click(); } });
 
   show();
   const content = h('div', { class: 'sd98' },
-    h('div', { class: 'sd98-left' }, list, h('div', { class: 'sd98-btns' }, add, remove), h('label', { class: 'sd98-row' }, 'Name:', name)),
-    h('div', { class: 'sd98-right' },
-      h('div', { class: 'sd98-row' }, h('label', {}, 'Preset: ', preset), h('label', {}, 'Wave: ', wave)),
-      h('label', { class: 'sd98-row' }, 'Recipe:', recipe), message,
-      h('div', { class: 'sd98-sliders' }, ...sliders.map(s => s.el)),
-      canvas,
-      h('div', { class: 'sd98-btns' }, play, randomize, mutate, exportWav),
+    h('div', { class: 'sd98-left' }, list, h('div', { class: 'sd98-btns' }, add, addMusic, remove), h('label', { class: 'sd98-row' }, 'Name:', name)),
+    h('div', { class: 'sd98-right' }, soundPanel, musicPanel, message, canvas,
+      h('div', { class: 'sd98-btns' }, play, stop, randomize, mutate, exportWav),
       h('fieldset', { class: 'sd98-ai' }, h('legend', {}, 'Describe with AI'),
-        h('div', { class: 'sd98-row' }, describe, ask), aiStatus, ideas)));
+        h('div', { class: 'sd98-row' }, describe, ask),
+        h('div', { class: 'sd98-row' }, h('label', { title: 'What the AI makes' }, 'Make: ', kindSel), h('label', { title: 'How hard the AI works on it' }, 'Effort: ', effortSel)),
+        askNote, aiStatus, live, ideas)));
+  soundPanel.append(
+    h('div', { class: 'sd98-row' }, h('label', {}, 'Preset: ', preset), h('label', {}, 'Wave: ', wave)),
+    h('label', { class: 'sd98-row' }, 'Recipe:', recipe),
+    h('div', { class: 'sd98-sliders' }, ...sliders.map(s => s.el)));
 
   try {
     for (;;) {
-      const r = await showDialog98(doc, { title: 'Property Pages - Sounds', content, placeKey: 'soundDesigner', buttons: [
+      const r = await showDialog98(doc, { title: o.title ?? 'Property Pages - Sounds', content, placeKey: 'soundDesigner', buttons: [
         { label: 'OK', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
       if (r !== 'ok') return;
       const problem = listProblem(items);
@@ -362,4 +484,26 @@ export async function editSounds(env: CustomEditorEnv): Promise<void> {
   }
   const lines = items.map(i => `${i.name.trim()}|${i.recipe.trim()}`);
   if (JSON.stringify(lines) !== JSON.stringify(oldLines)) env.apply(lines);
+}
+
+/** Tools > Sound Designer: the designer for the active form's first SoundFX; with none, OK adds Sfx1 with the sounds (one undo step). */
+export async function soundDesignerAction(state: IdeState, backend: Backend, doc: Document): Promise<void> {
+  if (state.mode !== 'design') return;
+  const v = state.activeView, forms = state.project.forms;
+  const formId = v.kind === 'designer' ? v.formId : v.kind === 'code' && forms.some(f => f.id === v.itemId) ? v.itemId
+    : (forms.find(f => f.name === state.project.startupForm) ?? forms[0])?.id;
+  const form = forms.find(f => f.id === formId);
+  if (!form) { await messageBox98(doc, { prompt: 'Add a form first: the sounds belong to a SoundFX control on a form.', title: 'VibeBasic', buttons: VB_OK_EXCL }); return; }
+  const found = form.controls.find(c => c.type === 'SoundFX');
+  const fresh = found ? null : newControl(form, 'SoundFX', { left: 120, top: 120 }, null);
+  const target = found ?? fresh!;
+  const def = CONTROL_TYPES.SoundFX.props.find(p => p.name === 'Sounds')!;
+  await editSounds({
+    doc, backend, project: state.project, form, type: 'SoundFX', def, value: target.props.Sounds, cell: doc.createElement('div'),
+    apply: value => {
+      if (state.mode !== 'design') return;
+      const set = setPropertyCmd(form.id, target.id, 'Sounds', value);
+      state.stack.execute(fresh ? compositeCmd(`Add ${fresh.name} with sounds`, [addControlsCmd(form.id, [fresh]), set]) : set);
+    },
+  }, { title: `Sound Designer - ${form.name}.${target.name}${fresh ? ' (new)' : ''}` });
 }

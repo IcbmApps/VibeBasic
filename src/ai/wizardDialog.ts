@@ -34,6 +34,8 @@ export const WIZARD_OPTIONS: readonly WizardOption[] = [
   { id: 'confirm', label: 'Ask before closing', on: false,
     instruction: 'Ask before closing when there is unsaved work (Form_QueryUnload).' },
   { id: 'sound', label: 'Sound effects', on: false, instruction: SOUND_INSTRUCTION },
+  // no instruction for the build: the sounds it adds are designed afterwards in the Sound Designer (soundPass.ts)
+  { id: 'soundDesign', label: 'Sound Designer for the sounds', on: false, instruction: '' },
   { id: 'sprites', label: 'Pixel-art sprites', on: false, instruction: SPRITE_INSTRUCTION },
   { id: 'models', label: '3D models', on: false, instruction: MODEL_INSTRUCTION },
 ];
@@ -144,7 +146,7 @@ let radioSeq = 0;
  * `onEffort`: told on Create which Effort was chosen. `onPolish`: told on Create the Keep improving rounds and time limit.
  */
 export async function wizardDialog(doc: Document, o: { copy?: (text: string) => Promise<void>; onRunAndFix?: (on: boolean) => void;
-  onEffort?: (level: EffortLevel) => void; onPolish?: (rounds: number, minutes: number, plan: PolishPlan) => void } = {}): Promise<string | null> {
+  onEffort?: (level: EffortLevel) => void; onSoundDesign?: (on: boolean) => void; onPolish?: (rounds: number, minutes: number, plan: PolishPlan) => void } = {}): Promise<string | null> {
   const c = last?.choices ?? defaultChoices();
   const manual = new Set(last?.manual);
   const checked = new Set(c.checked);
@@ -182,10 +184,11 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
 
   // what to add
   const checks = WIZARD_OPTIONS.map(w => ({ w, c: check(w.label, checked.has(w.id)) }));
-  for (const { w, c: ch } of checks) ch.el.title = w.instruction;
+  for (const { w, c: ch } of checks) ch.el.title = w.instruction
+    || 'The sounds and music the build adds are designed afterwards by the Sound Designer\'s own AI step (one more small request).';
   // a game gets sound effects, a 2D game pixel-art sprites and a 3D game 3D models, unless the user has chosen otherwise (the box
   // was ticked or unticked by hand)
-  const fits: Record<string, (text: string) => boolean> = { sound: soundsLikeGame, sprites: t => soundsLikeGame(t) && !asks3dGame(t), models: asks3dGame };
+  const fits: Record<string, (text: string) => boolean> = { sound: soundsLikeGame, soundDesign: soundsLikeGame, sprites: t => soundsLikeGame(t) && !asks3dGame(t), models: asks3dGame };
   for (const { w, c: ch } of checks) if (fits[w.id]) {
     const keepChoice = () => { manual.add(w.id); };
     ch.input.addEventListener('input', keepChoice);
@@ -273,7 +276,7 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
     const choices = read();
     last = { choices, manual };
     if (v !== 'ok') return null;
-    if (choices.description.trim()) { o.onRunAndFix?.(choices.runAndFix); o.onEffort?.(choices.effort); o.onPolish?.(choices.polishRounds, choices.polishMinutes, choices.polishPlan); return wizardPrompt(choices); }
+    if (choices.description.trim()) { o.onRunAndFix?.(choices.runAndFix); o.onEffort?.(choices.effort); o.onSoundDesign?.(choices.checked.has('soundDesign')); o.onPolish?.(choices.polishRounds, choices.polishMinutes, choices.polishPlan); return wizardPrompt(choices); }
     await messageBox98(doc, { prompt: 'Describe the program first: what it is for and what the user does with it.', title: 'AI Wizard', buttons: 48 });
   }
 }

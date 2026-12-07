@@ -20,6 +20,8 @@ export interface AskRequest {
   minimal: boolean; preserveLayout: boolean; explain: boolean;
   /** Add sound effects with a SoundFX (the notes go with the request). */
   sound?: boolean;
+  /** Design the sounds the answer adds or changes in the Sound Designer afterwards (soundPass.ts): one more small request. */
+  soundDesign?: boolean;
   /** Give the sprites pixel-art looks (the GameView notes go with the request). */
   sprites?: boolean;
   /** Give the Game3DView's things models, ready-made or of the program's own (the Game3DView notes go with the request). */
@@ -123,6 +125,11 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
     : 'Players, enemies and items get looks such as "sprite:alien:color=red", drawn as pixel art (Tools > Sprite Designer edits them).';
   // and 3D models: code can only add them to a Game3DView that exists
   const has3d = !!o.form?.controls.some(c => c.type === 'Game3DView');
+  const soundDesign = check('Design the sounds in the Sound Designer', true);
+  soundDesign.el.title = 'New or changed sounds and music are designed afterwards by the Sound Designer\'s own AI step, which knows the sound and note languages well (one more small request).';
+  const syncSoundDesign = () => { soundDesign.input.disabled = o.codeMode || !(sound.input.checked || hasSfx); };
+  sound.input.addEventListener('change', syncSoundDesign);
+  syncSoundDesign();
   const models = check('3D models (Game3DView)', false);
   models.input.disabled = o.codeMode && !has3d;
   models.el.title = models.input.disabled ? 'Ask AI on the form to add a Game3DView first; models live in a Game3DView.'
@@ -278,7 +285,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
       h('div', { class: 'ai-attachments' }, thumbnail, referencesEl), add,
       h('div', { class: 'ai-context-note' }, 'Reference images: PNG, JPEG or WebP · up to 2 files · 5 MiB each. Click an image to enlarge.'), status),
     earlierBox,
-    h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, sprites.el, models.el),
+    h('fieldset', {}, h('legend', {}, 'Instructions'), minimal.el, preserve.el, explain.el, sound.el, soundDesign.el, sprites.el, models.el),
     h('fieldset', { class: 'ai-power' }, h('legend', {}, 'AI power'),
       h('label', { class: 'ai-power-row' }, 'Effort:', effort), effortNote, useHard.el,
       h('label', { class: 'ai-power-row' }, 'Thinking:', thinking), h('label', { class: 'ai-power-row' }, 'Output budget:', budget), limitNote, powerNote),
@@ -385,6 +392,7 @@ export async function showRequestDialog(doc: Document, o: RequestDialogOptions):
       ...(o.codeMode && Number(probes.value) ? { probeRounds: Number(probes.value) } : {}) } } : {}), scope: scope.value as RequestScope, formPicture: include.input.checked ? picture : null,
     references, minimal: minimal.input.checked, preserveLayout: preserve.input.checked, explain: explain.input.checked,
     ...(sound.input.checked ? { sound: true } : {}),
+    ...(soundDesign.input.checked && !soundDesign.input.disabled ? { soundDesign: true } : {}),
     ...(sprites.input.checked ? { sprites: true } : {}),
     ...(models.input.checked ? { models: true } : {}),
     effort: effort.value as EffortLevel,

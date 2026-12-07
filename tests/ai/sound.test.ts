@@ -124,7 +124,7 @@ test('the designer request is small, its reply is checked, and a bad recipe gets
   const reply = '<think>hmm</think>```json\n[{"name":"Door Slam","recipe":"explosion:pitch=0.5,length=0.6"},{"name":"door slam","recipe":"hit:pitch=0.4"},{"name":"x","recipe":"explosoin"},{"name":"y"}]\n```';
   const r = parseSoundReply(reply);
   expect(r.sounds.map(s => [s.name, s.recipe])).toEqual([['doorslam', 'explosion:pitch=0.5,length=0.6'], ['doorslam2', 'hit:pitch=0.4']]);
-  expect(r.problems).toEqual(['"explosoin": Unknown sound preset "explosoin". Did you mean "explosion"?', 'Item 4 has no "recipe" string.']);
+  expect(r.problems).toEqual(['"explosoin": Unknown sound preset "explosoin". Did you mean "explosion"?', 'Item 4 has no "recipe" or "notes" string.']);
   expect(parseSoundReply('[{"name":"a","recipe":"coin:volume=3"}]').sounds[0].warnings[0]).toMatch(/volume=3 is outside/);
   expect(parseSoundReply('{"sounds":[{"name":"a","recipe":"coin"}]}').sounds).toHaveLength(1);
   expect(parseSoundReply('sorry, no').problems[0]).toMatch(/not a JSON array/);

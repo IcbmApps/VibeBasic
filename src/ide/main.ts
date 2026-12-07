@@ -30,6 +30,7 @@ import { createProjectExplorer, registerProjectActions, type ProjectExplorer } f
 import { showComponents, showProjectProperties } from './projectDialogs';
 import { showOptions } from './optionsDialog';
 import { showMenuEditor } from './menuEditor';
+import { soundDesignerAction } from './soundDesigner';
 import { editProjectSprite, spriteDesignerAction } from './spriteDesigner';
 import { makeAppFlow } from '../build/makeApp';
 import { FileController } from './fileController';
@@ -102,6 +103,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     }
     void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc, { initialText: `Use @${name} as the look of ` });
   };
+  actions.soundDesigner = () => { void soundDesignerAction(state, backend, doc); };
   actions.spriteDesigner = () => { if (state.mode === 'design') void spriteDesignerAction(state, backend, doc, { askAi: askAboutSprite }); };
   actions.editSprite = (name?: string) => { if (name) void editProjectSprite(state, backend, doc, name, { askAi: askAboutSprite }); };
   actions.askAi = () => { void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc); };
@@ -109,8 +111,10 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   const runWizard = () => {
     let tryIt = false;
     let effort: EffortLevel = 'normal';
+    let soundDesign = false;
     let polish: { rounds: number; minutes: number; plan: PlanSize } = { rounds: 0, minutes: 0, plan: 'small' };
     let request = '';
+    let designed = '';
     /** Undo's depth before the wizard changed anything: Undo All goes back to it. */
     let start = state.stack.depth;
     // one window for the whole run, from connecting to the end: the plan, the build, the try and fixes, the improvement
@@ -121,7 +125,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
       window: win,
       prompt: async () => {
         start = state.stack.depth;
-        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; },
+        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; }, onSoundDesign: on => { soundDesign = on; },
           onPolish: (rounds, minutes, plan) => { polish = { rounds, minutes, plan }; } });
         request = text ?? '';
         return text;
@@ -129,11 +133,13 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
       // the wizard runs straight through: the build is applied without the preview, the try and the improvement rounds say
       // nothing on the way, and one window at the end tells all of it and asks whether to keep it
       effort: () => effort, plan: true, noPreview: true,
+      soundDesign: () => soundDesign, soundsDesigned: t => { designed = t; },
       // at Thorough and Maximum the plan's test cases are run as well; Keep improving then runs Improve the Program toward the request
       afterApply: async (formId, settings, plan) => {
         const project = state.project;
         const dropped: PlanTest[] = [];
         const said = [`The program is built${plan ? ` from a plan of ${plan.tests.length} test case${plan.tests.length === 1 ? '' : 's'}` : ''}.`];
+        if (designed) said.push(designed);
         const tried = tryIt ? await runAndFixAndReport(state, backend, settings, doc, { tests: plan?.tests, request, onDropped: t => dropped.push(t), quiet: true, window: win }) : null;
         if (tried) said.push(tried.report ?? (tried.outcome === 'cancel' ? 'The try was stopped.' : 'The program was tried and ran without run-time errors.'));
         if (polish.rounds && tried?.outcome !== 'cancel' && state.project === project && project.forms.some(f => f.id === formId)) {

@@ -1,11 +1,33 @@
 // The sound designer's "Describe with AI": a small request that turns a description ("a heavy door slamming") into a few sound
 // recipes to listen to. Short enough for a local model with a 4k context: the system prompt is the recipe language only, and the
 // answer is a little JSON array. A wrong recipe gets one repair round with the parser's messages (repairSoundRequest).
-import { KEYS, parseRecipe, PRESETS } from '../audio/recipe';
+// Music ("Compose music") is the same kind of request in the note language of audio/notes.ts: [{name, notes}].
+import { KEYS, PRESETS } from '../audio/recipe';
+import { SONGS } from '../audio/notes';
+import { checkSound } from '../audio/sound';
 import { stripThinking } from './clean';
-import type { TextMessage } from './types';
+import type { EffortLevel, TextMessage, Thinking } from './types';
 
 export const SOUND_VARIANTS = 3;
+
+/** What an Effort level changes about a sound or music request: thinking, budget, how many ideas, and what is asked for. */
+export interface SoundEffort { thinking?: Thinking; maxTokens: number; variants: number; sound: string; music: string }
+export const SOUND_EFFORT: Record<EffortLevel, SoundEffort> = {
+  quick: { maxTokens: 8192, variants: 3, sound: 'Be quick: change only a setting or two of a preset.',
+    music: 'Be quick: a short tune of 4 to 8 bars.' },
+  normal: { maxTokens: 16384, variants: 3, sound: '', music: 'Write 8 to 16 bars.' },
+  thorough: { thinking: 'medium', maxTokens: 32768, variants: 4, sound: 'Take care: shape each variant with several settings so it really fits.',
+    music: 'Take care with the melody: 16 to 24 bars with a clear theme that comes back, a contrasting middle part, and a fitting tempo and wave.' },
+  max: { thinking: 'high', maxTokens: 65536, variants: 4, sound: 'Make each variant as good as you can, with every setting that helps.',
+    music: 'Make it as good as you can: 16 to 32 bars with a theme, a variation and a contrasting part, changes of octave and length for'
+      + ' movement, and an ending that leads back to the start when it loops. Before you answer, check that every bar adds up to the same length.' },
+};
+export const SOUND_EFFORT_HINTS: Record<EffortLevel, string> = {
+  quick: 'Short and simple, the AI hardly thinks: the fastest.',
+  normal: 'A good balance of time and care.',
+  thorough: 'Thinks more and makes longer, richer results. Slower.',
+  max: 'Thinks the most and makes the longest results. The slowest.',
+};
 
 const SYSTEM = [
   'You design short sound effects for a game. Each sound is a recipe: a preset, then optionally a colon and settings separated by commas.',
@@ -17,10 +39,33 @@ const SYSTEM = [
   'name: one short lower-case word (letters and digits). Make each variant clearly different.',
 ].join('\n');
 
+const nameHint = (name?: string): string => (name?.trim() ? ` Name them ${name.trim()}1, ${name.trim()}2 ...` : '');
+
 /** The request for `count` variants of the sound `description` (the name is a hint for the names). */
-export function buildSoundRequest(description: string, count = SOUND_VARIANTS, name?: string): TextMessage[] {
-  const hint = name?.trim() ? ` Name them ${name.trim()}1, ${name.trim()}2 ...` : '';
-  return [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Make ${count} variants of this sound: ${description.trim()}.${hint}` }];
+export function buildSoundRequest(description: string, count = SOUND_VARIANTS, name?: string, effort: EffortLevel = 'normal'): TextMessage[] {
+  const extra = SOUND_EFFORT[effort].sound;
+  return [{ role: 'system', content: SYSTEM },
+    { role: 'user', content: `Make ${count} variants of this sound: ${description.trim()}.${nameHint(name)}${extra ? `\n${extra}` : ''}` }];
+}
+
+const MUSIC_SYSTEM = [
+  'You compose short game music in a note language like QBasic PLAY. One voice: one note at a time.',
+  'Commands: A to G a note, then # or + for sharp or - for flat, then an optional length and dots (C, C#8, E-4., G2). R rest (R4, R8.).',
+  'T tempo in quarter notes a minute (32 to 255). O octave 0 to 7 (O4 holds middle C); < and > go down and up one octave.',
+  'L default length: 1 whole, 2 half, 4 quarter, 8 eighth, 16 sixteenth. V volume 0 to 100. W wave: Wsquare, Wsaw, Wtriangle, Wsine, Wnoise.',
+  'MS staccato, MN normal, ML legato. Spaces and | (bar lines) are ignored; use | between bars so they are easy to check.',
+  `At most 60 seconds. Examples: ${Object.entries(SONGS).map(([n, s]) => `${n} (${s.about}): "${s.notes}"`).join('; ')}.`,
+  'Pick a tempo, wave and key that fit the mood: sine and triangle are soft, square is classic arcade, saw is harsh. Keep every bar the same',
+  'length (in 4/4 with L8, eight eighths a bar). Music that loops must end on a full bar that leads back to the start.',
+  'Answer with ONLY a JSON array, no prose: [{"name": "theme", "notes": "T120 L8 O4 CEGE CEGE | FAO5CO4A GBO5DO4B | O4C2.R4"}].',
+  'name: one short lower-case word (letters and digits). Make each variant clearly different in melody, rhythm or tone.',
+].join('\n');
+
+/** The request for `count` pieces of music for `description`. */
+export function buildMusicRequest(description: string, count = SOUND_VARIANTS, name?: string, effort: EffortLevel = 'normal'): TextMessage[] {
+  const extra = SOUND_EFFORT[effort].music;
+  return [{ role: 'system', content: MUSIC_SYSTEM },
+    { role: 'user', content: `Compose ${count} variants of this music: ${description.trim()}.${nameHint(name)}${extra ? `\n${extra}` : ''}` }];
 }
 
 export interface SoundIdea { name: string; recipe: string; warnings: string[] }
@@ -43,7 +88,7 @@ const cleanName = (v: unknown, i: number): string => {
   return /^[a-z]/.test(n) ? n.slice(0, 24) : `sound${i + 1}`;
 };
 
-/** The sounds of a reply, each recipe checked by the parser; problems are what the repair round is told. */
+/** The sounds of a reply (a "recipe", or music as "notes"), each checked by the parser; problems are what the repair round is told. */
 export function parseSoundReply(reply: string): SoundReply {
   let json: unknown;
   try { json = jsonOf(reply); } catch {
@@ -53,11 +98,12 @@ export function parseSoundReply(reply: string): SoundReply {
   const sounds: SoundIdea[] = [], problems: string[] = [];
   const used = new Set<string>();
   list.forEach((item, i) => {
-    const o = (item && typeof item === 'object' ? item : { recipe: item }) as { name?: unknown; recipe?: unknown };
-    const recipe = typeof o.recipe === 'string' ? o.recipe.trim() : '';
-    if (!recipe) { problems.push(`Item ${i + 1} has no "recipe" string.`); return; }
-    const r = parseRecipe(recipe);
-    if (!r.spec) { problems.push(`"${recipe}": ${r.errors[0]}`); return; }
+    const o = (item && typeof item === 'object' ? item : { recipe: item }) as { name?: unknown; recipe?: unknown; notes?: unknown };
+    const notes = typeof o.notes === 'string' ? o.notes.trim().replace(/^notes\s*:\s*/i, '') : '';
+    const recipe = notes ? `notes:${notes}` : typeof o.recipe === 'string' ? o.recipe.trim() : '';
+    if (!recipe) { problems.push(`Item ${i + 1} has no "recipe" or "notes" string.`); return; }
+    const r = checkSound(recipe);
+    if (!r.ok) { problems.push(`"${recipe.length > 60 ? `${recipe.slice(0, 57)}...` : recipe}": ${r.errors[0]}`); return; }
     let name = cleanName(o.name, i);
     for (let k = 2; used.has(name); k++) name = `${cleanName(o.name, i)}${k}`;
     used.add(name);
@@ -72,3 +118,42 @@ export function repairSoundRequest(first: TextMessage[], reply: string, problems
   return [...first, { role: 'assistant', content: stripThinking(reply) },
     { role: 'user', content: `Fix these and answer with the whole JSON array again:\n${problems.map(p => `- ${p}`).join('\n')}` }];
 }
+
+/**
+ * The Sound Designer step of Ask AI and the AI Wizard: the sounds an answer added or changed, designed again by the sound
+ * designer's own prompts (the recipe language and the note language) for the program they belong to. The names stay, so the
+ * code still plays them; a sound effect stays a sound effect and music stays music (`mergeDesigned`).
+ */
+export function buildDesignPassRequest(program: string, sounds: readonly { name: string; recipe: string; music: boolean }[], effort: EffortLevel = 'normal'): TextMessage[] {
+  const hasMusic = sounds.some(x => x.music), hasSfx = sounds.some(x => !x.music);
+  const e = SOUND_EFFORT[effort];
+  const system = [
+    'You are the sound designer of a small VibeBasic program: you make its sound effects and music fit it well.',
+    ...(hasSfx ? ['SOUND EFFECTS', SYSTEM.split('\n').slice(0, -2).join('\n')] : []),
+    ...(hasMusic ? ['MUSIC', MUSIC_SYSTEM.split('\n').slice(0, -2).join('\n')] : []),
+    'Answer with ONLY a JSON array, one item per sound, keeping every name exactly: [{"name": "jump", "recipe": "..."}'
+      + `${hasMusic ? ', {"name": "theme", "notes": "..."}' : ''}]. A sound effect gets a "recipe"${hasMusic ? ', music gets "notes"' : ''}.`,
+  ].join('\n');
+  const list = sounds.map(x => `- ${x.name} (${x.music ? 'music' : 'sound effect'}), now: ${x.recipe}`).join('\n');
+  const user = `The program:\n${program.trim().slice(0, 1500)}\n\nDesign these sounds so each fits what it is for in this program`
+    + ` (its name says what it is). Make them clearly different from each other.\n${list}`
+    + `${e.sound && hasSfx ? `\n${e.sound}` : ''}${e.music && hasMusic ? `\n${e.music}` : ''}`;
+  return [{ role: 'system', content: system }, { role: 'user', content: user }];
+}
+
+/** Sounds lines with the designed sounds put in by name; a designed sound of the other kind (music for an effect) is left out. */
+export function mergeDesigned(lines: readonly string[], designed: readonly SoundIdea[]): { lines: string[]; changed: string[] } {
+  const byName = new Map(designed.map(d => [d.name.toLowerCase(), d.recipe]));
+  const changed: string[] = [];
+  const out = lines.map(line => {
+    const i = line.indexOf('|');
+    if (i < 0) return line;
+    const name = line.slice(0, i).trim(), old = line.slice(i + 1).trim();
+    const got = byName.get(name.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    if (!got || got === old || isMusicText(got) !== isMusicText(old)) return line;
+    changed.push(name);
+    return `${name}|${got}`;
+  });
+  return { lines: out, changed };
+}
+const isMusicText = (t: string): boolean => /^\s*(notes|song)\s*:/i.test(t);

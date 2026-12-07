@@ -21,7 +21,7 @@ test('the AI menu has every AI command, grouped; Tools keeps the designers and O
   const labels = (m: string) => all.find(x => x.label === m)!.items.map(i => (i.separator ? '-' : i.label));
   expect(labels('AI')).toEqual(['Ask AI...', 'Ask AI About This Error...', 'Ask AI About This Run...', '-',
     'Test and Fix the Program', 'Improve the Program...', '-', 'New Project with AI Wizard...', '-', 'Switch AI Model...', 'AI Log...', 'AI Settings...']);
-  expect(labels('Tools')).toEqual(['Menu Editor...', 'Sprite Designer...', '-', 'Options...']);
+  expect(labels('Tools')).toEqual(['Menu Editor...', 'Sprite Designer...', 'Sound Designer...', '-', 'Options...']);
   expect(labels('Run').some(l => /AI/.test(l))).toBe(false);
   expect(labels('File')[1]).toBe('New Project with AI Wizard...');
   const ids = all.find(x => x.label === 'AI')!.items.filter(i => !i.separator).map(i => i.id);

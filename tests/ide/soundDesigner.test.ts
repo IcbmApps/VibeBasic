@@ -180,3 +180,55 @@ test('Describe with AI without a model says where to set it up', async () => {
   button('Cancel')[0].click();
   await done;
 });
+
+test('Describe with AI, Music: a notes request; the music comes back as notes: lines', async () => {
+  localStorage.removeItem('vibebasic.soundDesigner.ask');
+  const aiChat = vi.fn(async () => '[{"name":"forest","notes":"T90 L4 Wsine O4 EGAG | D2.R4"}]');
+  const loadSettings = vi.fn(async () => ({ model: 'qwen', baseUrl: 'http://x/v1', thinking: 'high', maxTokens: 65536 }));
+  const { e, apply } = env([], { aiChat, loadSettings, aiListModels: async () => [] });
+  const done = editSounds(e);
+  const kind = input('Make') as unknown as HTMLSelectElement;
+  kind.value = 'music'; kind.dispatchEvent(new Event('change'));
+  typeIn(input('Describe the sound'), 'calm forest');
+  button('Ask AI')[0].click();
+  await vi.waitFor(() => expect(document.querySelectorAll('.sd98-idea')).toHaveLength(1));
+  const call = aiChat.mock.calls[0] as unknown as [string, string, string, { content: string }[]];
+  expect(call[3][0].content).toMatch(/note language/);
+  expect(call[3][1].content).toMatch(/^Compose 3 variants of this music: calm forest/);
+  [...document.querySelectorAll<HTMLButtonElement>('.sd98-idea button')].find(b => b.textContent === 'Use')!.click();
+  button('OK')[0].click();
+  await done;
+  expect(apply).toHaveBeenCalledWith(['forest|notes:T90 L4 Wsine O4 EGAG | D2.R4']);
+  localStorage.removeItem('vibebasic.soundDesigner.ask');
+});
+
+test('Music button adds a song; (own notes) turns it into its notes to change', async () => {
+  const { e, apply } = env([]);
+  const done = editSounds(e);
+  button('Music')[0].click();
+  expect(input('Name').value).toBe('music');
+  const song = input('Song') as unknown as HTMLSelectElement;
+  expect(song.value).toBe('arcade');
+  song.value = ''; song.dispatchEvent(new Event('change'));
+  expect((input('Notes') as unknown as HTMLTextAreaElement).value).toMatch(/^notes:T150/);
+  button('OK')[0].click();
+  await done;
+  expect((apply.mock.calls[0][0] as string[])[0]).toMatch(/^music\|notes:T150/);
+});
+
+test('Tools > Sound Designer adds Sfx1 with the sounds in one undo step', async () => {
+  const { IdeState } = await import('../../src/ide/ideState');
+  const { soundDesignerAction } = await import('../../src/ide/soundDesigner');
+  const ide = new IdeState();
+  const form = ide.project.forms[0];
+  const done = soundDesignerAction(ide, {} as never, document);
+  await flush();
+  expect(document.querySelector('.dlg98')!.textContent).toContain(`Sound Designer - ${form.name}.Sfx1 (new)`);
+  button('Add')[0].click();
+  button('OK')[0].click();
+  await done;
+  const sfx = form.controls.find(c => c.type === 'SoundFX')!;
+  expect(sfx.props.Sounds).toEqual(['sound|coin']);
+  ide.stack.undo();
+  expect(form.controls.some(c => c.type === 'SoundFX')).toBe(false);
+});

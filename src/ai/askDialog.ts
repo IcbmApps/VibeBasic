@@ -38,6 +38,7 @@ import { type PreviewResult, showCodePreview, showFormPreview } from './previewD
 import { type AiSettings, loadAiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER, type AiChatOptions, type AiUsage, type AiResponseMetadata } from './sse';
 import { classifyAiError } from './errors';
+import { designSoundsPass, soundsSnapshot } from './soundPass';
 import { StreamLog } from './streamLog';
 import { type ChatMessage, type ContentPart, contentChars, contentText } from './types';
 import { autoFixEventNames, isSyntaxProblem, validateCode } from './validate';
@@ -470,6 +471,9 @@ export interface AskAiOptions { prompt?: () => Promise<string | null>;
   plan?: boolean;
   /** The AI Wizard: a usable form proposal is applied without the preview (the wizard asks once, at the very end, to keep it). */
   noPreview?: boolean;
+  /** The AI Wizard: design the sounds the build added in the Sound Designer (soundPass.ts); `said` gets what it did. */
+  soundDesign?: () => boolean;
+  soundsDesigned?: (said: string) => void;
   /** The Effort when `prompt` (the AI Wizard) replaces the request dialog, asked once the prompt is given. */
   effort?: () => EffortLevel | undefined;
   /** The request dialog's text to start from (the Sprite Designer's Use in Ask AI...). */
@@ -583,11 +587,17 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     const itemName = (project.forms.find(f => f.id === itemId) ?? project.modules.find(m => m.id === itemId))?.name ?? itemId;
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
+    const soundsBefore = soundsSnapshot(project);
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan, noPreview: o.noPreview,
       gamePictures, window: win,
       ...(run ? { runText: runContextText(run) } : {}),
       ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
+    // the Sound Designer step: the sounds the answer added or changed, designed again with the designer's own prompts
+    if (applied && !codeMode && (request ? request.soundDesign : o.soundDesign?.()) && ide.project === project) {
+      const said = await designSoundsPass(ide, backend, settings, win, soundsBefore, prompt, settings.effort ?? 'normal').catch(e => `The Sound Designer step failed: ${e instanceof Error ? e.message : String(e)}`);
+      if (said) { sessionLog.write('Ask AI', said); o.soundsDesigned?.(said); }
+    }
     if (applied && !codeMode && o.afterApply && ide.project === project) await o.afterApply(itemId, settings, plan);
     return applied;
   } finally { hold.close(); }

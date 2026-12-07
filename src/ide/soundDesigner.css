@@ -24,3 +24,17 @@
 .sd98-idea { display: grid; grid-template-columns: 60px 1fr auto auto; align-items: center; gap: 4px; }
 .sd98-idea code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Courier New', monospace; }
 .sd98-idea-name { overflow: hidden; text-overflow: ellipsis; }
+.sd98-panel { display: flex; flex-direction: column; gap: 4px; }
+.sd98-panel[hidden] { display: none; }
+.sd98-col { display: flex; flex-direction: column; gap: 2px; }
+.sd98-notes { box-sizing: border-box; width: 100%; height: 190px; resize: none; font: 12px/15px 'Courier New', monospace; }
+.sd98-ai-note { color: #404040; }
+.sd98-live { display: flex; flex-direction: column; gap: 4px; }
+.sd98-live[hidden], .sd98-busy[hidden] { display: none; }
+.sd98-busy { position: relative; height: 10px; overflow: hidden; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+.sd98-busy > div { position: absolute; top: 1px; bottom: 1px; width: 40px; background: #000080; animation: sd98-busy 1.4s ease-in-out infinite alternate; }
+@keyframes sd98-busy { from { left: 1px; } to { left: calc(100% - 41px); } }
+.sd98-stream-row summary { cursor: pointer; }
+.sd98-stream { box-sizing: border-box; height: 96px; margin-top: 2px; padding: 2px 4px; overflow-y: auto; background: #fff; color: #000;
+  font: 11px/13px 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
