@@ -367,7 +367,7 @@ describe('Game3DView in a program', () => {
     const p = newProject();
     const c = newControl(p.forms[0], 'Game3DView', { left: 0, top: 0, width: 4800, height: 3600 }, null);
     expect(c.name).toBe('Game3D1');
-    expect(c.props.ScreenWidth).toBe(320);
+    expect(c.props.ScreenWidth).toBe(640);
   });
 
   test('VB code: Dim As Object3D, AddObject, Tick moves it, Collision names both, For Each over Objects', async () => {

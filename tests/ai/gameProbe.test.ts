@@ -109,8 +109,8 @@ test('a 3D shooter: the probe clicks the crosshair, names what ObjectAt finds th
   const r = await probeGame(p, backend, document, 'shooting with a click does nothing', fast);
   expect(r!.is3d).toBe(true);
   expect(r!.spriteCount).toBe(2);
-  expect(r!.camera).toMatch(/^Game3D1: screen 320 x 240 px, camera at 0, [\d.]+, 0 \(X, Y, Z\)/);
-  expect(r!.actions[0].what).toBe('Left click in the middle of the screen (160, 120), where ObjectAt finds "enemy1" (tag enemy)');
+  expect(r!.camera).toMatch(/^Game3D1: screen 640 x 480 px, camera at 0, [\d.]+, 0 \(X, Y, Z\)/);
+  expect(r!.actions[0].what).toBe('Left click in the middle of the screen (320, 240), where ObjectAt finds "enemy1" (tag enemy)');
   expect(r!.actions[0].changed).toEqual(['gScore 0 -> 100']);
   const text = probeText(r!);
   expect(text).toContain('Objects (2 of 2; name, tag: X, Y, Z):');

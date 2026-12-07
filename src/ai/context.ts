@@ -289,7 +289,7 @@ End Sub`;
 export const GAME3D_NOTES = [
   'A Game3DView is VibeBasic\'s 3D game control, drawn like a 1990s console game (low resolution, chunky pixels, fog). Use it for any 3D game.',
   '- Space is in world units (think metres): X to the right, Y up, Z forward. Angles are degrees: Yaw turns right (0 faces +Z, 90 faces +X), Pitch looks up, Roll banks.'
-    + ' Never twips. ScreenWidth x ScreenHeight (320 x 240) is the drawing resolution; DrawText and the mouse use those px.',
+    + ' Never twips. ScreenWidth x ScreenHeight (640 x 480) is the drawing resolution; DrawText and the mouse use those px.',
   '- The control keeps the objects, moves them by VX, VY, VZ, AX, AY, AZ and draws them. Never use Cls, Line, PSet, a Timer or a loop for the game.',
   '- It raises Game3D1_Tick(ByVal DeltaTime As Single) about 60 times a second from the start. Form_Load creates the objects the other procedures use.',
   'Objects:',

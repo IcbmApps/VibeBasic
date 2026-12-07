@@ -211,7 +211,7 @@ async function probe3d(p: Project, form: FormDef, gameDef: ControlDef, base: Bac
     const shots: GameShot[] = [];
     const take = (label: string) => { const x = o.pictures ? shoot(t.box, gameDef.id, label) : null; if (x) shots.push(x); };
     take(`The game ${(o.warmupMs ?? PROBE_WARMUP_MS) / 1000} s after it started, before any input`);
-    const sw = Math.round(await value('ScreenWidth')) || 320, sh = Math.round(await value('ScreenHeight')) || 240;
+    const sw = Math.round(await value('ScreenWidth')) || 640, sh = Math.round(await value('ScreenHeight')) || 480;
     const camera = `${gameDef.name}: screen ${sw} x ${sh} px, camera at ${round(await value('CameraX'))}, ${round(await value('CameraY'))}, ${round(await value('CameraZ'))}`
       + ` (X, Y, Z), CameraYaw = ${round(await value('CameraYaw'))}, CameraPitch = ${round(await value('CameraPitch'))}. Mouse positions are screen px.`;
     collecting = [];

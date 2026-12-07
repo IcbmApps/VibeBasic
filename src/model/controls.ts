@@ -1194,7 +1194,7 @@ export const CONTROL_TYPES: Record<ControlType, ControlTypeDef> = {
 
   // VBGAME3D.OCX: VibeBasic's own 3D game control in the style of 1990s console games (no VB6 counterpart; see
   // run/objects/game3dControl.ts, model/game3d.ts and controls/raster3d.ts). Objects live in a 3D world of units (X right, Y up,
-  // Z forward); the scene is drawn at ScreenWidth x ScreenHeight (320 x 240: chunky pixels) and scaled to the control. Tick(DeltaTime)
+  // Z forward); the scene is drawn at ScreenWidth x ScreenHeight (640 x 480 by default: still chunky pixels) and scaled to the control. Tick(DeltaTime)
   // runs FrameRate times a second while Running. BackColor is the sky and the fog. GameFrame / GameImages are what the window gets.
   Game3DView: def({
     type: 'Game3DView', component: 'VBGAME3D.OCX', namePrefix: 'Game3D', defaultWidth: 7200, defaultHeight: 5400, toolboxTooltip: 'Game3DView',
@@ -1202,7 +1202,7 @@ export const CONTROL_TYPES: Record<ControlType, ControlTypeDef> = {
     props: [
       ...common(),
       color('BackColor', 0x704828), bool('Running', true), int('FrameRate', 60, { min: 1, max: 240 }),
-      int('ScreenWidth', 320, { min: 0, max: 1280 }), int('ScreenHeight', 240, { min: 0, max: 960 }),
+      int('ScreenWidth', 640, { min: 0, max: 1280 }), int('ScreenHeight', 480, { min: 0, max: 960 }),
       int('FieldOfView', 60, { min: 10, max: 170 }), int('ViewDistance', 100, { min: 1 }), int('FogStart', 40, { min: 0 }),
       int('Ambient', 40, { min: 0, max: 100 }), bool('Dither', true), bool('Wobble', true), bool('MouseLook', false),
       rt('CameraX', 'int', 0), rt('CameraY', 'int', 3), rt('CameraZ', 'int', -10), rt('CameraYaw', 'int', 0), rt('CameraPitch', 'int', -10),

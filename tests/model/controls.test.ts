@@ -296,3 +296,8 @@ test('StatusBar and TabStrip: defaults, Panels/Tabs are list props that survive 
   expect(CONTROL_TYPES.TabStrip.defaultEvent).toBe('Click');
   expect(getPropDef('StatusBar', 'TabIndex')).toBeUndefined();
 });
+
+test('a new Game3DView draws at 640 x 480', () => {
+  const f = newProject().forms[0];
+  expect(newControl(f, 'Game3DView', { left: 0, top: 0 }, null).props).toMatchObject({ ScreenWidth: 640, ScreenHeight: 480 });
+});

@@ -1,6 +1,6 @@
 // The Game3DView's renderer: a small software rasterizer with the look of 1990s console 3D (PlayStation 1 style).
 //
-// It draws into a 32-bit pixel buffer of the game's own low resolution (320 x 240 by default), which the window scales up with sharp
+// It draws into a 32-bit pixel buffer of the game's own low resolution (640 x 480 by default), which the window scales up with sharp
 // pixels. What gives the look:
 //   - textures are mapped without perspective correction (affine), so they swim a little on large polygons;
 //   - with Wobble, vertices snap to whole pixels, so models jitter slightly as they move;
