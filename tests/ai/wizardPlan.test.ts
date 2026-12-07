@@ -284,3 +284,14 @@ test('the AI Wizard with noPreview applies the build without the AI Suggestion p
   expect(s.project.forms[0].props.Caption).toBe('Tips');
   expect(after).toBe(true);
 });
+
+test('in a game a number in a time control is dropped for a repair round (the time runs); a stopwatch app keeps it', () => {
+  const game = { summary: 'race', controls: [{ name: 'Game3D1', type: 'Game3DView' }, { name: 'cmdStart', type: 'CommandButton' }, { name: 'lblTime', type: 'Label' }, { name: 'lblLap', type: 'Label' }],
+    tests: [{ name: 'start', steps: [{ click: 'cmdStart' }], expect: [{ control: 'lblTime', shows: '0.0' }, { control: 'lblLap', shows: 'Lap 1' }] },
+      { name: 'lap', steps: [{ click: 'cmdStart' }], expect: [{ control: 'lblLap', shows: 'Lap 1 / 3' }] }] };
+  const r = parsePlan(JSON.stringify(game));
+  expect(r.plan?.tests.map(t => t.name)).toEqual(['lap']);
+  expect(r.problems[0]).toMatch(/lblTime expected to show "0.0", but a running time has moved on/);
+  const watch = { ...game, controls: game.controls.filter(c => c.type !== 'Game3DView') };
+  expect(parsePlan(JSON.stringify(watch)).plan?.tests).toHaveLength(2);
+});

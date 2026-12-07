@@ -108,11 +108,18 @@ export function parsePlan(reply: string): { plan: WizardPlan | null; problems: s
   const lists = new Set(controls.filter(c => c.type.trim().toLowerCase() === 'listbox').map(c => c.name.toLowerCase()));
   const behaviour = (Array.isArray(o.behaviour) ? o.behaviour : []).map(str).filter((s): s is string => !!s?.trim());
   const tests: PlanTest[] = [];
+  // in a game the time runs from the start (a stopwatch's Reset can still be tested)
+  const isGame = controls.some(c => /^game(?:3d)?view$/i.test(c.type.trim()));
   for (const [i, t] of (Array.isArray(o.tests) ? o.tests : []).entries()) {
     const { test, bad } = parseTestCase(t, i);
     for (const n of testNames(test)) if (!known.has(n.replace(/\(\d+\)$/, '').toLowerCase()) && !known.has(n.toLowerCase())) bad.push(`${n}, which is not in "controls"`);
     const clash = contradiction(test, name => lists.has(name) || lists.has(name.replace(/\(\d+\)$/, '')));
     if (clash) bad.push(clash);
+    // a number in a control that shows a running time: it has moved on by the time it is read (live 2026-12-07: a racing game's
+    // test wanted lblTime to show "0.0" after Start, it showed "0.2", and a fix round of 65 s could not make it pass)
+    if (isGame) for (const e of test.expect) {
+      if ('control' in e && TIME_CONTROL.test(e.control) && /\d/.test(e.shows)) bad.push(`${e.control} expected to show ${JSON.stringify(e.shows)}, but a running time has moved on by the time it is checked; leave the time out of the tests`);
+    }
     if (bad.length) problems.push(`Test "${test.name}" has ${[...new Set(bad)].join('; ')}.`);
     else if (tests.length < MAX_PLAN_TESTS) tests.push(test);
   }
@@ -120,6 +127,9 @@ export function parsePlan(reply: string): { plan: WizardPlan | null; problems: s
   if (!tests.length && !problems.some(p => p.startsWith('Test '))) problems.push(`The plan has no "tests"; give 3 to ${MAX_PLAN_TESTS}.`);
   return { plan: { summary: str(o.summary) ?? '', controls, behaviour, tests }, problems, jsonReason: null };
 }
+
+/** A control that shows a time that runs (a timer, a clock, a lap time). */
+const TIME_CONTROL = /time|timer|clock|elapsed|countdown|seconds|stopwatch/i;
 
 /** A test's steps in one line ("txtBill = "100", click cmdCalc"). */
 export const stepsText = (t: PlanTest): string =>

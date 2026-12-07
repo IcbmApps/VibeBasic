@@ -86,3 +86,10 @@ test('"Try the program and fix run-time errors" is on by default, kept for next 
   press('Cancel');
   await again;
 });
+
+test('a game is told its game control outright (without a plan the model built a 3D game on a GameView)', () => {
+  const c = defaultChoices();
+  expect(wizardPrompt({ ...c, description: 'A 3D city game: walk around town with the arrow keys and collect gems.' })).toContain('one Game3DView named Game3D1');
+  expect(wizardPrompt({ ...c, description: 'A platform game: jump over enemies and collect coins.' })).toContain('one GameView named Game1');
+  expect(wizardPrompt({ ...c, description: 'A tip calculator.' })).not.toMatch(/GameView/);
+});

@@ -133,6 +133,10 @@ export function wizardPrompt(c: WizardChoices): string {
   const lines = [
     `${pick(SIZES, c.size).phrase} ${pick(COLOURS, c.colours).phrase}, ${pick(LANGUAGES, c.language).phrase}.`,
     FEATURES[clamp(c.features - 1, FEATURES.length - 1)],
+    // the game control, said outright: without a plan (Effort Normal) a 3D city game was built on a GameView named Game3D1, its
+    // AddObject calls failed with error 438, and the fix turned it into a flat 2D game (live 2026-12-07)
+    asks3dGame(c.description) ? 'Build the game on one Game3DView named Game3D1 (VibeBasic\'s 3D game control: objects in world units with AddObject, a camera, a Tick event), never a GameView.'
+      : soundsLikeGame(c.description) ? 'Build the game on one GameView named Game1 (VibeBasic\'s 2D game control: sprites with AddSprite, a Tick event), never a PictureBox, Timer or Shapes for the game itself.' : '',
     ...WIZARD_OPTIONS.filter(o => c.checked.has(o.id)).map(o => o.instruction),
     HELP[clamp(c.help, HELP.length - 1)],
     COMMENTS[clamp(c.comments, COMMENTS.length - 1)],

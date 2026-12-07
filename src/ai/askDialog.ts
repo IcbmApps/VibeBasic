@@ -697,9 +697,19 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     return null;
   } : undefined;
   // a GameView or Game3DView form (any Effort but Quick): the game is run with the answer and its keys are held before the answer is shown
-  const playForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
+  // The AI Wizard's build too (noPreview): its form is empty before the answer, so the game form is looked up in the answer
+  // (live 2026-12-07: the wizard's platformer was kept with a hero that fell through the floor, and no check had run).
+  const playWanted = settings.effort !== 'quick' && (request ? !!gameFormOf(project, itemId) : !!o.noPreview);
   let playedBefore: PlayResult | null | undefined;
-  const playCheck: Verify | undefined = playForm ? async (proposed, signal) => {
+  const playCheck: Verify | undefined = playWanted ? async (proposed, signal) => {
+    const playForm = gameFormOf(proposed, itemId);
+    if (!playForm) return null;
+    // a new 3D game built on the 2D control: its 3D calls fail, and a fix makes it a flat 2D game (live 2026-12-07)
+    if (!gameFormOf(project, itemId) && asks3dGame(prompt) && !playForm.controls.some(c => c.type === 'Game3DView')) {
+      const v = playForm.controls.find(c => c.type === 'GameView');
+      return { complaint: `The request is for a 3D game, but the form has ${v ? `a GameView (${v.name}), the 2D game control` : 'no Game3DView'}. Build it on one Game3DView named Game3D1 (objects in world units with AddObject, a camera), and remove the GameView.`,
+        failed: 'the game is not 3D', failNote: 'The form has a GameView (2D) where the request asks for a 3D game: it needs a Game3DView.' };
+    }
     const after = await playGame(proposed, backend, doc, prompt, { formName: playForm.name, signal, pictures });
     if (!after || signal.aborted) return null;
     if (!after.problems.length) return { note: playNote(after), passed: 'the game runs' };
@@ -711,11 +721,14 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
       : { note: playNote(after), passed: 'no new problems in the game' };
   } : undefined;
   // the flicker check (ticked in the request dialog): faces of the 3D objects that lie exactly on each other
-  const zForm = o.zfight ? gameFormOf(project, itemId) : null;
+
   // the other causes (Wobble, Dither, thin markings, pop-in) are told once as a problem when the request is about flicker
   // (live 2026-12-07: two "fix graphics flickering" requests after the faces were fixed, 15 minutes, nothing to go on), else as a note
   let hinted = false;
-  const zCheck: Verify | undefined = zForm && zForm.controls.some(c => c.type === 'Game3DView') ? async (proposed, signal) => {
+  // the form is looked up in the answer: the AI Wizard's form has no Game3DView before its build
+  const zCheck: Verify | undefined = o.zfight ? async (proposed, signal) => {
+    const zForm = gameFormOf(proposed, itemId);
+    if (!zForm?.controls.some(c => c.type === 'Game3DView')) return null;
     const scene = await readScene3d(proposed, backend, doc, zForm.name, { signal }).catch(() => null);
     if (!scene || signal.aborted) return null;
     const objs = scene.objects;
