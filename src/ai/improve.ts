@@ -16,6 +16,7 @@
 //   in Improve\<name> <time> next to it) with a report.html: open any round and start a new run from it to branch off.
 // - The run stops after its last round, at its time limit, on Cancel in any of its dialogs, or after STUCK_AFTER rounds in a
 //   row that came to nothing.
+import { samplingOf } from './sampling';
 import type { Backend } from '../backend/backend';
 import type { IdeState } from '../ide/ideState';
 import { sessionLog } from '../ide/sessionLog';
@@ -757,7 +758,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
         if (deadlineReached()) return 'cancel';
         const reply = await Promise.race([
           backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, [{ role: 'user', content: parts }], settings.thinking === 'server' ? undefined : settings.thinking,
-            { maxTokens: Math.min(settings.maxTokens ?? 8192, 16384), signal: stop.signal }),
+            { maxTokens: Math.min(settings.maxTokens ?? 8192, 16384), signal: stop.signal, sampling: samplingOf(settings) }),
           cancelled,
         ]);
         if (reply === null || hold.cancelled()) return 'cancel';

@@ -5,6 +5,7 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- **Sampling in AI Settings.** Temperature, Top P, Top K and Min P can be set per preset (Tools > Options > AI). Empty is Auto: Qwen models now get Qwen's recommended values (temperature 0.6, top P 0.95, top K 20 when thinking; 0.7 / 0.8 / 20 without), which keeps a thinking model from repeating itself; other models keep temperature 0.2 as before.
 - **3D terrain.** `"terrain:120x120:kind=hills,height=12"` adds a real heightmap ground in PlayStation 1 style instead of a flat plane: hills, mountains (rock and snow), island (sea around), valley (a river), dunes and canyon (terraced red cliffs), coloured by height and steepness, with `water=` for a water level and `seed=` for the same land again. Objects rise onto it and stand on it (OnGround, gravity on slopes), and `Game3D1.GroundAt(x, z)` gives the height of the ground. The AI is told about it.
 - **Generated 3D models.** `gen:tree`, `gen:rock`, `gen:plant`, `gen:house`, `gen:creature` and `gen:vehicle` build a varied low-poly model from a few settings, such as `"gen:tree:kind=pine"` or `"gen:house:floors=2,roof=gable"`, and each object comes out different unless `seed=` is given: a loop of AddObject makes a forest, a village or a herd. The AI is told about them and uses them for nature, buildings, creatures and vehicles.
 - **`vary=` on any 3D model.** `"model:soldier:vary=0.3"` varies its size, height and colours a little, so twenty soldiers are not identical.

@@ -321,7 +321,7 @@ export class TauriBackend implements Backend {
 
   async aiChat(baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], reasoningEffort?: string, opts?: AiChatOptions): Promise<string> {
     const args = { baseUrl, apiKey, model, messages, reasoningEffort: reasoningEffort || null, responseFormat: opts?.responseFormat ?? null, structuredOutputs: opts?.structuredOutputs ?? null, maxTokens: opts?.maxTokens ?? null,
-      presencePenalty: opts?.presencePenalty ?? null, tools: opts?.tools ?? null, toolChoice: opts?.toolChoice ?? null };
+      presencePenalty: opts?.presencePenalty ?? null, sampling: opts?.sampling ?? null, tools: opts?.tools ?? null, toolChoice: opts?.toolChoice ?? null };
     if (!opts?.onDelta && !opts?.signal && !opts?.onUsage && !opts?.onResponse && !opts?.onToolCall && !opts?.requestId) return call<string>('ai_chat', args);
     if (opts.signal?.aborted) throw new Error('cancelled');
     const streamId = opts.requestId ?? `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;

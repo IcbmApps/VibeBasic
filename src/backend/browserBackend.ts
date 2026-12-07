@@ -403,7 +403,7 @@ export class BrowserBackend implements Backend {
     const effort = reasoningEffort?.trim();
     const streaming = !!(opts?.onDelta || opts?.signal || opts?.onUsage || opts?.onResponse || opts?.onToolCall || opts?.requestId);
     const body = JSON.stringify({
-      model, messages, temperature: 0.2, stream: streaming, ...(streaming ? { stream_options: { include_usage: true } } : {}),
+      model, messages, temperature: 0.2, ...(opts?.sampling ?? {}), stream: streaming, ...(streaming ? { stream_options: { include_usage: true } } : {}),
       ...(effort ? { chat_template_kwargs: { reasoning_effort: effort } } : {}),
       ...(opts?.maxTokens ? { max_tokens: opts.maxTokens } : {}), ...(opts?.responseFormat !== undefined ? { response_format: opts.responseFormat } : {}),
       ...(opts?.structuredOutputs !== undefined ? { structured_outputs: opts.structuredOutputs } : {}),

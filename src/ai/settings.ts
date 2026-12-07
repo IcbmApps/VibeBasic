@@ -1,5 +1,6 @@
 import type { Backend } from '../backend/backend';
 import { aiSettingsTurn } from '../backend/aiSettingsStore';
+import { SAMPLING_SETTINGS, validSampling } from './sampling';
 import { PRESET_FIELDS, type AiPreset, type AiSettings, type FormPicture, type ServerKind, type Thinking } from './types';
 
 export type { AiPreset, AiSettings, FormPicture, ServerKind, Thinking };
@@ -26,6 +27,7 @@ export async function loadAiSettings(b: Pick<Backend, 'loadSettings'>): Promise<
   if (typeof r.vision !== 'boolean') delete r.vision;
   if (r.formPicture !== 'off') delete r.formPicture;
   if (typeof r.hardModel === 'string' && r.hardModel.trim()) r.hardModel = r.hardModel.trim(); else delete r.hardModel;
+  for (const d of SAMPLING_SETTINGS) if (!validSampling(d.key, r[d.key])) delete r[d.key];
   const presets = cleanPresets(r.presets);
   if (presets.length) r.presets = presets; else delete r.presets;
   return r;
@@ -49,6 +51,7 @@ function cleanPreset(v: unknown): AiPreset | null {
   if (typeof o.vision === 'boolean') s.vision = o.vision;
   if (o.formPicture === 'off') s.formPicture = 'off';
   if (typeof o.hardModel === 'string' && o.hardModel.trim()) s.hardModel = o.hardModel.trim();
+  for (const d of SAMPLING_SETTINGS) if (validSampling(d.key, o[d.key])) s[d.key] = o[d.key] as number;
   return presetFrom(name, s);
 }
 
@@ -107,7 +110,8 @@ export async function saveAiSettings(b: Pick<Backend, 'saveSettings'>, s: AiSett
   await b.saveSettings('ai', { baseUrl: s.baseUrl, model: s.model, apiKey: s.apiKey, thinking: s.thinking, maxTokens: validMaxTokens(s.maxTokens) ? s.maxTokens : DEFAULT_MAX_TOKENS, ...(s.contextTokens ? { contextTokens: s.contextTokens } : {}),
     fastFollowUp: s.fastFollowUp === true, ...(s.serverKind ? { serverKind: s.serverKind } : {}),
     ...(typeof s.vision === 'boolean' ? { vision: s.vision } : {}), ...(s.formPicture === 'off' ? { formPicture: 'off' } : {}),
-    ...(s.hardModel?.trim() ? { hardModel: s.hardModel.trim() } : {}), ...(s.presets?.length ? { presets: s.presets } : {}) });
+    ...(s.hardModel?.trim() ? { hardModel: s.hardModel.trim() } : {}),
+    ...Object.fromEntries(SAMPLING_SETTINGS.filter(d => validSampling(d.key, s[d.key])).map(d => [d.key, s[d.key]])), ...(s.presets?.length ? { presets: s.presets } : {}) });
 }
 
 /**

@@ -22,11 +22,13 @@ export interface AiSettings {
   /** "Model for hard problems": a stronger model on the same server, which Ask AI picks when a request is asked a third time
    *  (askMemory.ts). Undefined: none, Ask AI only raises the Effort. */
   hardModel?: string;
+  /** Sampling (ai/sampling.ts): undefined is Auto. */
+  temperature?: number; topP?: number; topK?: number; minP?: number;
   /** Saved AI presets ("favourites"), to switch between servers and models (settings.ts: applyPreset). */
   presets?: AiPreset[];
 }
 /** The server and model settings a preset keeps: what Tools > Options > AI sets, and what Test Connection found for them. */
-export const PRESET_FIELDS = ['baseUrl', 'model', 'apiKey', 'thinking', 'maxTokens', 'contextTokens', 'fastFollowUp', 'serverKind', 'vision', 'formPicture', 'hardModel'] as const;
+export const PRESET_FIELDS = ['baseUrl', 'model', 'apiKey', 'thinking', 'maxTokens', 'contextTokens', 'fastFollowUp', 'serverKind', 'vision', 'formPicture', 'hardModel', 'temperature', 'topP', 'topK', 'minP'] as const;
 /** A saved AI preset: a name and the settings it switches to. */
 export type AiPreset = { name: string } & Pick<AiSettings, (typeof PRESET_FIELDS)[number]>;
 export type FormPicture = 'auto' | 'off';

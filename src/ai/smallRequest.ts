@@ -2,6 +2,7 @@
 // and a small output budget. A model may still think until the budget is used up and answer nothing (live qwen at Thinking
 // "low": 8192 tokens of thinking for "a fire-breathing dragon", where Server default answered in a second without thinking).
 // Such a cut-off is asked once more at the server's own default level, before the designer gives up.
+import { samplingOf } from './sampling';
 import type { Backend } from '../backend/backend';
 import type { AiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER } from './sse';
@@ -35,7 +36,7 @@ export const smallBudget = (settings: Pick<AiSettings, 'maxTokens'>, tune?: Smal
 /** Sends a small request; a cut-off at a set level is asked again at the server's default level (`onRetry` says so first). */
 export async function askSmall(backend: Backend, settings: AiSettings, messages: TextMessage[], signal: AbortSignal, onRetry?: () => void, tune?: SmallTune): Promise<string> {
   const level = tune?.thinking === undefined ? smallLevel(settings) : tune.thinking === 'server' ? undefined : tune.thinking;
-  const opts: AiChatOptions = { maxTokens: smallBudget(settings, tune), signal,
+  const opts: AiChatOptions = { maxTokens: smallBudget(settings, tune), signal, sampling: samplingOf(settings, level ?? 'server'),
     ...(tune?.onDelta ? { onDelta: tune.onDelta } : {}), ...(tune?.onUsage ? { onUsage: tune.onUsage } : {}) };
   try {
     return await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, messages, level, opts);

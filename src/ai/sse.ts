@@ -1,5 +1,7 @@
 // Server-sent events from an OpenAI-style streaming chat reply (same logic as SseParser in src-tauri/src/ai.rs).
 
+import type { Sampling } from './sampling';
+
 export type AiDeltaKind = 'reasoning' | 'content';
 
 /** Token counts the server reports for a request. `cachedTokens` is how much of the prompt it reused. */
@@ -28,6 +30,8 @@ export interface AiChatOptions {
   maxTokens?: number;
   /** Sent as `presence_penalty` (only on the retry after a loop). */
   presencePenalty?: number;
+  /** temperature, top_p, top_k, min_p (ai/sampling.ts); without it temperature 0.2. */
+  sampling?: Sampling;
 }
 
 /** The error text when the server stopped at max_tokens (finish_reason "length"); same text as src-tauri/src/ai.rs. */

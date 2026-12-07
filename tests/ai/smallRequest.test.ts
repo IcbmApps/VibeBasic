@@ -9,7 +9,7 @@ const msgs = [{ role: 'user' as const, content: 'a bat' }];
 test('a small request thinks low (or as the server likes) with a small budget', async () => {
   const aiChat = vi.fn(async (..._a: unknown[]) => "[]");
   expect(await askSmall({ aiChat } as never, settings('high'), msgs, new AbortController().signal)).toBe('[]');
-  expect(aiChat.mock.calls[0].slice(4)).toEqual(['low', { maxTokens: 16384, signal: expect.any(AbortSignal) }]);
+  expect(aiChat.mock.calls[0].slice(4)).toEqual(['low', { maxTokens: 16384, signal: expect.any(AbortSignal), sampling: expect.objectContaining({ temperature: expect.any(Number) }) }]);
   expect([smallLevel(settings('server')), smallLevel(settings('xhigh'))]).toEqual([undefined, 'low']);
 });
 

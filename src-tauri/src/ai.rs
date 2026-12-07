@@ -56,6 +56,8 @@ pub struct ChatExtra {
   pub structured_outputs: Option<Value>,
   pub max_tokens: Option<u64>,
   pub presence_penalty: Option<f64>,
+  /// temperature, top_p, top_k, min_p (src/ai/sampling.ts); without it temperature 0.2.
+  pub sampling: Option<Value>,
   pub tools: Option<Value>,
   pub tool_choice: Option<Value>,
 }
@@ -80,6 +82,13 @@ fn chat_body(model: &str, messages: &[ChatMessage], reasoning_effort: &Option<St
   }
   if let Some(v) = extra.presence_penalty {
     body["presence_penalty"] = json!(v);
+  }
+  if let Some(s) = extra.sampling.as_ref() {
+    for key in ["temperature", "top_p", "top_k", "min_p"] {
+      if let Some(v) = s.get(key).filter(|v| v.is_number()) {
+        body[key] = v.clone();
+      }
+    }
   }
   if let Some(v) = extra.tools.as_ref().filter(|v| !v.is_null()) {
     body["tools"] = v.clone();
@@ -746,11 +755,12 @@ pub async fn ai_chat(
   structured_outputs: Option<Value>,
   max_tokens: Option<u64>,
   presence_penalty: Option<f64>,
+  sampling: Option<Value>,
   tools: Option<Value>,
   tool_choice: Option<Value>,
   stream_id: Option<String>,
 ) -> Result<String, String> {
-  let extra = ChatExtra { response_format, structured_outputs, max_tokens, presence_penalty, tools, tool_choice };
+  let extra = ChatExtra { response_format, structured_outputs, max_tokens, presence_penalty, sampling, tools, tool_choice };
   let Some(id) = stream_id else {
     return chat(&base_url, &api_key, &model, &messages, &reasoning_effort, &extra).await;
   };
@@ -801,7 +811,7 @@ mod tests {
   use super::*;
   use httpmock::prelude::*;
 
-  const NONE: ChatExtra = ChatExtra { response_format: None, structured_outputs: None, max_tokens: None, presence_penalty: None, tools: None, tool_choice: None };
+  const NONE: ChatExtra = ChatExtra { response_format: None, structured_outputs: None, max_tokens: None, presence_penalty: None, sampling: None, tools: None, tool_choice: None };
 
   fn msgs() -> Vec<ChatMessage> {
     vec![ChatMessage { role: "user".into(), content: "hi".into() }]
@@ -905,6 +915,11 @@ mod tests {
     assert!(body.get("presence_penalty").is_none());
     let body = chat_body("m", &msgs(), &None, &ChatExtra { presence_penalty: Some(0.3), ..Default::default() }, true);
     assert_eq!(body["presence_penalty"].as_f64(), Some(0.3));
+    assert_eq!(body["temperature"].as_f64(), Some(0.2));
+    let body = chat_body("m", &msgs(), &None, &ChatExtra { sampling: Some(json!({ "temperature": 0.6, "top_k": 20, "bogus": 1 })), ..Default::default() }, true);
+    assert_eq!(body["temperature"].as_f64(), Some(0.6));
+    assert_eq!(body["top_k"].as_u64(), Some(20));
+    assert!(body.get("bogus").is_none());
     // a message with a picture keeps its parts array
     let parts = json!([{"type":"text","text":"hi"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]);
     let m: ChatMessage = serde_json::from_value(json!({"role":"user","content":parts.clone()})).unwrap();

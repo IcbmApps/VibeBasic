@@ -1,5 +1,6 @@
 // AI > Ask AI...: prompt dialog, waiting dialog (cancelable), then code mode or form mode with a preview.
 // Nothing is applied unless the reply was understood and the user pressed OK in the preview.
+import { samplingOf } from './sampling';
 import { gameProblems } from './gameCheck';
 import { soundProblems } from './soundCheck';
 import { SOUND_INSTRUCTION } from './soundNotes';
@@ -1129,7 +1130,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     if (x.signal?.aborted) inner.abort(); else x.signal?.addEventListener('abort', relay, { once: true });
     try {
       const text = await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, messages, level, {
-        ...x, requestId,
+        sampling: samplingOf(settings, level ?? 'server'), ...x, requestId,
         signal: inner.signal,
         onResponse: m => { const length = response.finishReason === 'length'; response = { ...response, ...Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) }; if (length) response.finishReason = 'length'; x.onResponse?.(m); },
         onDelta: (k, t) => {
