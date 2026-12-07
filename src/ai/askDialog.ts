@@ -187,6 +187,8 @@ export class WaitWindow {
   private answerOf: [number, number] | undefined;
   /** Wrap up of the request in flight (none between requests and while VibeBasic works). */
   private wrapUp: AbortController | null = null;
+  /** How many requests began in this window: a hold that covered the time before one does not close it afterwards. */
+  private waits = 0;
   /** Kept open between conversations (a run of many, such as Improve): `close` leaves it up until `release`. */
   private kept = false;
   /** What the owner of a kept window shows above the steps (Improve's goal, round and log). */
@@ -219,16 +221,19 @@ export class WaitWindow {
    */
   holdFor(label: string): Hold & { step(text: string): void } {
     const ui = this.open(this.log ?? new StreamLog(), label);
+    const waitsBefore = this.waits;
     this.steps.set([]);   // the steps of the conversation before are over; the next one lists its own
     ui.panel.update([['Now:', 'VibeBasic is working'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
     this.wrapButton(true);
     let closed = false;
     const base = label.replace(/\.\.\.$/, '');
     return {
-      result: ui.gone.then((): 'cancel' | 'closed' => (closed ? 'closed' : 'cancel')),
-      cancelled: () => !closed && !ui.content.isConnected,
+      // once a request began in the window, its going is the request's business (its own Cancel), not this hold's
+      result: ui.gone.then((): 'cancel' | 'closed' => (closed || this.waits !== waitsBefore ? 'closed' : 'cancel')),
+      cancelled: () => !closed && !ui.content.isConnected && this.waits === waitsBefore,
       // after Cancel took the window away, closing is no longer ours: the result stays 'cancel'
-      close: () => { if (!closed && ui.content.isConnected) { closed = true; this.close(); } },
+      // a request that began in the window since (the connecting before Ask AI's first request) keeps it: no close and reopen
+      close: () => { if (!closed && ui.content.isConnected) { closed = true; if (this.waits === waitsBefore) this.close(); } },
       step: text => { if (!closed && this.ui === ui) setText(ui.labelEl, `${base}: ${text}...`); },
     };
   }
@@ -237,6 +242,7 @@ export class WaitWindow {
   async wait(model: string, start: Start, log: StreamLog, label = `Waiting for ${model}...`, hold?: Hold | null): Promise<Waited> {
     if (this.signal?.aborted) return { kind: 'cancel' };
     const ui = this.open(log, label, hold);
+    this.waits++;
     const t0 = Date.now();
     // live numbers beside the animation (waitStats.ts): phase, time, speed, tokens, budget, server and ping
     this.stats = new StreamStats(t0);
@@ -378,7 +384,8 @@ export class WaitWindow {
     } };
     const gone = showDialog98(doc, { title: TITLE, content, buttons: [wrapButton, { label: 'Cancel', value: 'cancel', cancel: true, default: true }], resizable: true, placeKey: 'ai-wait' })
       .then(() => {
-        clearInterval(timer); anim.dispose(); log.detach();
+        // the log shown now, which may be another than the one it opened with (Ask AI's connecting, then its request)
+        clearInterval(timer); anim.dispose(); (this.ui?.content === content ? this.log ?? log : log).detach();
         if (this.ui?.content === content) { this.ui = null; this.log = null; }
       });
     const ui: WaitUi = { content, labelEl, anim, panel, box, timer, gone };
@@ -549,14 +556,17 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
   const prompt = customPrompt ?? request?.prompt;
   if (!prompt) { probe.abort(); return false; }
   // a modal dialog from here on, until the conversation's own dialogs take over
-  const hold = o.window ? o.window.holdFor(`Connecting to ${stored.model}...`) : holdDialog(doc, `Connecting to ${stored.model}...`);
+  // the AI window comes up at once and covers the time before the first request (finding what the server can do, the plan,
+  // the form picture); the conversation then goes on in it
+  const win = o.window ?? new WaitWindow(doc);
+  const hold = win.holdFor(`Connecting to ${stored.model}...`);
   try {
     let settings = await Promise.race([Promise.all([withDetected(stored, detecting), limit]).then(([s, n]) => (n ? { ...s, contextTokens: n } : s)), hold.result.then(() => null)]);
     // cancelled, or the IDE changed meanwhile (another project, the program started, the code window closed)
     if (!settings || hold.cancelled() || ide.mode !== mode || ide.project !== project || (codeMode && ui.codeWindowFor(itemId) !== codeWin)) return false;
     // the Effort sets the thinking level and the least output budget; what the dialog picked for this request wins
     settings = withEffort(settings, request ? request.effort : o.effort?.(), request?.thinking);
-    o.window?.useInfo(waitInfoFor(backend, settings));
+    win.useInfo(waitInfoFor(backend, settings));
     // pictures stay on for a request with a form picture or references, and for a game form, whose reports may bring pictures of the game
     const gamePictures = stored.formPicture !== 'off' && !!gameFormOf(project, itemId);
     if (request) settings = { ...settings, formPicture: request.formPicture || request.references.length || gamePictures ? undefined : 'off',
@@ -566,7 +576,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     // the AI Wizard at Thorough or Maximum plans first; a plan that failed leaves the request as it was
     let plan: WizardPlan | undefined;
     if (o.plan && !codeMode && effortProfile(settings.effort).plan) {
-      const planned = await planProgram({ ide, backend, settings, doc, hold, shared: o.window }, prompt);
+      const planned = await planProgram({ ide, backend, settings, doc, hold, shared: win }, prompt);
       if (planned === 'cancel' || ide.project !== project) return false;
       plan = planned ?? undefined;
     }
@@ -574,7 +584,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
     const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan, noPreview: o.noPreview,
-      gamePictures, window: o.window,
+      gamePictures, window: win,
       ...(run ? { runText: runContextText(run) } : {}),
       ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
