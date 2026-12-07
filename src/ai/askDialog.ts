@@ -309,7 +309,7 @@ export class WaitWindow {
     const bar = h('div', { class: 'ai-progress', style: 'position:relative;height:16px;margin-top:8px;overflow:hidden;box-shadow:inset -1px -1px #fff,inset 1px 1px #808080' }, block);
     const box = h('div', {
       class: 'ai-stream', 'aria-readonly': 'true',
-      style: 'box-sizing:border-box;flex:1 1 auto;height:92px;min-height:92px;margin-top:8px;padding:2px 4px;overflow-y:auto;background:#fff;color:#000;'
+      style: 'box-sizing:border-box;flex:1 1 auto;height:72px;min-height:72px;margin-top:8px;padding:2px 4px;overflow-y:auto;background:#fff;color:#000;'
         + 'font:12px/14px "Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;'
         + 'box-shadow:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #000',
     });

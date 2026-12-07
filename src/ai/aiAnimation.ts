@@ -1,15 +1,18 @@
 // A small 1998-style animation for the AI waiting dialog (in the spirit of the Win98 "Copying files" dialog): a pixel-art
 // robot at a Win98 desktop whose face shows what is happening (waiting for the server, thinking, writing, stalled, wrapping
 // up), files that fly to a monitor and look like what is being generated (form, code, plan, text), and a taskbar that names
-// it. The monitor types at the pace of the stream: it advances on tokens, not on time. Inline SVG, no images; the scene is
+// it. The monitor types at the pace of the stream: it advances on tokens, not on time. Its Start menu works, and Minesweeper
+// and Pinball under Games can be played on its desktop while the AI works (aiGames.ts). Inline SVG, no images; the scene is
 // laid out for the height the dialog gives it, and driven by one timer that `dispose` stops.
+
+import { fitGames, isGame, openGame } from './aiGames';
 
 export type AiPhase = 'thinking' | 'writing';
 /** What the answer being written is, for the flying files and the monitor. */
 export type AiWork = 'form' | 'code' | 'plan' | 'text';
 
 const TICK_MS = 90;
-const W = 260, MIN_H = 96, MAX_H = 600;   // the scene fills its row however tall the numbers beside it make it
+const W = 325, MIN_H = 260, MAX_H = 600;   // the scene fills its row however tall the numbers beside it make it
 const BORDER = 2;                               // the sunken edge around the scene
 const BAR = 14;                                 // the taskbar
 const SHEETS = 4;
@@ -142,7 +145,7 @@ const leaves = (...labels: string[]): MenuItem[] => labels.map(label => ({ label
 const EMPTY_MENU: MenuItem[] = [{ label: '(Empty)', off: true }];
 const START_MENU: MenuItem[] = [
   { label: 'Programs', sub: [
-    { label: 'Accessories', sub: [{ label: 'Games', sub: leaves('FreeCell', 'Hearts', 'Minesweeper', 'Solitaire') }, ...leaves('Calculator', 'Notepad', 'Paint')] },
+    { label: 'Accessories', sub: [{ label: 'Games', sub: leaves('FreeCell', 'Hearts', 'Minesweeper', 'Pinball', 'Solitaire') }, ...leaves('Calculator', 'Notepad', 'Paint')] },
     { label: 'StartUp', sub: [] },
     ...leaves('Internet Explorer', 'MS-DOS Prompt', 'VibeBasic', 'Windows Explorer'),
   ] },
@@ -194,6 +197,7 @@ const MENU_ICONS: Record<string, string> = {
   'FreeCell': 'kkkkkkkk kwwwwwwk kwwrrwwk kwrrrrwk kwrrrrwk kwwrrwwk kwwwwwwk kkkkkkkk',
   'Hearts': '........ .rr..rr. rwrrrrrr rrrrrrrr .rrrrrr. ..rrrr.. ...rr...',
   'Minesweeper': 'k..k..k. .kkkkk.. .kwkkk.. kkkkkkk. .kkkkk.. .kkkkk.. k..k..k.',
+  'Pinball': '..kkkk.. .kwwwsk. .kwssgk. .ksssgk. ..kggk.. ........ kyy..yyk .kyy.yk.',
   'Solitaire': 'kkkkkkkk kwwwwwwk kwwkkwwk kwkkkkwk kwkkkkwk kwwkkwwk kwkkkkwk kkkkkkkk',
   'Form1.frm': 'kkkkkkkk kbbbbbbk kssssssk kswwwssk kssssssk ksssggsk kkkkkkkk',
   'Project1.vbp': 'kkkkkk.. kwwwwkk. kwrrwwk. kwrrwwk. kwwBBwk. kwwBBwk. kwwwwwk. kkkkkkk.',
@@ -230,6 +234,13 @@ function menuPanels(path: number[], ground: number): MenuPanel[] {
     if (!next) return panels;
     items = next.length ? next : EMPTY_MENU;
   }
+}
+
+/** The Start menu entry at `path`. */
+function itemAt(path: number[]): MenuItem | undefined {
+  let items: MenuItem[] | undefined = START_MENU, item: MenuItem | undefined;
+  for (const i of path) { item = items?.[i]; items = item?.sub; }
+  return item;
 }
 
 const escapeText = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -283,8 +294,14 @@ function sceneMarkup(g: Geo): string {
     + bubbles + `<g class="ai-cloud" transform="translate(${g.cloudX} ${g.cloudY})" opacity="0">${cloud}</g>`
     + sheets
     + `<g transform="translate(0 ${g.ground})">${taskbar}</g>`
-    + '<g class="ai-menus" style="user-select:none"></g>'
-    + `<rect data-ai-start="" x="2" y="${g.ground + 3}" width="36" height="10" fill="transparent"/>`
+    + '</svg>';
+}
+
+/** Over the games on the desktop: the Start menu and the Start button's hit area; the rest lets the mouse through. */
+function topMarkup(g: Geo): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${g.h}" viewBox="0 0 ${W} ${g.h}" shape-rendering="crispEdges" aria-hidden="true" style="position:absolute;left:${BORDER}px;top:${BORDER}px;pointer-events:none;z-index:1">`
+    + '<g class="ai-menus" style="user-select:none" pointer-events="all"></g>'
+    + `<rect data-ai-start="" x="2" y="${g.ground + 3}" width="36" height="10" fill="transparent" pointer-events="all"/>`
     + '</svg>';
 }
 
@@ -341,19 +358,39 @@ export function createAiAnimation(doc: Document): AiAnimation {
     menu = next;
     parts.menus.innerHTML = menuMarkup(menu, geo);
   };
+  // The games' desktop: the scene above the taskbar, between the scene and the Start menu.
+  const desk = doc.createElement('div');
+  desk.className = 'ai-desk';
+  // z-index 0: the games' own order stays inside it, under the Start menu
+  desk.style.cssText = `position:absolute;left:${BORDER}px;top:${BORDER}px;width:${W}px;overflow:hidden;pointer-events:none;z-index:0`;
   const build = (h: number): void => {
     geo = geometry(h);
-    el.innerHTML = sceneMarkup(geo);
+    for (const old of el.querySelectorAll(':scope > svg')) old.remove();
+    if (!desk.parentNode) el.appendChild(desk);
+    desk.style.height = `${geo.ground}px`;
+    desk.insertAdjacentHTML('beforebegin', sceneMarkup(geo));
+    desk.insertAdjacentHTML('afterend', topMarkup(geo));
+    fitGames(desk);
     parts = find();
     screenShown = '';
     parts.menus.innerHTML = menuMarkup(menu, geo);
   };
   const itemPath = (t: Element): number[] | null => t.getAttribute('data-ai-item')?.split('.').map(Number) ?? null;
   const onMouseDown = (e: MouseEvent): void => {
-    const t = e.target as Element | null;
+    let t = e.target as Element | null;
+    // A hover redraws the menus, so a click that follows without moving the mouse is aimed at the menus' group, not at the
+    // entry now under the pointer: ask again what is there.
+    if (t && el.contains(t) && !t.hasAttribute?.('data-ai-item') && !t.hasAttribute?.('data-ai-start')) {
+      t = doc.elementFromPoint?.(e.clientX, e.clientY) ?? t;
+    }
     if (!t || !el.contains(t) || !t.closest) setMenu(null);
     else if (t.hasAttribute('data-ai-start')) setMenu(menu ? null : []);
-    else if (t.hasAttribute('data-ai-leaf')) setMenu(null);
+    else if (t.hasAttribute('data-ai-leaf')) {
+      // a game opens in a window of its own beside the dialog
+      const label = itemAt(itemPath(t)!)?.label ?? '';
+      setMenu(null);
+      if (isGame(label)) { e.preventDefault(); openGame(doc, label, desk); }
+    }
     else if (itemPath(t)) setMenu(itemPath(t));
     else if (!t.closest('[data-ai-menu]')) setMenu(null);
   };

@@ -94,7 +94,7 @@ test('the Start button opens a menu whose submenus cascade, and a program or a c
   // every menu stays inside the scene
   for (const r of a.el.querySelectorAll('[data-ai-menu] > rect:first-child')) {
     expect(Number(r.getAttribute('x'))).toBeGreaterThanOrEqual(0);
-    expect(Number(r.getAttribute('x')) + Number(r.getAttribute('width'))).toBeLessThanOrEqual(260);
+    expect(Number(r.getAttribute('x')) + Number(r.getAttribute('width'))).toBeLessThanOrEqual(325);
     expect(Number(r.getAttribute('y'))).toBeGreaterThanOrEqual(0);
   }
   fire('mouseover', '[data-ai-item="0.1"]');

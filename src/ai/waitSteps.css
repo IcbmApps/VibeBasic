@@ -1,5 +1,5 @@
 /* The AI waiting dialog: a standard width, so a long line never widens it; once moved or resized (pinned) it fills the size given */
-.ai-wait { width: 560px; min-width: 0; display: flex; flex-direction: column; }
+.ai-wait { width: 625px; min-width: 0; display: flex; flex-direction: column; }
 .dlg98-pinned .ai-wait { width: auto; }
 .ai-wait .ai-wait-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ai-wait .ai-wait-stats { min-width: 0 !important; }
