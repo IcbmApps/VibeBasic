@@ -61,7 +61,9 @@ test('the panel has room for every row it can show, and keeps one height while r
   const s = new StreamStats(0);
   s.add('content', 1000);
   s.usage = { promptTokens: 1200, completionTokens: 300, reasoningTokens: 100, cachedTokens: 0 };
-  const all = s.lines(2000, { baseUrl: 'http://192.168.1.50:8000/v1', maxTokens: 1000 }, 3, { sofar: '12 lines', at: 'code' });
+  s.request = { model: 'm', attempt: 2, promptChars: 4000, contextTokens: 8192, thinkingBudget: 5000 };
+  const all = s.lines(5000, { baseUrl: 'http://192.168.1.50:8000/v1', maxTokens: 1000 }, 3, { sofar: '12 lines', at: 'code' },
+    { totalMs: 60_000, load: { running: 1, waiting: 0 } });
   expect(all).toHaveLength(STATS_ROWS);
   const panel = statsPanel();
   const height = panel.el.style.height;
@@ -70,4 +72,28 @@ test('the panel has room for every row it can show, and keeps one height while r
   panel.update(all.slice(0, 4));
   panel.update(all);
   expect(panel.el.style.height).toBe(height);
+});
+
+test('StreamStats counts tokens from the characters when a piece holds several (radiance sends about three a piece)', () => {
+  const s = new StreamStats(0);
+  for (let t = 1000; t <= 2000; t += 10) s.add('reasoning', t, 'abcdefghijkl');   // 101 pieces of 12 characters
+  expect(s.thinking).toBe(303);
+  const one = new StreamStats(0);
+  one.add('content', 1000, 'a');   // a short piece is still one token
+  expect(one.answer).toBe(1);
+});
+
+test('StreamStats shows the request, the whole time, the thinking budget, the context and the server load', () => {
+  const s = new StreamStats(10_000);
+  s.request = { model: 'qwen', effort: 'Maximum', level: 'xhigh', attempt: 2, why: 'after a loop', answerOf: [2, 3], promptChars: 80_000, contextTokens: 262_144, thinkingBudget: 100_000 };
+  for (let t = 11_000; t <= 12_000; t += 10) s.add('reasoning', t, 'abcd');
+  const rows = Object.fromEntries(s.lines(12_000, { baseUrl: 'http://192.168.1.50:8000/v1' }, null, null, { totalMs: 95_000, load: { running: 1, waiting: 2, kvCache: 0.5 } }));
+  expect(rows['Total:']).toBe('95 s since the first request');
+  expect(rows['Thinking:']).toBe('0.1 % of the 100k budget');
+  expect(rows['Prompt:']).toBe('≈ 20,000 tokens');
+  expect(rows['Context:']).toBe('≈ 20k of 262k (7.7 %)');
+  expect(rows['Model:']).toBe('qwen · Maximum · thinking xhigh');
+  expect(rows['Request:']).toBe('answer 2 of 3 · attempt 2 · after a loop');
+  expect(rows['Load:']).toBe('1 running, 2 waiting · cache 50 %');
+  expect(Object.keys(rows)).not.toContain('Answer:');
 });

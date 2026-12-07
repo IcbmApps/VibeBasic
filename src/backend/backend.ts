@@ -2,6 +2,7 @@ import { BrowserBackend } from './browserBackend';
 import type { PrinterInfo } from '../run/printing';
 import { TauriBackend } from './tauriBackend';
 import type { AiModel, ChatMessage } from '../ai/types';
+import type { ServerLoad } from '../ai/waitStats';
 import type { LanBackend } from '../ai/lanTypes';
 import type { AiChatOptions } from '../ai/sse';
 import type { FileSystemApi } from '../lang/fileio/fsApi';
@@ -201,6 +202,8 @@ export interface Backend extends NetApi, FileSystemApi, DatabaseApi, SerialApi, 
   aiListModels(baseUrl: string, apiKey: string): Promise<AiModel[]>;
   /** How many requests the server works on at once, when it says (llama.cpp `GET /props` total_slots); null otherwise or on any error. */
   aiServerSlots?(baseUrl: string, apiKey: string): Promise<number | null>;
+  /** The server's queue and KV cache now (vLLM's or llama.cpp's GET /metrics); null when it does not say or on any error. */
+  aiServerLoad?(baseUrl: string, apiKey: string): Promise<ServerLoad | null>;
   /** `POST {baseUrl}/chat/completions`; resolves to choices[0].message.content. With `opts.onDelta` the reply streams (thinking, then answer); `opts.signal` aborts it (rejects with "cancelled"). Rejects with a readable error text. */
   aiChat(baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], reasoningEffort?: string, opts?: AiChatOptions): Promise<string>;
   /** Made apps: the runtime menu's Quit (Cmd+Q on a Mac) was chosen. */

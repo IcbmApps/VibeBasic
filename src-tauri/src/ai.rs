@@ -725,6 +725,52 @@ pub async fn server_slots(base_url: &str, api_key: &Option<String>) -> Option<u6
   v.get("total_slots").and_then(Value::as_u64).filter(|n| *n > 0)
 }
 
+/// A server's work now, from its Prometheus `GET /metrics`: vLLM (and servers that copy its names) or llama.cpp (--metrics).
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerLoad {
+  pub running: u64,
+  pub waiting: u64,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub kv_cache: Option<f64>,
+}
+
+/// Reads the load from metrics text; the values of one name are summed over its labels (one per model or engine).
+pub fn parse_load(text: &str) -> Option<ServerLoad> {
+  let mut running = None::<f64>;
+  let mut waiting = None::<f64>;
+  let mut kv = None::<f64>;
+  for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
+    let Some((name, value)) = line.rsplit_once(' ') else { continue };
+    let Ok(v) = value.parse::<f64>() else { continue };
+    let name = name.split('{').next().unwrap_or(name);
+    let slot = match name {
+      "vllm:num_requests_running" | "llamacpp:requests_processing" => &mut running,
+      "vllm:num_requests_waiting" | "llamacpp:requests_deferred" => &mut waiting,
+      "vllm:kv_cache_usage_perc" | "vllm:gpu_cache_usage_perc" | "llamacpp:kv_cache_usage_ratio" => &mut kv,
+      _ => continue,
+    };
+    *slot = Some(slot.unwrap_or(0.0) + v);
+  }
+  Some(ServerLoad { running: running? as u64, waiting: waiting.unwrap_or(0.0) as u64, kv_cache: kv.map(|k| k.clamp(0.0, 1.0)) })
+}
+
+pub async fn server_load(base_url: &str, api_key: &Option<String>) -> Option<ServerLoad> {
+  let url = format!("{}/metrics", server_root(base_url));
+  let c = client(SLOTS_TIMEOUT_SECS).ok()?;
+  let req = match api_key.as_deref().map(str::trim) { Some(k) if !k.is_empty() => c.get(&url).bearer_auth(k), _ => c.get(&url) };
+  let resp = req.send().await.ok()?;
+  if !resp.status().is_success() { return None; }
+  let text = resp.text().await.ok()?;
+  if text.len() > MAX_BODY_BYTES { return None; }
+  parse_load(&text)
+}
+
+#[tauri::command]
+pub async fn ai_server_load(base_url: String, api_key: Option<String>) -> Option<ServerLoad> {
+  server_load(&base_url, &api_key).await
+}
+
 #[tauri::command]
 pub async fn ai_server_slots(base_url: String, api_key: Option<String>) -> Option<u64> {
   server_slots(&base_url, &api_key).await
@@ -866,6 +912,15 @@ mod tests {
   fn server_root_drops_v1() {
     assert_eq!(server_root("http://h:8080/v1/"), "http://h:8080");
     assert_eq!(server_root("http://h:8080"), "http://h:8080");
+  }
+
+  #[test]
+  fn load_from_metrics() {
+    let vllm = "# HELP x\nvllm:num_requests_running{model_name=\"m\",engine=\"0\"} 1.0\nvllm:num_requests_waiting{model_name=\"m\",engine=\"0\"} 2\nvllm:kv_cache_usage_perc{model_name=\"m\"} 0.5\n";
+    assert_eq!(parse_load(vllm), Some(ServerLoad { running: 1, waiting: 2, kv_cache: Some(0.5) }));
+    let llama = "llamacpp:requests_processing 2\nllamacpp:requests_deferred 0\n";
+    assert_eq!(parse_load(llama), Some(ServerLoad { running: 2, waiting: 0, kv_cache: None }));
+    assert_eq!(parse_load("python_gc_objects_collected_total 5\n"), None);
   }
 
   #[tokio::test]

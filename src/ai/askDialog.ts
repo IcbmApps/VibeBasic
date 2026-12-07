@@ -43,9 +43,9 @@ import { type ChatMessage, type ContentPart, contentChars, contentText } from '.
 import { autoFixEventNames, isSyntaxProblem, validateCode } from './validate';
 import { showRequestDialog, requestInstructions, type AskRequest } from './requestDialog';
 import { stripThinking } from './clean';
-import { effortProfile, isReviewOk, REVIEW_LAYOUT_CHECKED, REVIEW_LAYOUT_LINE, REVIEW_REQUEST, withEffort, type EffortLevel } from './effortLevels';
+import { EFFORT_LABELS, effortProfile, isReviewOk, REVIEW_LAYOUT_CHECKED, REVIEW_LAYOUT_LINE, REVIEW_REQUEST, withEffort, type EffortLevel } from './effortLevels';
 import { buildPlanRequest, parsePlan, withPlan, type WizardPlan } from './wizardPlan';
-import { hostKind, hostLabel, pingOnce, statsPanel, StreamStats, type WaitInfo } from './waitStats';
+import { hostKind, hostLabel, pingOnce, statsPanel, StreamStats, type RequestInfo, type ServerLoad, type WaitInfo } from './waitStats';
 import { planSteps, StepList } from './waitSteps';
 import { asks3dGame, namesSprite } from './context';
 import { answerProgress, mediaKind, workKind, type AnswerProgress } from './progress';
@@ -177,6 +177,14 @@ export class WaitWindow {
   private progressAt = -1;
   private ping: number | null | undefined;
   private pinged = false;
+  /** When the first request of this window began (the Total row). */
+  private firstRequestAt: number | null = null;
+  /** The server's load (Load row), asked every LOAD_EVERY_MS while a request is in flight; null when it does not say. */
+  private load: ServerLoad | null = null;
+  private loadAsked = 0;
+  private noLoad = false;
+  /** The request in flight of this wait, and the Best of N answer that streams here. */
+  private answerOf: [number, number] | undefined;
   /** Wrap up of the request in flight (none between requests and while VibeBasic works). */
   private wrapUp: AbortController | null = null;
   /** Kept open between conversations (a run of many, such as Improve): `close` leaves it up until `release`. */
@@ -224,6 +232,8 @@ export class WaitWindow {
     const t0 = Date.now();
     // live numbers beside the animation (waitStats.ts): phase, time, speed, tokens, budget, server and ping
     this.stats = new StreamStats(t0);
+    this.firstRequestAt ??= t0;
+    this.answerOf = undefined;
     this.progressAt = -1;
     ui.anim.setHurry(false);
     this.refresh();
@@ -233,7 +243,7 @@ export class WaitWindow {
     let usage: AiUsage | undefined;
     let request: Promise<string>;
     try {
-      request = start({ signal: ctrl.signal, onDelta: (kind, text) => { ui.anim.setPhase(kind === 'content' ? 'writing' : 'thinking'); log.add(kind, text); this.stats.add(kind, Date.now()); },
+      request = start({ signal: ctrl.signal, onDelta: (kind, text) => { ui.anim.setPhase(kind === 'content' ? 'writing' : 'thinking'); log.add(kind, text); this.stats.add(kind, Date.now(), text); },
         onUsage: u => { usage = u; this.stats.usage = u; } },
         { setLabel: t => { setText(ui.labelEl, t); }, wrapUp: wrapUp.signal });
     }
@@ -295,6 +305,20 @@ export class WaitWindow {
     els[buttons.findIndex(b => b.default)]?.focus();
     // Esc, Enter and the close box press the old Cancel: the dialog goes, which is the cancel button's answer
     return Promise.race([picked, ui.gone.then(() => buttons.find(b => b.cancel)?.value ?? 'cancel')]);
+  }
+
+  /**
+   * What the request in flight is (model, effort, attempt, size): the request tells it at each try. One of Best of N's quiet
+   * answers tells it only while none did.
+   */
+  noteRequest(r: RequestInfo, quiet = false): void {
+    if (quiet && this.stats.request) return;
+    this.stats.request = { ...r, ...(this.answerOf ? { answerOf: this.answerOf } : {}) };
+  }
+  /** Best of N: the answer that streams into the window now. */
+  noteAnswerOf(i: number, n: number): void {
+    this.answerOf = [i, n];
+    if (this.stats.request) this.stats.request = { ...this.stats.request, answerOf: this.answerOf };
   }
 
   /** Takes the dialog away (it opens again at the next `wait`); a kept window stays unless `force`. */
@@ -367,9 +391,18 @@ export class WaitWindow {
     if (!ui || !log) return;
     // the progress line is worked out again only when more text came in
     if (log.size !== this.progressAt) { this.progressAt = log.size; const answer = log.answer(); this.progress = answerProgress(answer); ui.anim.setWork(mediaKind(answer.slice(-MEDIA_TAIL)) ?? workKind(this.progress)); }
-    ui.panel.update(this.stats.lines(Date.now(), this.info, this.ping, this.progress));
+    const now = Date.now();
+    if (this.wrapUp && this.info?.load && !this.noLoad && now - this.loadAsked >= LOAD_EVERY_MS) {
+      this.loadAsked = now;
+      void this.info.load().then(l => { if (l) this.load = l; else this.noLoad = true; }, () => { this.noLoad = true; });
+    }
+    ui.panel.update(this.stats.lines(now, this.info, this.ping, this.progress,
+      { totalMs: this.firstRequestAt === null ? undefined : now - this.firstRequestAt, load: this.wrapUp ? this.load : null }));
   }
 }
+
+/** How often the waiting window asks the server for its load while a request is in flight. */
+export const LOAD_EVERY_MS = 3000;
 
 /**
  * A modal "Connecting..." dialog with Cancel that covers the time before the first waiting dialog (finding what the server can
@@ -378,7 +411,8 @@ export class WaitWindow {
  */
 /** What the waiting dialogs show about the server (one HTTP ping per server and minute). */
 export const waitInfoFor = (backend: Backend, settings: AiSettings): WaitInfo => ({ baseUrl: settings.baseUrl, maxTokens: settings.maxTokens,
-  ping: () => pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)) });
+  ping: () => pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)),
+  ...(backend.aiServerLoad ? { load: () => backend.aiServerLoad!(settings.baseUrl, settings.apiKey) } : {}) });
 
 export interface Hold { result: Promise<'cancel' | 'closed'>; cancelled(): boolean; close(): void }
 export function holdDialog(doc: Document, label: string, extra: HTMLElement[] = []): Hold & { say(label: string): void } {
@@ -1247,6 +1281,12 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       const maxTokens = Math.min(fit, learnedOutputLimit(server) ?? fit, request.outputLimit ?? fit);
       // a level the server does not take goes as the nearest one it does (learnt from its 400, kept for the session)
       const sent = effortFor(settings.baseUrl, level);
+      win.noteRequest({
+        model: settings.model, effort: EFFORT_LABELS[(settings.effort ?? 'normal') as EffortLevel], level: sent, attempt: attempts,
+        why: m === 'wrapup' ? 'wrapping up' : afterLoop ? 'after a loop' : attempts > 1 ? 'retry' : undefined,
+        promptChars: messages.reduce((sum, y) => sum + contentChars(y.content), 0), contextTokens: settings.contextTokens,
+        thinkingBudget: thinkingBudget(sent, maxTokens),
+      }, !!ui.quiet);
       try { return await attempt(messages, sent, { ...x, ...penalties, maxTokens }, m, partial); }
       catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -1368,6 +1408,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       if (shown === i || (shown >= 0 && state[shown] === 'running')) return;
       if (shown >= 0) log.separator(`---------- following answer ${i + 1} of ${n} ----------`);
       shown = i;
+      win.noteAnswerOf(i + 1, n);
     };
     const live = () => state.findIndex((st, j) => st === 'running' && firstAt[j] !== null);
     // A server that writes one answer at a time: the answers still waiting for their first token only queue, so they stop

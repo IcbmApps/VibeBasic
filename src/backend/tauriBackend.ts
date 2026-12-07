@@ -5,6 +5,7 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type { Backend, MakeAppOptions, CommEvent, CommLines, SysInfoData, DbExecResult, DbQueryResult, DbValue, DirListing, FileFilter, InetRequest, InetResponse, SocketEvent, SocketInfo, Volume } from './backend';
 import type { AiModel, ChatMessage } from '../ai/types';
+import type { ServerLoad } from '../ai/waitStats';
 import type { LanNetwork, LanServer, LanScanRequest, LanScanOptions, LanProgress } from '../ai/lanTypes';
 import { dialogFilters } from './dialogFilters';
 import type { PrinterInfo } from '../run/printing';
@@ -302,6 +303,10 @@ export class TauriBackend implements Backend {
 
   aiServerSlots(baseUrl: string, apiKey: string): Promise<number | null> {
     return call<number | null>('ai_server_slots', { baseUrl, apiKey }).catch(() => null);
+  }
+
+  aiServerLoad(baseUrl: string, apiKey: string): Promise<ServerLoad | null> {
+    return call<ServerLoad | null>('ai_server_load', { baseUrl, apiKey }).catch(() => null);
   }
 
   aiLanNetworks(linkLocal: boolean, tailscale = false): Promise<LanNetwork[]> {

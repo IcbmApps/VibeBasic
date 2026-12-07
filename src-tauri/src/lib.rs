@@ -56,6 +56,7 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       ai::ai_list_models,
       ai::ai_server_slots,
+      ai::ai_server_load,
       ai_lan::ai_lan_networks,
       ai_lan::ai_lan_scan,
       ai::ai_chat,
