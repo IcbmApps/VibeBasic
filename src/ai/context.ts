@@ -10,7 +10,7 @@ import { CONTROL_TYPES, FONT_ALIASES, type PropDef } from '../model/controls';
 import { absoluteRect, shownInDesign } from '../ide/designerLogic';
 import { gameScreen } from '../model/game';
 import { MODEL_NAMES } from '../model/models3d';
-import { GEN_NOTE, TERRAIN_NOTE } from './modelNotes';
+import { GEN_NOTE, LIBRARY_NOTE, TERRAIN_NOTE } from './modelNotes';
 import { formClientTwips, isLine } from '../model/geometry';
 import { twipsToPx } from '../model/twips';
 import { hasMenuBar, isMenu, shortcutText } from '../model/menus';
@@ -302,6 +302,7 @@ export const GAME3D_NOTES = [
     + ' Settings: "model:soldier:color=gray", "model:barrel:color=red,size=1.5" (color2= is the second colour). Use them for people, enemies, buildings, vehicles and props:'
     + ' never build those out of many boxes yourself.',
   GEN_NOTE,
+  LIBRARY_NOTE,
   TERRAIN_NOTE,
   MODEL_NOTE,
   '- o.Solid = True: other objects cannot move into it; they stop against it or stand on it (walls, buildings, floors, platforms; a Solid ground plane holds objects with gravity).'

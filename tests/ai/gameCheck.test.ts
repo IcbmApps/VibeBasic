@@ -163,13 +163,13 @@ test('3D: a shape or model that does not exist, with the closest model', () => {
     'Private Sub Form_Load()',
     '  Game3D1.AddObject "a", "hexagon:2:red", 0, 1, 0',
     '  Game3D1.AddObject "b", "model:soldiers", 0, , 5',
-    '  Game3D1.AddObject "c", "model:dragon", 0, , 5',
+    '  Game3D1.AddObject "c", "model:unicorn", 0, , 5',
     '  Game3D1.AddObject "d", "model:tank:color=olive", 0, , 5',
     'End Sub'].join('\n');
   const p = gameProblems(game3dForm(), code);
   expect(p[0]).toMatch(/^Game3D1\.AddObject: "hexagon:2:red" is not a shape/);
   expect(p[1]).toBe('Game3D1.AddObject: "model:soldiers" is not a model. Did you mean "model:soldier"?');
-  expect(p[2]).toMatch(/^Game3D1\.AddObject: "model:dragon" is not a model\. The ready-made models are "model:soldier"[\s\S]*DefineModel makes others/);
+  expect(p[2]).toMatch(/^Game3D1\.AddObject: "model:unicorn" is not a model\. The ready-made models are "model:soldier"[\s\S]*DefineModel makes others/);
   expect(p).toHaveLength(3);
 });
 

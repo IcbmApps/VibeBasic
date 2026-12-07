@@ -4,6 +4,9 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **A library of 200 procedural 3D models.** Game3DView has 200 more ready-made low-poly models for when a program does not design its own: weapons, pickups and enemies for shooters, buildings and units for strategy games, fantasy, sci-fi, military, city, interior, animals, nature and farm, pirate and western, arcade, racing and sports, horror and world pieces. `"model:turret"` is always the same one; `"gen:turret"` is a new variant each time (barrel count, sizes, extras), and `color=`, `color2=`, `size=`, `seed=` and `vary=` work as on other models. The AI is told every name and uses them before designing its own, and a misspelt name gets the closest one. A dev page (`dev/models3d.html`) shows them all in a grid.
+
 ## [0.22.0] - 2026-12-07
 
 **Varied 3D worlds, and an AI that sees the game.** Game3DView draws at 640 x 480 and gets PlayStation 1 style terrain, generated trees, rocks, houses, creatures and vehicles, and four new low-poly shapes. A model that sees pictures now gets pictures of the running game, Improve the Program runs in one window, and the AI gets project rules, sampling settings per preset, a fallback server and time limits that follow the output budget.

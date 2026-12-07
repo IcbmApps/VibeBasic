@@ -43,3 +43,11 @@ test('an output limit learnt from a server is kept for later sessions, the lowes
 test('the Game3DView notes tell of generated models, vary= and the new shapes', () => {
   for (const t of ['"gen:tree"', 'seed=', 'vary=', '"wedge:', '"capsule:', 'kind=pine/oak']) expect(GAME3D_NOTES).toContain(t);
 });
+
+test('the Game3DView notes list the model library by group, and the AI is told to use it', async () => {
+  const { LIBRARY_NAMES } = await import('../../src/model/library3d');
+  const { MODEL_INSTRUCTION } = await import('../../src/ai/modelNotes');
+  for (const t of ['A library of 200 more models', 'FPS: pistol', 'Animals: dog', '"gen:turret"']) expect(GAME3D_NOTES).toContain(t);
+  for (const n of LIBRARY_NAMES) expect(GAME3D_NOTES).toMatch(new RegExp(`[:,] ${n}[,;.]`));
+  expect(MODEL_INSTRUCTION).toContain('"model:turret"');
+});

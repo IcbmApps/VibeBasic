@@ -34,28 +34,28 @@ export const GEN_NAMES = Object.keys(GEN_KINDS);
 const ROOFS = ['gable', 'flat', 'hip', 'dome'];
 
 type Color = 'main' | 'second' | string;
-type Extra = Partial<Pick<ModelPart, 'yaw' | 'pitch' | 'roll' | 'glow'>>;
+export type Extra = Partial<Pick<ModelPart, 'yaw' | 'pitch' | 'roll' | 'glow' | 'texture' | 'tile'>>;
 const DEG = Math.PI / 180;
 
 /** A part with its centre at (x, y, z). */
-const at = (kind: number, w: number, h: number, d: number, x: number, y: number, z: number, color: Color, more: Extra = {}): ModelPart =>
+export const at = (kind: number, w: number, h: number, d: number, x: number, y: number, z: number, color: Color, more: Extra = {}): ModelPart =>
   ({ kind, w, h, d, x, y, z, yaw: 0, pitch: 0, roll: 0, color, ...more });
 /** A part standing on `bottom`. */
-const on = (kind: number, w: number, h: number, d: number, x: number, bottom: number, z: number, color: Color, more: Extra = {}): ModelPart =>
+export const on = (kind: number, w: number, h: number, d: number, x: number, bottom: number, z: number, color: Color, more: Extra = {}): ModelPart =>
   at(kind, w, h, d, x, bottom + h / 2, z, color, more);
 /** A long part (capsule, cylinder, cone ...) of radius r and length len from a base point, leaning `tilt` degrees from straight up
  *  toward the direction `toward` (degrees, 0: +Z, 90: +X). */
-function limb(kind: number, r: number, len: number, x: number, y: number, z: number, toward: number, tilt: number, color: Color, more: Extra = {}): ModelPart {
+export function limb(kind: number, r: number, len: number, x: number, y: number, z: number, toward: number, tilt: number, color: Color, more: Extra = {}): ModelPart {
   const dx = Math.sin(tilt * DEG) * Math.sin(toward * DEG), dy = Math.cos(tilt * DEG), dz = Math.sin(tilt * DEG) * Math.cos(toward * DEG);
   return at(kind, r * 2, len, r * 2, x + dx * len / 2, y + dy * len / 2, z + dz * len / 2, color, { yaw: toward, pitch: -tilt, ...more });
 }
 /** A flat piece (leaf, wing, fin) of w x thickness x len reaching out from a point toward `toward`, `pitch` degrees up (down: below 0). */
-function blade(w: number, t: number, len: number, x: number, y: number, z: number, toward: number, pitch: number, color: Color, more: Extra = {}): ModelPart {
+export function blade(w: number, t: number, len: number, x: number, y: number, z: number, toward: number, pitch: number, color: Color, more: Extra = {}): ModelPart {
   const dx = Math.sin(toward * DEG) * Math.cos(pitch * DEG), dy = Math.sin(pitch * DEG), dz = Math.cos(toward * DEG) * Math.cos(pitch * DEG);
   return at(SHAPE.box, w, t, len, x + dx * len / 2, y + dy * len / 2, z + dz * len / 2, color, { yaw: toward, pitch, ...more });
 }
 /** A wheel: a cylinder lying along X, centred at (x, y, z). */
-const wheel = (r: number, width: number, x: number, y: number, z: number, color: Color): ModelPart =>
+export const wheel = (r: number, width: number, x: number, y: number, z: number, color: Color): ModelPart =>
   at(SHAPE.cylinder, r * 2, width, r * 2, x, y, z, color, { roll: 90 });
 
 /** The settings a generator reads, with the checks and the random draws. */

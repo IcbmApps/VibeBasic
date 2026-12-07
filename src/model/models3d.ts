@@ -11,8 +11,9 @@
 
 import { parseColor } from '../sprite/colors';
 import { SHAPE, rotation } from './game3d';
-import { generate, GEN_NAMES, rng } from './generate3d';
+import { generate, GEN_KINDS, GEN_NAMES, rng } from './generate3d';
 import { isTextureName } from './textures3d';
+import { LIBRARY, LIBRARY_NAMES } from './library3d';
 
 /** A part's colour: the model's main or second colour, or a fixed one. */
 type PartColor = 'main' | 'second' | string;
@@ -289,15 +290,20 @@ export function parseModel(spec: string, custom?: CustomModels, random: () => nu
   }
   const s0 = seed ?? Math.floor(random() * 2147483647);
   let def: Def;
-  if (gen) {
+  const lib = LIBRARY[name];
+  if (gen && lib && !(name in GEN_KINDS)) {
+    if (Object.keys(own).length) return `"gen:${name}" takes seed=, vary=, color=, color2= and size=, not ${Object.keys(own)[0]}=.`;
+    def = lib.build(rng(s0));
+  } else if (gen) {
     const made = generate(name, own, s0);
     if (typeof made === 'string') return made;
     def = made;
   } else {
-    const found = custom?.get(name) ?? MODELS[name];
+    // a library model without seed= is always the same one (seed 1), as a ready-made model is
+    const found = custom?.get(name) ?? MODELS[name] ?? lib?.build(rng(seed ?? 1));
     if (!found) {
       const mine = custom?.size ? ` The program's own models are ${[...custom.keys()].map(n => `"model:${n}"`).join(', ')}.` : '';
-      return `"${spec.trim()}" is not a model.${mine} The ready-made models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}; generated ones are ${GEN_NAMES.map(n => `"gen:${n}"`).join(', ')}; Game3DView.DefineModel makes others.`;
+      return `"${spec.trim()}" is not a model.${mine} The ready-made models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}; generated ones are ${GEN_NAMES.map(n => `"gen:${n}"`).join(', ')}; library ones are ${LIBRARY_NAMES.join(', ')}; Game3DView.DefineModel makes others.`;
     }
     def = found;
   }

@@ -13,6 +13,7 @@ import { cameraMouseProblems } from './cameraCheck';
 import { gameScreen, lookProblem } from '../model/game';
 import { shapeProblem } from '../model/game3d';
 import { GEN_NAMES } from '../model/generate3d';
+import { LIBRARY_NAMES } from '../model/library3d';
 import { isGenLook, isModelLook, isModelName, MODEL_NAMES, MODEL_PART_HELP, parseModel, parseModelParts, type CustomModels, type Def } from '../model/models3d';
 import { lookName, namedLook, unknownSpriteText } from '../sprite/library';
 import { twipsToPx } from '../model/twips';
@@ -48,13 +49,14 @@ function look3dProblem(look: string, custom: CustomModels | null): string | null
   if (isGenLook(look)) {   // a generator: its name, kinds and settings (any seed)
     const m = parseModel(look);
     if (typeof m !== 'string') return null;
-    const near = name && !GEN_NAMES.includes(name) ? closest(name, GEN_NAMES) : null;
+    const gens = [...GEN_NAMES, ...LIBRARY_NAMES];
+    const near = name && !gens.includes(name) ? closest(name, gens) : null;
     return near ? `"${look.trim()}" is not a generator. Did you mean "gen:${near}"?` : m;
   }
   if (!custom && !MODEL_NAMES.includes(name)) return null;   // it may be one the program defines under a computed name
   const m = parseModel(look, custom ?? undefined);
   if (typeof m !== 'string') return null;
-  const names = [...MODEL_NAMES, ...(custom?.keys() ?? [])];
+  const names = [...MODEL_NAMES, ...LIBRARY_NAMES, ...(custom?.keys() ?? [])];
   const near = name && !names.includes(name) ? closest(name, names) : null;
   return near ? `"${look.trim()}" is not a model. Did you mean "model:${near}"?` : m;
 }

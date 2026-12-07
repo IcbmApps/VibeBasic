@@ -53,7 +53,10 @@ test('every model parses, stands on the ground and takes colours and a size', ()
   expect(typeof s === 'object' && s.scale).toBe(2);
   expect(typeof s === 'object' && s.main).toBe(0x808080);
   expect(parseModel('model:car:blue')).toMatchObject({ main: 0x0000ff });
-  expect(parseModel('model:dragon')).toMatch(/not a model.*"model:soldier"/);
+  expect(parseModel('model:unicorn')).toMatch(/not a model.*"model:soldier"/);
+  expect(parseModel('model:turret')).toMatchObject({ parts: expect.any(Array) });   // the library (library3d.ts) fills in
+  expect(parseModel('gen:dragon:seed=3')).toEqual(parseModel('gen:dragon:seed=3'));
+  expect(parseModel('gen:turret:legs=4')).toMatch(/takes seed=/);
   expect(parseModel('model:barrel:color=nope')).toMatch(/not a colour/);
 });
 
@@ -74,7 +77,7 @@ test('a model is one object: its parts are drawn, the root is not, and Color rec
   // a scaled model draws its parts bigger
   const big = await e.add('big', 'model:barrel:size=2', 10, undefined, 0);
   expect(get(big, 'Height')).toBeCloseTo(2 * (get(await e.add('small', 'model:barrel', 20, undefined, 0), 'Height') as number), 5);
-  await expect(e.add('x', 'model:dragon')).rejects.toThrow(/not a model/);
+  await expect(e.add('x', 'model:unicorn')).rejects.toThrow(/not a model/);
 });
 
 test('parseModelParts: parts of text, the two colours, settings, and what is wrong named by part', () => {
@@ -110,7 +113,7 @@ test('DefineModel: a model of the program\'s own is added like a ready-made one,
   expect(get(await e.add('t', 'model:tree'), 'Height')).toBeCloseTo(1, 5);
   expect(() => e.call('DefineModel', 'my shop', 'box 1 1 1 0 0 0')).toThrow(/not a model name/);
   expect(() => e.call('DefineModel', 'hut', 'box 1 1')).toThrow(/DefineModel "hut": part 1 .*needs six numbers/);
-  await expect(e.add('x', 'model:hut')).rejects.toThrow(/The program's own models are "model:shop", "model:tree"/);
+  await expect(e.add('x', 'model:unicorn')).rejects.toThrow(/The program's own models are "model:shop", "model:tree"/);
 });
 
 test('a Solid object stops others and holds them up; Collision is raised once', async () => {
@@ -201,5 +204,5 @@ test('gen: looks add a generated model, different each time unless seed= is give
   expect(get(a, 'Bottom')).toBeCloseTo(0, 5);
   await e.step();
   expect(e.lastFrame().o.length).toBeGreaterThan(8);
-  await expect(e.add('x', 'gen:dragon')).rejects.toThrow(/is not a generator/);
+  await expect(e.add('x', 'gen:unicorn')).rejects.toThrow(/is not a generator/);
 });

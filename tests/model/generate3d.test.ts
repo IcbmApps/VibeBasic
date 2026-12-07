@@ -38,7 +38,7 @@ test('the same seed gives the same model, another seed another one; without seed
 });
 
 test('wrong generators, kinds and settings are named; numbers out of range are clamped', () => {
-  expect(parseModel('gen:dragon')).toMatch(/"gen:tree", "gen:rock"/);
+  expect(parseModel('gen:unicorn')).toMatch(/"gen:tree", "gen:rock"/);
   expect(generate('tree', { kind: 'cedar' }, 1)).toMatch(/kind=pine, kind=oak/);
   expect(generate('house', { roof: 'tin' }, 1)).toMatch(/roof=gable/);
   expect(generate('tree', { colour: 'x' }, 1)).toMatch(/takes kind=, height=/);
