@@ -4,6 +4,10 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-07
+
+**The AI Wizard works longer and runs straight through.** It can keep improving the new program for many rounds, from a plan as long as a 30-step roadmap, and asks only once at the end. 3D games get models the AI designs itself, AI checks of their own and a timeout fix for Effort Maximum on local servers; 2D games get solid platforms. All AI commands now sit in their own AI menu.
+
 ### Added
 - **The AI Wizard keeps improving.** A new Keep improving choice (2 to 20 rounds, or until the plan is done, with a time limit) runs Improve the Program on the new program once it is made and tried, with the wizard's own request as the goal. The plan's test cases that passed go into the run's test suite, so no round may break them, and at Effort Maximum each round makes three attempts and keeps the best one that runs and passes.
 - **How much the AI plans first.** Improve the Program and the wizard's Keep improving get a plan size: Short (a few steps at a time, as before), Large (up to 15 steps) or Roadmap (up to 30 steps, ordered from what is missing to features to polish), each looked at again with a picture of the form every few kept rounds. "Keep going until the plan is done" carries out the whole plan and then stops, instead of a fixed number of rounds.
