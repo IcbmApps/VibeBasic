@@ -267,4 +267,32 @@ function kindProblems(kind: GameKind, games: ReadonlyMap<string, ControlDef>, co
       if (fixed.has(v)) report(`${name}.Fixed = True with ${name}.Solid = True: Fixed means a place on the screen that ignores the camera (for a score), and a Fixed sprite is left out of Solid, so nothing stands on it or stops against it. A platform or wall stays where it is without Fixed: remove ${name}.Fixed = True.`);
     }
   }
+  for (const m of collisionMixUps(mine)) report(m);
+}
+
+/**
+ * In a Collision event, one of its two objects tested for two things on a line that does not look at the other one, such as
+ * `If A.Tag = "asteroid" And A.Name = "ship"`: one object is not both, so the test is never true (live 2026-12-07: the AI
+ * Wizard's space game, where the ship never hit an asteroid or picked up fuel, and its checks passed).
+ */
+export function collisionMixUps(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  const START = /^\s*(?:(?:Public|Private|Friend|Static)\s+)*Sub\s+\w+_Collision\s*\(\s*(?:ByVal\s+|ByRef\s+)?([A-Za-z]\w*)[^,]*,\s*(?:ByVal\s+|ByRef\s+)?([A-Za-z]\w*)/i;
+  const TEST = /\b([A-Za-z]\w*)\s*\.\s*(Tag|Name)\s*=\s*"([^"]*)"\s+And\s+\1\s*\.\s*(Tag|Name)\s*=\s*"([^"]*)"/gi;
+  let params: [string, string] | null = null;
+  for (const line of lines) {
+    const start = START.exec(line);
+    if (start) { params = [start[1], start[2]]; continue; }
+    if (/^\s*End\s+Sub\b/i.test(line)) { params = null; continue; }
+    if (!params) continue;
+    for (const m of line.matchAll(TEST)) {
+      const [whole, v, p1, l1, p2, l2] = m;
+      const i = params.findIndex(x => x.toLowerCase() === v.toLowerCase());
+      if (i < 0 || (p1.toLowerCase() === p2.toLowerCase() && l1.toLowerCase() === l2.toLowerCase())) continue;
+      const other = params[1 - i];
+      if (new RegExp(`\\b${other}\\b`, 'i').test(line)) continue;
+      out.push(`${whole.trim()}: this tests one object (${v}) for both, which is never true, so the collision is never handled. ${v} and ${other} are the two objects that touch: test one of each, such as ${v}.${p1} = "${l1}" And ${other}.${p2} = "${l2}" (and the other way round).`);
+    }
+  }
+  return out;
 }

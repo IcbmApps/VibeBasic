@@ -1246,6 +1246,13 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     debugLog.push(`${title}\n${text.trim()}`);
     sessionLog.write('Debug', `${title}\n${text.trim()}`);
   };
+  /** Why the model is asked again, in short, in the session log outside Debug mode too (live 2026-12-07: a wizard build took
+   *  two more rounds, and the log did not say what they were for). */
+  const why = (title: string, text: string) => {
+    if (debugLog || !text.trim()) return;
+    const t = text.trim();
+    sessionLog.write('Ask AI', `${title}:\n    ${(t.length > 600 ? `${t.slice(0, 597)}...` : t).replace(/\n/g, '\n    ')}`);
+  };
   /** The reply whose cause is in the Debug log last, so a reply is logged once. */
   let causeLogged = '';
   const logCause = (a: A | null, reply: string) => {
@@ -1672,6 +1679,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       if (!complaint) break;
       logCause(got.result, reply);
       logged("VibeBasic's checks found problems in the answer", problems?.length ? problems.map(p => `- ${p}`).join('\n') : complaint);
+      why(`Round ${r}: VibeBasic's checks found ${problems?.length ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}` : 'no JSON'}`, problems?.length ? problems.map(p => `- ${p}`).join('\n') : complaint);
       // Layout problems come with a picture of the proposal.
       const picture = got.result?.problems.length && co.complaintPicture && picturesOn(settings) ? await co.complaintPicture(got.result) : null;
       const asked = compactRounds(convo, { role: 'user', content: complaint }, wholeOf(got.result, convo), budget);
@@ -1714,6 +1722,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
         logged('VibeBasic ran the program with this answer', v.complaint ?? v.note ?? '');
         if (!v.complaint) { if (v.note) cur.notes.push(v.note); verified = v.passed ?? 'it does something else now'; failing = false; break; }
         verified = v.failed ?? 'it still does the same';
+        why(`Ran the answer: ${verified}`, v.complaint);
         failNote = v.failNote ?? STILL_SAME_NOTE;
         failing = true;
         if (r === rounds) { cur.notes.push(failNote); break; }

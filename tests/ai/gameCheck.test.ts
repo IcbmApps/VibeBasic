@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { describeForm, GAME_EXAMPLE, GAME_NOTES } from '../../src/ai/context';
-import { gameProblems, SPRITE_MEMBERS } from '../../src/ai/gameCheck';
+import { collisionMixUps, gameProblems, SPRITE_MEMBERS } from '../../src/ai/gameCheck';
 import { newControl, newProject } from '../../src/model/controls';
 import type { FormDef } from '../../src/model/types';
 import { SPRITE_METHODS, SPRITE_PROPS } from '../../src/run/objects/gameControl';
@@ -277,4 +277,20 @@ test('a sprite made both Solid and Fixed is a problem (nothing stands on a Fixed
     '    p.Solid = True', '    p.Fixed = True', 'End Sub'].join('\n');
   expect(gameProblems(gameForm(), code).join('\n')).toMatch(/p\.Fixed = True with p\.Solid = True: .*remove p\.Fixed = True/);
   expect(gameProblems(gameForm(), code.replace('    p.Fixed = True\n', ''))).toEqual([]);
+});
+
+test('a Collision test of one object for two things is a problem; a test of both objects is not', () => {
+  const code = [
+    'Sub Game3D1_Collision(ByVal A As Object, ByVal B As Object)',
+    '    If A.Tag = "asteroid" And A.Name = "ship" Then Set other = A',
+    '    If A.Tag = "enemy" And A.Name = "boss" And B.Tag = "bullet" Then Set other = A',
+    '    If A.Tag = "fuel" And B.Name = "ship" Then Set other = A',
+    'End Sub',
+    'Sub Other()',
+    '    If A.Tag = "x" And A.Name = "y" Then Beep',
+    'End Sub',
+  ];
+  const found = collisionMixUps(code);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toMatch(/^A\.Tag = "asteroid" And A\.Name = "ship": .*A\.Tag = "asteroid" And B\.Name = "ship"/);
 });
