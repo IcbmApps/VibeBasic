@@ -1,5 +1,6 @@
-// Ask AI's game check: before an answer for a GameView form is shown, VibeBasic runs a copy of the game with the answer in it,
-// lets it run a moment, and holds the keys the request is about. What a small local model gets wrong most often in a game is
+// Ask AI's game check: before an answer for a GameView or Game3DView form is shown, VibeBasic runs a copy of the game with the answer
+// in it, lets it run a moment, and holds the keys the request is about. In 3D a key counts when an object (or the camera) moves or
+// turns, whatever the direction: left and right usually turn the player there. What a small local model gets wrong most often in a game is
 // seen at once this way, and goes back to it within the Effort's repair rounds (askDialog.ts, verify):
 // - a run-time error at the start or in the first ticks (error 91 from a sprite never Set, error 9 from an array of its own);
 // - no sprites at all, when the request is about keys or Form_Load adds sprites (the screen stays empty);
@@ -40,7 +41,10 @@ export function playKeys(request: string): { dir: Dir; key: string; code: number
   return dirs.map(dir => { const key = (wasd ? WASD : ARROWS)[dir]; return { dir, key, code: keyCode(key)! }; });
 }
 
-interface Seen { name: string; x: number; y: number }
+/** An object as the check sees it: 2D its X, Y; 3D its X, Z (y) and Yaw. */
+interface Seen { name: string; x: number; y: number; yaw?: number }
+/** In 3D: how far (units) or how much (degrees) an object must go or turn to count. */
+const MOVED_3D = 0.2, TURNED_3D = 5;
 /** One problem the check found: `key` names it, so that the same problem in the game before the answer can be left out. */
 export interface PlayProblem { key: string; text: string }
 export interface PlayResult { game: string; lines: string[]; problems: PlayProblem[] }
@@ -50,15 +54,17 @@ const round = (n: number) => Math.round(n * 10) / 10;
 const MARK = '\u0001';
 
 /**
- * Runs a copy of `project` (the form `formName` as its start form), looks at its GameView, and holds the keys of `request`.
- * Null when there is no GameView or the check was cancelled.
+ * Runs a copy of `project` (the form `formName` as its start form), looks at its GameView or Game3DView, and holds the keys of
+ * `request`. Null when there is no game control or the check was cancelled.
  */
 export async function playGame(project: Project, base: Backend, doc: Document, request: string,
   o: { formName: string; signal?: AbortSignal; warmupMs?: number; holdMs?: number }): Promise<PlayResult | null> {
   const p: Project = structuredClone(project);
   const form = p.forms.find(f => f.name.toLowerCase() === o.formName.toLowerCase());
-  const gameDef = form?.controls.find(c => c.type === 'GameView');
+  const gameDef = form?.controls.find(c => c.type === 'GameView' || c.type === 'Game3DView');
   if (!form || !gameDef) return null;
+  const is3d = gameDef.type === 'Game3DView';
+  const noun = is3d ? 'object' : 'sprite';
   p.startupForm = form.name;
   let collecting: string[] | null = null;
   const t: TryRun = openTry(p, base, doc, { onPrint: text => { if (text.startsWith(MARK)) collecting?.push(text.slice(1)); } });
@@ -74,13 +80,28 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
   };
   const sprites = async (): Promise<Seen[]> => {
     collecting = [];
-    await t.session.immediate(`For Each vbPlayS In ${g}.Sprites(): Debug.Print Chr(1); vbPlayS.Name; Chr(9); vbPlayS.X; Chr(9); vbPlayS.Y: Next`).catch(() => '');
-    const out = collecting.map(line => { const [name, x, y] = line.replace(/\r?\n$/, '').split('\t').map(s => s.trim()); return { name, x: num(x), y: num(y) }; });
+    await t.session.immediate(is3d
+      ? `For Each vbPlayS In ${g}.Objects(): Debug.Print Chr(1); vbPlayS.Name; Chr(9); vbPlayS.X; Chr(9); vbPlayS.Z; Chr(9); vbPlayS.Yaw: Next`
+      : `For Each vbPlayS In ${g}.Sprites(): Debug.Print Chr(1); vbPlayS.Name; Chr(9); vbPlayS.X; Chr(9); vbPlayS.Y: Next`).catch(() => '');
+    const out: Seen[] = collecting.map(line => {
+      const [name, x, y, yaw] = line.replace(/\r?\n$/, '').split('\t').map(s => s.trim());
+      return { name, x: num(x), y: num(y), ...(is3d ? { yaw: num(yaw) } : {}) };
+    });
     collecting = null;
     return out;
   };
-  const listed = (all: Seen[]) => all.slice(0, MAX_LISTED).map(s => `${s.name || '(no name)'} at ${round(s.x)}, ${round(s.y)}`).join('; ')
+  /** 3D: the camera too, as an object of its own (a game may steer the camera rather than an object). */
+  const camera = async (): Promise<Seen[]> => {
+    if (!is3d) return [];
+    const v = async (e: string) => num(await t.session.immediate(`? ${g}.${e}`).catch(() => '0'));
+    return [{ name: '(camera)', x: await v('CameraX'), y: await v('CameraZ'), yaw: await v('CameraYaw') }];
+  };
+  const listed = (all: Seen[]) => all.slice(0, MAX_LISTED).map(s => `${s.name || '(no name)'} at ${round(s.x)}, ${round(s.y)}${is3d ? ` (X, Z), Yaw ${round(s.yaw ?? 0)}` : ''}`).join('; ')
     + (all.length > MAX_LISTED ? `; ... (${all.length - MAX_LISTED} more)` : '');
+  /** Whether `b` reacted to a key held in direction `d` from `a`: 2D moved that way; 3D moved or turned at all. */
+  const reacted = (a: Seen, b: Seen, d: Dir): boolean => (is3d
+    ? Math.hypot(b.x - a.x, b.y - a.y) > MOVED_3D || Math.abs(((b.yaw ?? 0) - (a.yaw ?? 0) + 540) % 360 - 180) > TURNED_3D
+    : step(a, b, d) > MOVED_PX);
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
     await settle(o.warmupMs ?? PLAY_WARMUP_MS);
@@ -90,15 +111,17 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
     if (stopped) { lines.push(`After ${secs}: ${stopped.text}`); problems.push(stopped); return { game: g, lines, problems }; }
     const keys = playKeys(request);
     let now = await sprites();
-    lines.push(now.length ? `After ${secs}: ${now.length} ${now.length === 1 ? 'sprite' : 'sprites'}: ${listed(now)}.` : `After ${secs}: no sprites.`);
+    lines.push(now.length ? `After ${secs}: ${now.length} ${now.length === 1 ? noun : `${noun}s`}: ${listed(now)}.` : `After ${secs}: no ${noun}s.`);
     if (!now.length) {
       const load = listProcedures(form.code).find(x => /^Form_Load$/i.test(x.name));
       const loadCode = load ? form.code.split(/\r\n|\n|\r/).slice(load.line - 1, load.endLine).join('\n') : '';
-      if (keys.length || /\.\s*AddSprite\b/i.test(loadCode)) {
-        problems.push({ key: 'empty', text: `The game has no sprites after ${secs}, so the screen is empty. Create them in Form_Load, such as Set player = ${gameDef.name}.AddSprite("player", "sprite:hero", 400, 500).` });
+      if (keys.length || /\.\s*Add(?:Sprite|Object)\b/i.test(loadCode)) {
+        problems.push({ key: 'empty', text: `The game has no ${noun}s after ${secs}, so the screen is empty. Create them in Form_Load, such as `
+          + (is3d ? `Set player = ${gameDef.name}.AddObject("player", "cube:1:red", 0, 0.5, 0).` : `Set player = ${gameDef.name}.AddSprite("player", "sprite:hero", 400, 500).`) });
       }
       return { game: g, lines, problems };
     }
+    now = [...now, ...await camera()];
     const canvas = t.box.querySelector<HTMLElement>(`[data-control-id="${gameDef.id}"] canvas`);
     const send = (detail: Record<string, unknown>) => canvas?.dispatchEvent(new CustomEvent('vbuseraction', { bubbles: true, detail }));
     // a program that steers in Form_KeyDown / Form_KeyUp gets the key there too
@@ -114,10 +137,18 @@ export async function playGame(project: Project, base: Backend, doc: Document, r
       const held = `Held ${k.key} for ${holdMs / 1000} s`;
       const failed = error();
       if (failed) { lines.push(`${held}: ${failed.text}`); problems.push(failed); break; }
-      const after = await sprites();
-      const moved = after.filter(s => now.some(b => b.name === s.name && step(b, s, k.dir) > MOVED_PX));
-      if (moved.length) lines.push(`${held}: ${listed(moved)} moved ${k.dir}.`);
+      const after = [...await sprites(), ...await camera()];
+      const moved = after.filter(s => now.some(b => b.name === s.name && reacted(b, s, k.dir)));
+      if (moved.length) lines.push(`${held}: ${listed(moved)} ${is3d ? 'moved or turned' : `moved ${k.dir}`}.`);
       else if (/false/i.test(await t.session.immediate(`? ${g}.Running`).catch(() => ''))) { lines.push(`${held}: the game had stopped (Running = False).`); break; }
+      else if (is3d) {
+        lines.push(`${held}: no object moved or turned, and neither did the camera.`);
+        const code = `vbKey${k.key}`;
+        const sideways = k.dir === 'right' || k.dir === 'left';
+        const sign = k.dir === 'right' || k.dir === 'up' ? '' : '-';
+        const how = sideways ? `player.Turn ${sign}120 * DeltaTime` : `player.Move ${sign}6 * DeltaTime`;
+        problems.push({ key: `key|${k.dir}`, text: `Holding ${k.key} for ${holdMs / 1000} s moved and turned nothing. Read the keys in ${gameDef.name}_Tick, such as If ${gameDef.name}.KeyDown(${code}) Then ${how}.` });
+      }
       else {
         lines.push(`${held}: no sprite moved ${k.dir}${after.length ? ` (${listed(after.slice(0, 3))})` : ''}.`);
         const code = `vbKey${k.key}`;

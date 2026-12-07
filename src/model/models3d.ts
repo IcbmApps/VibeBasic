@@ -5,9 +5,13 @@
 //
 // Settings after the name, separated by commas: color= (the main colour), color2= (the second one), size= (a scale factor). A bare
 // colour is the main colour: "model:car:blue". Models stand on the ground at Y = 0 and face +Z (Yaw 0), as objects do.
+//
+// A program can design models of its own (Game3DView.DefineModel "shop", parts...), one part a line of text such as
+// "box 6 3 5 0 0 0 main" (parseModelParts), and add them like the ready-made ones: "model:shop", "model:shop:color=red".
 
 import { parseColor } from '../sprite/colors';
 import { SHAPE } from './game3d';
+import { isTextureName } from './textures3d';
 
 /** A part's colour: the model's main or second colour, or a fixed one. */
 type PartColor = 'main' | 'second' | string;
@@ -23,7 +27,8 @@ export interface ModelPart {
  *  relative to the centre of that box. */
 export interface Model { w: number; h: number; d: number; main: number; second: number; scale: number; parts: (Omit<ModelPart, 'color'> & { color: number; role: 'main' | 'second' | 'fixed' })[] }
 
-interface Def { main: string; second: string; parts: ModelPart[] }
+/** A model's definition: its two colours and its parts. */
+export interface Def { main: string; second: string; parts: ModelPart[] }
 
 const P = (kind: number, w: number, h: number, d: number, x: number, bottom: number, z: number, color: PartColor,
   more: Partial<Pick<ModelPart, 'yaw' | 'pitch' | 'roll' | 'texture' | 'tile' | 'glow'>> = {}): ModelPart =>
@@ -157,12 +162,79 @@ export const MODEL_NAMES = Object.keys(MODELS);
 /** Whether a look is a model ("model:soldier ..."). */
 export const isModelLook = (s: string): boolean => /^\s*model\s*:/i.test(s);
 
-/** The model a look names, or a message saying what is wrong with it. */
-export function parseModel(spec: string): Model | string {
+/** The most parts a model of a program's own may have. */
+export const MAX_MODEL_PARTS = 60;
+/** The largest size or distance (world units) of a part of a program's own model. */
+const MAX_PART_UNITS = 200;
+const PART_SHAPES: Record<string, number> = { box: SHAPE.box, cube: SHAPE.box, sphere: SHAPE.sphere, ball: SHAPE.sphere, cylinder: SHAPE.cylinder, cyl: SHAPE.cylinder,
+  cone: SHAPE.cone, pyramid: SHAPE.pyramid };
+
+/** How a part of a program's own model is written, for messages and the AI notes. */
+export const MODEL_PART_HELP = 'A part is "shape W H D X Y Z [colour] [yaw=n] [pitch=n] [roll=n] [glow] [texture=name] [tile=n]": shape is box, sphere, cylinder,'
+  + ' cone or pyramid; W x H x D its size; X, Z where its centre is and Y where its bottom is (0: on the ground); the colour main (the default), second,'
+  + ' a name or #rrggbb. "main=red" and "second=#555" set the model\'s two colours.';
+
+/** A model name a program may define: a letter, then letters, digits and _. */
+export const isModelName = (name: string): boolean => /^[A-Za-z][A-Za-z0-9_]*$/.test(name);
+
+/**
+ * A model of a program's own from its parts (Game3DView.DefineModel): each text holds one part or more, separated by ";" or line
+ * breaks. A message saying what is wrong instead, naming the part.
+ */
+export function parseModelParts(texts: readonly string[]): Def | string {
+  const def: Def = { main: '#a0a0a0', second: '#606060', parts: [] };
+  const items = texts.flatMap(t => t.split(/[;\r\n]+/)).map(t => t.trim()).filter(Boolean);
+  let n = 0;
+  for (const item of items) {
+    const words = item.split(/\s+/);
+    const head = /^(main|second|colou?r2?)\s*=\s*(.+)$/i.exec(item);
+    if (head && words.length <= 3) {
+      const value = head[2].trim();
+      if (!parseColor(value)) return `"${value}" is not a colour (in "${item}").`;
+      if (/^(main|colou?r)$/i.test(head[1])) def.main = value; else def.second = value;
+      continue;
+    }
+    n++;
+    const where = `part ${n} ("${item}")`;
+    const kind = PART_SHAPES[words[0].toLowerCase()];
+    if (kind === undefined) return `${where} does not start with a shape. ${MODEL_PART_HELP}`;
+    const nums = words.slice(1, 7).map(Number);
+    if (nums.length < 6 || nums.some(v => !Number.isFinite(v))) return `${where} needs six numbers after the shape: W H D X Y Z. ${MODEL_PART_HELP}`;
+    const [w, h, d, x, y, z] = nums;
+    if (w <= 0 || h <= 0 || d <= 0) return `${where}: W, H and D must be above 0.`;
+    if (nums.some(v => Math.abs(v) > MAX_PART_UNITS)) return `${where}: sizes and places are world units (think metres), at most ${MAX_PART_UNITS}.`;
+    const part: ModelPart = { kind, w, h, d, x, y: y + h / 2, z, yaw: 0, pitch: 0, roll: 0, color: 'main' };
+    for (const word of words.slice(7)) {
+      const eq = word.indexOf('=');
+      const key = eq < 0 ? word.toLowerCase() : word.slice(0, eq).toLowerCase(), value = eq < 0 ? '' : word.slice(eq + 1);
+      if (eq < 0 && key === 'glow') part.glow = true;
+      else if (eq < 0 && (key === 'main' || key === 'second')) part.color = key;
+      else if (eq < 0) { if (!parseColor(word)) return `${where}: "${word}" is not a colour or a setting. ${MODEL_PART_HELP}`; part.color = word; }
+      else if (key === 'yaw' || key === 'pitch' || key === 'roll') { const v = Number(value); if (!Number.isFinite(v)) return `${where}: ${key}= needs a number of degrees.`; part[key] = v; }
+      else if (key === 'texture') { if (!isTextureName(value)) return `${where}: "${value}" is not a texture.`; part.texture = value; }
+      else if (key === 'tile') { const v = Number(value); if (!(v >= 0)) return `${where}: tile= needs a number of 0 or more.`; part.tile = v; }
+      else if (key === 'color' || key === 'colour') { if (!parseColor(value)) return `${where}: "${value}" is not a colour.`; part.color = value; }
+      else return `${where}: ${key}= is not a setting of a part. ${MODEL_PART_HELP}`;
+    }
+    def.parts.push(part);
+  }
+  if (!def.parts.length) return `A model needs at least one part. ${MODEL_PART_HELP}`;
+  if (def.parts.length > MAX_MODEL_PARTS) return `A model has at most ${MAX_MODEL_PARTS} parts (this one has ${def.parts.length}).`;
+  return def;
+}
+
+/** A program's own models, by name in lower case (Game3DView.DefineModel). */
+export type CustomModels = ReadonlyMap<string, Def>;
+
+/** The model a look names, or a message saying what is wrong with it. `custom`: the program's own models, which come first. */
+export function parseModel(spec: string, custom?: CustomModels): Model | string {
   const parts = spec.trim().split(':').map(s => s.trim());
   const name = (parts[1] ?? '').toLowerCase();
-  const def = MODELS[name];
-  if (!def) return `"${spec.trim()}" is not a model. The models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}.`;
+  const def = custom?.get(name) ?? MODELS[name];
+  if (!def) {
+    const own = custom?.size ? ` The program's own models are ${[...custom.keys()].map(n => `"model:${n}"`).join(', ')}.` : '';
+    return `"${spec.trim()}" is not a model.${own} The ready-made models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}; Game3DView.DefineModel makes others.`;
+  }
   let main = def.main, second = def.second, scale = 1;
   for (const item of (parts.slice(2).join(':')).split(',').map(s => s.trim()).filter(Boolean)) {
     const eq = item.indexOf('=');

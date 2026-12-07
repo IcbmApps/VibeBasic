@@ -6,6 +6,9 @@ import { effortProfile, type EffortLevel } from './effortLevels';
 import { MAX_FORKS, MAX_ROUNDS, type ImproveChoices, type PlanSize } from './improve';
 import type { RunAndFixResult } from './runAndFix';
 import type { PlanTest } from './wizardPlan';
+import { showDialog98 } from '../ui98/dialogs';
+import { h } from '../ui98/dom';
+import './wizardDialog.css';
 
 /** The goal of the polish run: the wizard's request first, then making it better. */
 export function polishGoal(request: string): string {
@@ -37,4 +40,17 @@ export function polishSuite(tests: readonly PlanTest[], tried: RunAndFixResult |
   const gone = new Set(dropped.map(t => t.name));
   const kept = tests.filter(t => !gone.has(t.name));
   return tried.tests.passed >= kept.length ? kept : [];
+}
+
+/**
+ * The AI Wizard's one question, at the very end: what it did (the build, the try and the improvement rounds, each as its own
+ * part) and whether to keep it. 'undo' takes all of it back. Until here the wizard ran without stopping.
+ */
+export async function wizardDone(doc: Document, parts: readonly string[]): Promise<'keep' | 'undo'> {
+  const text = h('div', { class: 'aiw-done', role: 'document' }, parts.filter(Boolean).join('\n\n'));
+  const content = h('div', {}, text,
+    h('p', { class: 'aiw-done-note' }, 'Keep it to go on working on the program (Edit > Undo still takes back each step), or Undo All to take back everything the AI Wizard did.'));
+  const v = await showDialog98(doc, { title: 'AI Wizard', content,
+    buttons: [{ label: 'Keep', value: 'keep', default: true, cancel: true }, { label: 'Undo All', value: 'undo' }] });
+  return v === 'undo' ? 'undo' : 'keep';
 }

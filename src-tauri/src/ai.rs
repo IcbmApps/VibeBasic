@@ -13,6 +13,10 @@ use tokio::task::AbortHandle;
 const CHAT_TIMEOUT_SECS: u64 = 600;
 /// Streaming: fail only when the server goes silent this long (reasoning models can think for minutes, but they stream).
 const STREAM_IDLE_SECS: u64 = 90;
+/// Streaming: until the first bytes come, wait this many times `idle`. A local server that runs one request at a time keeps
+/// the others waiting silently in its queue (Effort Maximum sends three at once), so the first wait is long and only the later
+/// silences are held to `idle`.
+const FIRST_WAIT_FACTOR: u32 = 8;
 /// Streaming: safety cap for one whole answer.
 const STREAM_TOTAL_SECS: u64 = 20 * 60;
 const LIST_TIMEOUT_SECS: u64 = 15;
@@ -440,6 +444,11 @@ fn idle_error(idle: Duration) -> String {
   format!("The AI server stopped sending for {} seconds.", idle.as_secs())
 }
 
+/// Nothing at all came within the first wait (a queued request included).
+fn first_error(first: Duration) -> String {
+  format!("The AI server did not answer within {} seconds (timeout).", first.as_secs())
+}
+
 #[allow(dead_code, clippy::too_many_arguments)]
 async fn chat_stream_with(
   base_url: &str,
@@ -487,9 +496,10 @@ async fn chat_stream_observed(
   if let Some(k) = api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
     req = req.bearer_auth(k);
   }
-  let mut resp = tokio::time::timeout(idle.min(total), req.send())
+  let first = (idle * FIRST_WAIT_FACTOR).min(total);
+  let mut resp = tokio::time::timeout(first, req.send())
     .await
-    .map_err(|_| idle_error(idle))?
+    .map_err(|_| first_error(first))?
     .map_err(|e| map_send_error(&e, base_url, CHAT_TIMEOUT_SECS))?;
   let status = resp.status();
   let request_id = ["x-request-id", "request-id", "openai-request-id"].iter()
@@ -590,9 +600,9 @@ async fn chat_stream_observed(
     Ok(false)
   };
   let read = async {
-    'read: while let Some(chunk) = tokio::time::timeout(idle, resp.chunk())
+    'read: while let Some(chunk) = tokio::time::timeout(if total_bytes == 0 { first } else { idle }, resp.chunk())
       .await
-      .map_err(|_| idle_error(idle))?
+      .map_err(|_| if total_bytes == 0 { first_error(first) } else { idle_error(idle) })?
       .map_err(|e| map_send_error(&e, base_url, CHAT_TIMEOUT_SECS))?
     {
       total_bytes += chunk.len();
@@ -1182,10 +1192,14 @@ mod tests {
       then.status(200).header("content-type", "text/event-stream").delay(Duration::from_millis(1500)).body(sse(&[&delta("content", "late"), &stop()]));
     });
     let (_, cb) = collect();
-    let e = chat_stream_with(&server.url("/v1"), &None, "m", &msgs(), &None, &NONE, &cb, &no_usage, Duration::from_millis(200), Duration::from_secs(60))
+    // nothing within the first wait (8 x idle)
+    let e = chat_stream_with(&server.url("/v1"), &None, "m", &msgs(), &None, &NONE, &cb, &no_usage, Duration::from_millis(100), Duration::from_secs(60))
       .await
       .unwrap_err();
-    assert!(e.starts_with("The AI server stopped sending for"), "{e}");
+    assert!(e.starts_with("The AI server did not answer within"), "{e}");
+    // a request that waits in the server's queue longer than idle, but within the first wait, gets its answer
+    let r = chat_stream_with(&server.url("/v1"), &None, "m", &msgs(), &None, &NONE, &cb, &no_usage, Duration::from_millis(400), Duration::from_secs(60)).await;
+    assert_eq!(r.unwrap(), "late");
     // a patient idle limit gets the answer
     let r = chat_stream_with(&server.url("/v1"), &None, "m", &msgs(), &None, &NONE, &cb, &no_usage, Duration::from_secs(10), Duration::from_secs(60)).await;
     assert_eq!(r.unwrap(), "late");
@@ -1193,6 +1207,7 @@ mod tests {
     assert_eq!(idle_error(Duration::from_secs(STREAM_IDLE_SECS)), "The AI server stopped sending for 90 seconds.");
     assert_eq!(CHAT_TIMEOUT_SECS, 600);
     assert_eq!(STREAM_TOTAL_SECS, 1200);
+    assert_eq!(first_error(Duration::from_secs(STREAM_IDLE_SECS) * FIRST_WAIT_FACTOR), "The AI server did not answer within 720 seconds (timeout).");
   }
 
   #[tokio::test]

@@ -1,0 +1,15 @@
+// What the AI is told about 3D models of a program's own (Game3DView.DefineModel, models3d.ts): a line of the Game3DView notes,
+// and the instruction the wizard's "3D models" option and Ask AI's box add to a request.
+import { MAX_MODEL_PARTS, MODEL_PART_HELP } from '../model/models3d';
+
+/** The Game3DView notes' line on models of the program's own. */
+export const MODEL_NOTE = '- Models of your own, for what the ready-made ones lack (a shop, a market stall, a pistol, a robot, a dragon): in Form_Load, before'
+  + ' AddObject, Game3D1.DefineModel "shop", "main=#c08040; second=#704020", "box 6 3 5 0 0 0 main", "pyramid 6.6 1.6 5.6 0 3 0 second",'
+  + ' "box 1.2 2 0.1 0 0 2.55 #3a2a1a", then Set o = Game3D1.AddObject("shop1", "model:shop", 10, , 20) (settings as above: "model:shop:color=blue,size=2").'
+  + ` ${MODEL_PART_HELP} The front faces +Z. Up to ${MAX_MODEL_PARTS} parts; 5 to 25 give a clear low-poly look. A model is one object with one box`
+  + ' for collisions: a building the player walks into is separate Solid wall objects, not one model.';
+
+/** The instruction for a request that wants 3D models (the Game3DView notes go with it: asks3dGame matches "Game3DView"). */
+export const MODEL_INSTRUCTION = 'Give the Game3DView\'s people, buildings, vehicles, weapons and items real looks: use the ready-made models'
+  + ' ("model:soldier", "model:house", ...) and, for each kind of thing they lack, design a model of its own with Game3D1.DefineModel in Form_Load'
+  + ' (5 to 25 parts in a main and a second colour, its front toward +Z), then add it as "model:name". Not plain cubes.';

@@ -12,7 +12,7 @@ import { askAi, askAiAboutError, askAiAboutRun } from '../ai/askDialog';
 import { sessionLog } from './sessionLog';
 import { runAndFixAndReport, runTestAndFix } from '../ai/runAndFix';
 import { improveWithAi, runImprove, type PlanSize } from '../ai/improve';
-import { polishChoices, polishSuite } from '../ai/wizardPolish';
+import { polishChoices, polishSuite, wizardDone } from '../ai/wizardPolish';
 import type { PlanTest } from '../ai/wizardPlan';
 import { wizardDialog } from '../ai/wizardDialog';
 import type { EffortLevel } from '../ai/effortLevels';
@@ -103,23 +103,34 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     let effort: EffortLevel = 'normal';
     let polish: { rounds: number; minutes: number; plan: PlanSize } = { rounds: 0, minutes: 0, plan: 'small' };
     let request = '';
+    /** Undo's depth before the wizard changed anything: Undo All goes back to it. */
+    let start = state.stack.depth;
     void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc, {
       prompt: async () => {
+        start = state.stack.depth;
         const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; },
           onPolish: (rounds, minutes, plan) => { polish = { rounds, minutes, plan }; } });
         request = text ?? '';
         return text;
       },
-      effort: () => effort, plan: true,
+      // the wizard runs straight through: the build is applied without the preview, the try and the improvement rounds say
+      // nothing on the way, and one window at the end tells all of it and asks whether to keep it
+      effort: () => effort, plan: true, noPreview: true,
       // at Thorough and Maximum the plan's test cases are run as well; Keep improving then runs Improve the Program toward the request
       afterApply: async (formId, settings, plan) => {
         const project = state.project;
         const dropped: PlanTest[] = [];
-        const tried = tryIt ? await runAndFixAndReport(state, backend, settings, doc, { tests: plan?.tests, request, onDropped: t => dropped.push(t) }) : null;
-        if (!polish.rounds || tried?.outcome === 'cancel' || state.project !== project || !project.forms.some(f => f.id === formId)) return;
-        await runImprove(state, backend, settings, doc,
-          polishChoices({ request, formId, rounds: polish.rounds, minutes: polish.minutes, effort, tryAfter: tryIt, plan: polish.plan }),
-          { suite: polishSuite(plan?.tests ?? [], tried, dropped), title: 'AI Wizard' });
+        const said = [`The program is built${plan ? ` from a plan of ${plan.tests.length} test case${plan.tests.length === 1 ? '' : 's'}` : ''}.`];
+        const tried = tryIt ? await runAndFixAndReport(state, backend, settings, doc, { tests: plan?.tests, request, onDropped: t => dropped.push(t), quiet: true }) : null;
+        if (tried) said.push(tried.report ?? (tried.outcome === 'cancel' ? 'The try was stopped.' : 'The program was tried and ran without run-time errors.'));
+        if (polish.rounds && tried?.outcome !== 'cancel' && state.project === project && project.forms.some(f => f.id === formId)) {
+          const r = await runImprove(state, backend, settings, doc,
+            polishChoices({ request, formId, rounds: polish.rounds, minutes: polish.minutes, effort, tryAfter: tryIt, plan: polish.plan }),
+            { suite: polishSuite(plan?.tests ?? [], tried, dropped), title: 'AI Wizard', quiet: true });
+          said.push(r.summary);
+        }
+        if (state.project !== project || state.mode !== 'design') return;
+        if (await wizardDone(doc, said) === 'undo') while (state.stack.depth > start && state.stack.undo()) { /* back to before the wizard */ }
       },
     });
   };

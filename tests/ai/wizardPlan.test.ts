@@ -268,3 +268,19 @@ test('the AI Wizard at Normal does not plan', async () => {
   [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === 'Cancel')!.click();
   await p;
 });
+
+test('the AI Wizard with noPreview applies the build without the AI Suggestion preview and goes on to afterApply', async () => {
+  const s = new IdeState(newProject());
+  s.setActiveView({ kind: 'designer', formId: s.project.forms[0].id });
+  const backend = {
+    loadSettings: async () => ({ baseUrl: 'http://x/v1', model: 'm', apiKey: '' }),
+    saveSettings: async () => {}, aiListModels: async () => [],
+    aiChat: vi.fn(async () => JSON.stringify({ ops: [{ op: 'form', props: { Caption: 'Tips' } }] })),
+  } as unknown as Backend & { aiChat: ReturnType<typeof vi.fn> };
+  let after = false;
+  await askAi(s, backend, { codeWindowFor: () => null }, document,
+    { prompt: async () => 'A tip calculator', effort: () => 'normal', plan: true, noPreview: true, afterApply: async () => { after = true; } });
+  expect(document.body.textContent).not.toContain('AI Suggestion');
+  expect(s.project.forms[0].props.Caption).toBe('Tips');
+  expect(after).toBe(true);
+});

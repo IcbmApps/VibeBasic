@@ -527,7 +527,7 @@ export function gameProblem(r: ProbeResult | null, before: number | null): strin
   if (r.startError) return `the game stopped when it started: ${r.startError}`;
   const bad = r.actions.find(a => a.error);
   if (bad) return `the game stopped with ${bad.error} (${bad.what.toLowerCase()})`;
-  if (before && !r.spriteCount) return 'the game shows no sprites any more';
+  if (before && !r.spriteCount) return `the game shows no ${r.is3d ? 'objects' : 'sprites'} any more`;
   return null;
 }
 
@@ -536,7 +536,7 @@ export function gameProblem(r: ProbeResult | null, before: number | null): strin
  * the run starts with; `o.title`: the title of the message box at the end.
  */
 export async function runImprove(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document, c: ImproveChoices,
-  o: { suite?: readonly PlanTest[]; title?: string } = {}): Promise<ImproveResult> {
+  o: { suite?: readonly PlanTest[]; title?: string; /** No closing message box: the summary is returned (the AI Wizard). */ quiet?: boolean } = {}): Promise<ImproveResult & { summary: string }> {
   const t0 = Date.now();
   const started = new Date();
   const log: string[] = [];
@@ -698,6 +698,6 @@ The form now:` }, { type: 'image_url', image_url: { url } }] }];
   if (folder && folderOk) await backend.writeTextFile(`${folder.run}${folder.sep}log.txt`, `${settingsText}\nGoal: ${c.goal.trim()}\n\n${log.join('\n')}\n`).catch(() => {});
   const summary = improveSummary(r, c, folder && folderOk && files.size ? folder.run : null);
   sessionLog.write('Improve the Program', `${summary}\n\n${log.join('\n')}`);
-  await messageBox98(doc, { prompt: summary, title: o.title ?? 'Improve the Program', buttons: r.ended === 'done' ? 64 : 48 });
-  return r;
+  if (!o.quiet) await messageBox98(doc, { prompt: summary, title: o.title ?? 'Improve the Program', buttons: r.ended === 'done' ? 64 : 48 });
+  return { ...r, summary };
 }

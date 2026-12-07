@@ -6,7 +6,7 @@ import { VBRuntimeError } from '../../src/lang/errors';
 import { Nothing, type VBValue } from '../../src/lang/values';
 import { newControl, newForm, newProject } from '../../src/model/controls';
 import { decodeFrame3d, type Game3DFrame } from '../../src/model/game3d';
-import { MODEL_NAMES, parseModel } from '../../src/model/models3d';
+import { MODEL_NAMES, parseModel, parseModelParts } from '../../src/model/models3d';
 import type { Project, PropValue } from '../../src/model/types';
 import { Game3DControl, Object3D } from '../../src/run/objects/game3dControl';
 import { InlineFormHost } from '../../src/run/inlineFormHost';
@@ -75,6 +75,42 @@ test('a model is one object: its parts are drawn, the root is not, and Color rec
   const big = await e.add('big', 'model:barrel:size=2', 10, undefined, 0);
   expect(get(big, 'Height')).toBeCloseTo(2 * (get(await e.add('small', 'model:barrel', 20, undefined, 0), 'Height') as number), 5);
   await expect(e.add('x', 'model:dragon')).rejects.toThrow(/not a model/);
+});
+
+test('parseModelParts: parts of text, the two colours, settings, and what is wrong named by part', () => {
+  const d = parseModelParts(['main=#c08040; second=#704020', 'box 6 3 5 0 0 0 main\npyramid 6.6 1.6 5.6 0 3 0 second', 'cylinder 0.2 2 0.2 2 0 3 red yaw=30 glow texture=wood tile=2']);
+  if (typeof d === 'string') throw new Error(d);
+  expect(d.main).toBe('#c08040');
+  expect(d.parts).toHaveLength(3);
+  expect(d.parts[1]).toMatchObject({ color: 'second', y: 3.8, w: 6.6 });
+  expect(d.parts[2]).toMatchObject({ color: 'red', yaw: 30, glow: true, texture: 'wood', tile: 2 });
+  expect(parseModelParts([''])).toMatch(/at least one part/);
+  expect(parseModelParts(['box 1 1'])).toMatch(/^part 1 \("box 1 1"\) needs six numbers/);
+  expect(parseModelParts(['box 1 1 1 0 0 0', 'box 1 1 1 0 0 0 shiny'])).toMatch(/^part 2 .*"shiny" is not a colour or a setting/);
+  expect(parseModelParts(['box 1 1 1 0 0 0 size=3'])).toMatch(/size= is not a setting of a part/);
+  expect(parseModelParts(['box 1 1 1 0 0 0 texture=marble'])).toMatch(/"marble" is not a texture/);
+  expect(parseModelParts(['box 900 1 1 0 0 0'])).toMatch(/at most 200/);
+  expect(parseModelParts(Array(61).fill('box 1 1 1 0 0 0'))).toMatch(/at most 60 parts/);
+});
+
+test('DefineModel: a model of the program\'s own is added like a ready-made one, and a wrong one stops with its problem', async () => {
+  const e = engine();
+  await e.call('DefineModel', 'Shop', 'main=#c08040', 'box 6 3 5 0 0 0 main', 'pyramid 6.6 1.6 5.6 0 3 0 second');
+  const s = await e.add('shop1', 'model:shop:color=blue,size=2', 0, undefined, 10);
+  expect(get(s, 'Shape')).toBe('model');
+  expect(get(s, 'Width')).toBeCloseTo(13.2, 5);
+  expect(get(s, 'Height')).toBeCloseTo(9.2, 5);
+  expect(get(s, 'Bottom')).toBeCloseTo(0, 5);
+  await e.step();
+  const parts = e.lastFrame().o;
+  expect(parts).toHaveLength(2);
+  expect(parts.some(o => o[11] === 0x0000ff)).toBe(true);
+  // its own model goes before a ready-made one of the same name
+  await e.call('DefineModel', 'tree', 'sphere 1 1 1 0 0 0 green');
+  expect(get(await e.add('t', 'model:tree'), 'Height')).toBeCloseTo(1, 5);
+  expect(() => e.call('DefineModel', 'my shop', 'box 1 1 1 0 0 0')).toThrow(/not a model name/);
+  expect(() => e.call('DefineModel', 'hut', 'box 1 1')).toThrow(/DefineModel "hut": part 1 .*needs six numbers/);
+  await expect(e.add('x', 'model:hut')).rejects.toThrow(/The program's own models are "model:shop", "model:tree"/);
 });
 
 test('a Solid object stops others and holds them up; Collision is raised once', async () => {

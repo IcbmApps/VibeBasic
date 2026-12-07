@@ -83,3 +83,36 @@ test('a drag and a right click when the request is about them; a run-time error 
 test('no GameView: no probe', async () => {
   expect(await probeGame(newProject(), backend, document, 'click')).toBeNull();
 });
+
+test('a 3D shooter: the probe clicks the crosshair, names what ObjectAt finds there, and says what changed', async () => {
+  const p = newProject();
+  p.forms = [newForm('Form1', [
+    'Option Explicit',
+    'Private gScore As Long',
+    'Private Sub Form_Load()',
+    '    Dim o As Object3D',
+    '    Set o = Game3D1.AddObject("player", "box:0.6x1.8x0.6:blue", 0, , 0)',
+    '    Game3D1.FirstPerson o',
+    '    Set o = Game3D1.AddObject("enemy1", "cube:2:red", 0, 1.5, 10): o.Tag = "enemy"',
+    'End Sub',
+    'Private Sub Game3D1_MouseDown(Button As Integer, Shift As Integer, X As Single, Y As Single)',
+    '    Dim hit As Object3D',
+    '    Set hit = Game3D1.ObjectAt(X, Y)',
+    '    If Not hit Is Nothing Then If hit.Tag = "enemy" Then gScore = gScore + 100',
+    'End Sub',
+  ].join('\n'))];
+  p.startupForm = 'Form1';
+  const g = newControl(p.forms[0], 'Game3DView', { left: 0, top: 0, width: 4800, height: 3600 }, null);
+  g.name = 'Game3D1';
+  p.forms[0].controls.push(g);
+  expect(wantsProbe(p.forms[0], 'shooting with a click does nothing')).toBe(true);
+  const r = await probeGame(p, backend, document, 'shooting with a click does nothing', fast);
+  expect(r!.is3d).toBe(true);
+  expect(r!.spriteCount).toBe(2);
+  expect(r!.camera).toMatch(/^Game3D1: screen 320 x 240 px, camera at 0, [\d.]+, 0 \(X, Y, Z\)/);
+  expect(r!.actions[0].what).toBe('Left click in the middle of the screen (160, 120), where ObjectAt finds "enemy1" (tag enemy)');
+  expect(r!.actions[0].changed).toEqual(['gScore 0 -> 100']);
+  const text = probeText(r!);
+  expect(text).toContain('Objects (2 of 2; name, tag: X, Y, Z):');
+  expect(text).toContain('  enemy1, enemy: 0, 1.5, 10');
+}, 15000);

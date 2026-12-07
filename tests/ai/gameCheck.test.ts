@@ -104,7 +104,7 @@ test('a Sprite property that does not exist, unless the program assigns it', () 
   ].join('\n');
   // Xpos is assigned (badly), so it is the program's own; Velocity and Positon are read only
   expect(gameProblems(gameForm(), code)).toEqual([
-    'p.Velocity: a Sprite has no property Velocity (one of your own must be assigned before it is read, such as s.Velocity = 0).',
+    'p.Velocity: a Sprite has no property Velocity (one of your own must be assigned before it is read, such as p.Velocity = 0).',
     's.Positon: a Sprite has no property Positon (one of your own must be assigned before it is read, such as s.Positon = 0).',
   ]);
   expect(gameProblems(gameForm(), 'Sub F(ByVal s As Sprite)\n  s.Agle = 3\n  Debug.Print s.Agnle\nEnd Sub')).toEqual(['s.Agnle: a Sprite has no property Agnle. Did you mean s.Angle?']);
@@ -132,4 +132,108 @@ test('a Sprite that is used but never Set (the live g-dodge answer that made no 
 test('no GameView, no checks', () => {
   expect(gameProblems(newProject().forms[0], 'Game1.ScreenWidth = 9600')).toEqual([]);
   expect(gameProblems(null, 'Game1.ScreenWidth = 9600')).toEqual([]);
+});
+
+// --- Game3DView ---------------------------------------------------------------------------------------------------------
+
+import { asks3dGame, GAME3D_EXAMPLE, GAME3D_FPS_EXAMPLE } from '../../src/ai/context';
+import { OBJECT3D_MEMBERS } from '../../src/ai/gameCheck';
+import { EXAMPLES } from '../../src/ai/wizardDialog';
+import { OBJECT3D_METHODS, OBJECT3D_PROPS } from '../../src/run/objects/game3dControl';
+
+function game3dForm(): FormDef {
+  const f = newProject().forms[0];
+  const c = newControl(f, 'Game3DView', { left: 0, top: 0, width: 9600, height: 7200 }, null);
+  c.name = 'Game3D1';
+  f.controls.push(c);
+  return f;
+}
+
+test('the checker knows every Object3D member of the run time', () => {
+  expect(new Set(OBJECT3D_MEMBERS.map(m => m.toLowerCase()))).toEqual(new Set([...OBJECT3D_PROPS, ...OBJECT3D_METHODS]));
+});
+
+test('both 3D examples in the notes pass the checker', () => {
+  expect(gameProblems(game3dForm(), GAME3D_EXAMPLE)).toEqual([]);
+  expect(gameProblems(game3dForm(), GAME3D_FPS_EXAMPLE)).toEqual([]);
+});
+
+test('3D: a shape or model that does not exist, with the closest model', () => {
+  const code = [
+    'Private Sub Form_Load()',
+    '  Game3D1.AddObject "a", "hexagon:2:red", 0, 1, 0',
+    '  Game3D1.AddObject "b", "model:soldiers", 0, , 5',
+    '  Game3D1.AddObject "c", "model:dragon", 0, , 5',
+    '  Game3D1.AddObject "d", "model:tank:color=olive", 0, , 5',
+    'End Sub'].join('\n');
+  const p = gameProblems(game3dForm(), code);
+  expect(p[0]).toMatch(/^Game3D1\.AddObject: "hexagon:2:red" is not a shape/);
+  expect(p[1]).toBe('Game3D1.AddObject: "model:soldiers" is not a model. Did you mean "model:soldier"?');
+  expect(p[2]).toMatch(/^Game3D1\.AddObject: "model:dragon" is not a model\. The ready-made models are "model:soldier"[\s\S]*DefineModel makes others/);
+  expect(p).toHaveLength(3);
+});
+
+test('3D: the program\'s own models (DefineModel) are known by name, and their parts are checked', () => {
+  const code = [
+    'Private Sub Form_Load()',
+    '  Game3D1.DefineModel "shop", "main=#c08040; second=#704020", "box 6 3 5 0 0 0 main", _',
+    '      "pyramid 6.6 1.6 5.6 0 3 0 second", "box 1.2 2 0.1 0 0 2.55 #3a2a1a"',
+    '  Game3D1.DefineModel "pistol", "box 0.1 0.15 0.4 0 0 0 #333", "cylinder 0.06 0.06 0.3 0 0.05 0.3 #333 pitch=90 glow"',
+    '  Game3D1.DefineModel "bad", "box 1 1 0 0 0 0"',
+    '  Game3D1.DefineModel "worse", "hexagon 1 1 1 0 0 0"',
+    '  Game3D1.DefineModel "my shop", "box 1 1 1 0 0 0"',
+    '  Game3D1.AddObject "s", "model:shop:color=red", 0, , 5',
+    '  Game3D1.AddObject "p", "model:pistol", 0, , 5',
+    '  Game3D1.AddObject "q", "model:pistl", 0, , 5',
+    'End Sub'].join('\n');
+  const p = gameProblems(game3dForm(), code);
+  expect(p).toEqual([
+    'Game3D1.DefineModel "bad": part 1 ("box 1 1 0 0 0 0"): W, H and D must be above 0.',
+    expect.stringMatching(/^Game3D1\.DefineModel "worse": part 1 \("hexagon 1 1 1 0 0 0"\) does not start with a shape\./),
+    expect.stringMatching(/^Game3D1\.DefineModel "my shop": a model name is a letter/),
+    'Game3D1.AddObject: "model:pistl" is not a model. Did you mean "model:pistol"?',
+  ]);
+});
+
+test('3D: a model defined under a computed name, or with parts in variables, is not taken for a missing one', () => {
+  const code = [
+    'Private Sub Form_Load()',
+    '  Dim n As String, roof As String',
+    '  n = "hut": roof = "cone 3 2 3 0 2 0 second"',
+    '  Game3D1.DefineModel n, "box 2 2 2 0 0 0"',
+    '  Game3D1.DefineModel "barn", "box 4 3 6 0 0 0", roof',
+    '  Game3D1.AddObject "a", "model:hut", 0, , 5',
+    '  Game3D1.AddObject "b", "model:barn", 0, , 5',
+    'End Sub'].join('\n');
+  expect(gameProblems(game3dForm(), code)).toEqual([]);
+});
+
+test('3D: an Object3D property that does not exist, and an Object3D used but never Set', () => {
+  const code = [
+    'Dim player As Object3D, enemy As Object3D',
+    'Private Sub Form_Load()',
+    '  Set player = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)',
+    '  player.Health = 3',
+    'End Sub',
+    'Private Sub Game3D1_Tick(ByVal DeltaTime As Single)',
+    '  player.Turn player.Yew',
+    '  If player.Health > 0 Then enemy.PointTo player',
+    'End Sub'].join('\n');
+  expect(gameProblems(game3dForm(), code)).toEqual([
+    'player.Yew: an Object3D has no property Yew. Did you mean player.Yaw?',
+    'enemy is used but never Set, so it is Nothing (run-time error 91). Create it first, such as Set enemy = Game3D1.AddObject("enemy", "cube:1:red", 0, 0.5, 0) in Form_Load.',
+  ]);
+});
+
+test('2D: Solid and OnGround are Sprite members', () => {
+  const code = ['Dim player As Sprite', 'Private Sub Form_Load()', '  Set player = Game1.AddSprite("player", "sprite:hero", 100, 100)', '  player.Solid = False',
+    'End Sub', 'Private Sub Game1_Tick(ByVal DeltaTime As Single)', '  If player.OnGround Then player.VY = -480', 'End Sub'].join('\n');
+  expect(gameProblems(gameForm(), code)).toEqual([]);
+});
+
+test('the wizard\'s game examples: the 3D ones bring the 3D notes, the platformer the 2D ones', () => {
+  const ex = (label: string) => EXAMPLES.find(e => e.label === label)!.text;
+  expect(asks3dGame(ex('3D coin hunt'))).toBe(true);
+  expect(asks3dGame(ex('First-person shooter'))).toBe(true);
+  expect(asks3dGame(ex('Platform game'))).toBe(false);
 });

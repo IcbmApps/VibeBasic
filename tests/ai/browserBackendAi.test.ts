@@ -196,3 +196,23 @@ test.each(['idle', 'total', 'cancel'] as const)('length survives %s unless expli
     expect(await outcome).toContain(termination === 'cancel' ? 'cancelled' : 'Output token limit reached');
   } finally { clearInterval(heartbeat); vi.useRealTimers(); }
 });
+
+test('a request silent in the server\'s queue waits 8 x 90 seconds for its first bytes; after them, 90 seconds of silence end it', async () => {
+  vi.useFakeTimers();
+  let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
+  vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => new Response(new ReadableStream({ start(c) {
+    ctl = c;
+    init.signal!.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+  } }), { headers: { 'content-type': 'text/event-stream' } })));
+  try {
+    const outcome = new BrowserBackend().aiChat('http://h/v1', '', 'x', [], undefined, { onDelta() {} }).then(v => v, e => (e as Error).message);
+    await vi.advanceTimersByTimeAsync(300_000);   // queued: 5 minutes of nothing is still fine
+    ctl!.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
+    await vi.advanceTimersByTimeAsync(91_000);
+    expect(await outcome).toBe('The AI server stopped sending for 90 seconds.');
+    // nothing at all for 12 minutes
+    const silent = new BrowserBackend().aiChat('http://h/v1', '', 'x', [], undefined, { onDelta() {} }).then(v => v, e => (e as Error).message);
+    await vi.advanceTimersByTimeAsync(721_000);
+    expect(await silent).toBe('The AI server did not answer within 720 seconds (timeout).');
+  } finally { vi.useRealTimers(); }
+});

@@ -24,3 +24,6 @@
 .aiw-effort .aiw-key { width: 92px; }
 .aiw-polish select { min-width: 90px; }
 .aiw-polish-note { margin: -4px 0 0 100px; }
+.aiw-done { width: 520px; max-height: 340px; overflow-y: auto; background: #fff; padding: 4px 6px; white-space: pre-wrap; overflow-wrap: anywhere;
+  user-select: text; -webkit-user-select: text; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a; }
+.aiw-done-note { width: 520px; margin: 8px 0 0; }

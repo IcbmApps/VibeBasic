@@ -60,6 +60,8 @@ class Sprite {
   direction: number | null = null;
   angle = 0; spin = 0; scale = 1; alpha = 1;
   visible = true; flipX = false; flipY = false; fixed = false; layer = 0; seq = 0;
+  /** Solid: other sprites cannot move into it (platforms, floors, walls). onGround: it rests on top of a solid sprite this tick. */
+  solid = false; onGround = false;
   /** The size before Scale. */
   w = 32; h = 32;
   kind: number = KIND.rect;
@@ -88,8 +90,12 @@ class Sprite {
   }
 }
 
+/** A sprite that runs into a Solid one this little higher than its feet steps up onto it (px). */
+const SOLID_STEP_PX = 8;
+
 export const SPRITE_PROPS = new Set(['name', 'tag', 'value', 'x', 'y', 'vx', 'vy', 'ax', 'ay', 'speed', 'direction', 'angle', 'spin', 'scale', 'alpha', 'visible',
-  'flipx', 'flipy', 'fixed', 'layer', 'width', 'height', 'left', 'top', 'right', 'bottom', 'color', 'text', 'size', 'frame', 'framecount', 'removed', 'moving']);
+  'flipx', 'flipy', 'fixed', 'layer', 'width', 'height', 'left', 'top', 'right', 'bottom', 'color', 'text', 'size', 'frame', 'framecount', 'removed', 'moving',
+  'solid', 'onground']);
 export const SPRITE_METHODS = new Set(['remove', 'moveto', 'stop', 'pointto', 'animate', 'distanceto', 'angleto', 'overlaps', 'touching', 'setframes', 'bringtofront', 'sendtoback']);
 
 /** The Sprite object a program holds (`Set p = Game1.AddSprite(...)`). Its default member is Name, so `If A = "rock"` works. */
@@ -141,6 +147,8 @@ export class SpriteObject implements VBObject {
       case 'framecount': return s.frames;
       case 'removed': return s.removed;
       case 'moving': return s.target !== null;
+      case 'solid': return s.solid;
+      case 'onground': return s.onGround;
     }
     if (s.extra.has(l)) return s.extra.get(l)!;
     throw new VBRuntimeError(438, `Sprite has no property ${name} (set it first, e.g. s.${name} = 0)`);
@@ -187,7 +195,8 @@ export class SpriteObject implements VBObject {
       case 'text': s.text = toStr(value); s.fitText(); return;
       case 'size': s.size = Math.max(1, n()); s.fitText(); return;
       case 'frame': s.frame = Math.max(0, Math.floor(n())); s.anim = null; return;
-      case 'framecount': case 'removed': case 'moving': throw new VBRuntimeError(383);
+      case 'solid': s.solid = toBool(value); return;
+      case 'framecount': case 'removed': case 'moving': case 'onground': throw new VBRuntimeError(383);
     }
     s.extra.set(lc(name), value);   // a property of the program's own (Health, Ammo ...)
   }
@@ -478,7 +487,44 @@ export class GameControl implements RichControl {
       }
     }
     for (const s of done) this.removeSprite(s);
+    this.blocked = this.solids();
     return arrived;
+  }
+
+  /** Sprites a Solid one pushed out this step (the solid one and the other): they touch, so Collision counts them. */
+  private blocked: [Sprite, Sprite][] = [];
+
+  /**
+   * Pushes every moving sprite out of the Solid sprites it went into, along the shortest way (as boxes; rotation is ignored), and
+   * stops its speed that way. Landing on top wins when it is a small step, and a sprite pushed up rests there (OnGround). The y axis
+   * points down, so "up" is a smaller Y. Fixed sprites (screen positions) neither block nor are blocked.
+   */
+  private solids(): [Sprite, Sprite][] {
+    const walls = this.sprites.filter(s => s.solid && s.visible && !s.fixed);
+    for (const s of this.sprites) s.onGround = false;
+    if (!walls.length) return [];
+    const pairs: [Sprite, Sprite][] = [];
+    for (const s of this.sprites) {
+      if (s.solid || !s.visible || s.fixed || s.removed) continue;
+      for (const w of walls) {
+        const px = (s.dw + w.dw) / 2 - Math.abs(s.x - w.x), py = (s.dh + w.dh) / 2 - Math.abs(s.y - w.y);
+        if (px > 0 && py <= 0 && py > -1 && s.y < w.y) s.onGround = true;   // standing on it
+        if (px <= 0 || py <= 0) continue;
+        const above = s.y <= w.y;
+        if ((above && py <= Math.max(SOLID_STEP_PX, px)) || py <= px) {
+          const dir = above ? -1 : 1;
+          s.y += dir * py;
+          if (dir * s.vy < 0) s.vy = 0;
+          if (above) s.onGround = true;
+        } else {
+          const dir = s.x > w.x || (s.x === w.x && s.vx < 0) ? 1 : -1;
+          s.x += dir * px;
+          if (dir * s.vx < 0) s.vx = 0;
+        }
+        pairs.push(w.id < s.id ? [w, s] : [s, w]);
+      }
+    }
+    return pairs;
   }
 
   /** Raises Collision(A, B) once for every pair that started to overlap (A the older sprite). */
@@ -512,6 +558,16 @@ export class GameControl implements RichControl {
         if (b.valid || b.order > a.order) check(Math.min(a.order, b.order), Math.max(a.order, b.order));
       }
     }
+    for (const [a, b] of this.blocked) {   // pushed apart by a Solid sprite: they touch
+      const ai = live.indexOf(a), bi = live.indexOf(b);
+      if (ai < 0 || bi < 0) continue;
+      const [lo, hi] = ai < bi ? [ai, bi] : [bi, ai];
+      const key = `${live[lo].id}:${live[hi].id}`;
+      if (now.has(key)) continue;
+      now.add(key);
+      if (!this.touchingPairs.has(key)) fresh.push([lo, hi]);
+    }
+    this.blocked = [];
     this.touchingPairs = now;
     // Report new pairs in the same order as visiting the sprite list from front to back.
     fresh.sort(([ai, aj], [bi, bj]) => ai - bi || aj - bj);

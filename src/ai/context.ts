@@ -2,6 +2,7 @@
 import { SPRITE_NOTES } from './spriteNotes';
 import { namedLook, projectSprites } from '../sprite/library';
 import { projectHasSound, SOUND_NOTES, soundsLikeGame } from './soundNotes';
+import { MODEL_NOTE } from './modelNotes';
 import type { Expr, ModuleAst, Param, ProcDecl, VarDecl, VBTypeName } from '../lang/ast';
 import { fileManagerName, isMac, osName, winPaths } from '../platform';
 import { parseModuleLenient } from '../lang/parser';
@@ -139,6 +140,10 @@ export const GAME_NOTES = [
   '- Properties: X, Y (the centre), Left, Top, Right, Bottom, Width, Height, VX, VY (px per second), AX, AY (px per second per second), Speed, Direction, Angle,'
     + ' Spin (degrees per second), Scale, Alpha (0-1), Visible, FlipX, FlipY, Layer (higher in front), Color, Text, Size, Fixed (True: a screen position that ignores the camera, for a score),'
     + ' Name, Tag, Value. Any other property you assign is kept on the sprite (s.Health = 3); assign it before you read it.',
+  '- s.Solid = True: other sprites cannot move into it; they stop against it or land on it (floors, platforms, walls; Fixed sprites are left out).'
+    + ' s.OnGround is True while s stands on a Solid sprite: jump only then. Collision is still raised once when they meet.',
+  '- A platformer: the floor and platforms are Solid, the player has AY = 900, Tick sets player.VX = 0 and then -220 or 220 while Left or Right is held,'
+    + ' and If Game1.KeyPressed(vbKeySpace) And player.OnGround Then player.VY = -480. Never move the player out of platforms yourself.',
   '- Methods: s.Remove, s.MoveTo x, y, [speed] (then Game1_Arrived(ByVal S As Object)), s.Stop, s.PointTo x, y (or a sprite), s.DistanceTo(x, y), s.AngleTo(x, y),'
     + ' s.Overlaps(other), s.Touching("nameOrTag") (the sprite it touches, or Nothing).',
   'Game1:',
@@ -173,15 +178,17 @@ Dim score As Long, coinWait As Single
 
 Private Sub Form_Load()
     Dim i As Integer, t As Object3D
-    Game3D1.AddObject "ground", "plane:60x60:white", 0, 0, 0
-    Game3D1.Object("ground").Texture = "grass"
-    Game3D1.Object("ground").TextureSize = 4
+    Set t = Game3D1.AddObject("ground", "plane:60x60:white", 0, 0, 0)
+    t.Texture = "grass"
+    t.TextureSize = 4
+    t.Solid = True
     For i = 1 To 12
         Set t = Game3D1.AddObject("tree", "cone:1x3:darkgreen", Rnd * 50 - 25, 1.5, Rnd * 50 - 25)
         t.Tag = "wall"
     Next
     Set player = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)
     player.Texture = "crate"
+    player.AY = -15
     Game3D1.Follow player, 6, 3
     coinWait = 1
 End Sub
@@ -193,8 +200,7 @@ Private Sub Game3D1_Tick(ByVal DeltaTime As Single)
     If Game3D1.KeyDown(vbKeyRight) Then player.Turn 120 * DeltaTime
     If Game3D1.KeyDown(vbKeyUp) Then player.Speed = 8
     If Game3D1.KeyDown(vbKeyDown) Then player.Speed = -4
-    If Game3D1.KeyPressed(vbKeySpace) And player.Bottom <= 0.01 Then player.VY = 6: player.AY = -15
-    If player.Bottom < 0 Then player.Bottom = 0: player.VY = 0: player.AY = 0
+    If Game3D1.KeyPressed(vbKeySpace) And player.OnGround Then player.VY = 6
     coinWait = coinWait - DeltaTime
     If coinWait <= 0 Then
         Set c = Game3D1.AddObject("coin", "sprite:coin", Rnd * 40 - 20, 1, Rnd * 40 - 20)
@@ -231,6 +237,10 @@ Private Sub Form_Load()
         o.Solid = True
     Next
     Set o = Game3D1.AddObject("barracks", "model:barracks", 15, , 25)
+    o.Solid = True
+    Game3D1.DefineModel "shop", "main=#c08040; second=#a03020", "box 6 3 5 0 0 0 main", "pyramid 6.6 1.6 5.6 0 3 0 second", _
+        "box 1.2 2 0.1 0 0 2.55 #3a2a1a", "box 1.4 1 0.1 -2 1.2 2.55 #9ec7e0", "box 4 0.5 0.1 0 2.5 2.6 white"
+    Set o = Game3D1.AddObject("shop", "model:shop", -15, , 25)
     o.Solid = True
     For i = 1 To 5
         Set o = Game3D1.AddObject("enemy" & i, "model:soldier:color=gray", Rnd * 50 - 25, , 20 + Rnd * 15)
@@ -289,6 +299,7 @@ export const GAME3D_NOTES = [
   `- Ready-made models, one object each (it moves, collides and is picked as one; they stand on the ground and face +Z): ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}.`
     + ' Settings: "model:soldier:color=gray", "model:barrel:color=red,size=1.5" (color2= is the second colour). Use them for people, enemies, buildings, vehicles and props:'
     + ' never build those out of many boxes yourself.',
+  MODEL_NOTE,
   '- o.Solid = True: other objects cannot move into it; they stop against it or stand on it (walls, buildings, floors, platforms; a Solid ground plane holds objects with gravity).'
     + ' o.OnGround is True while o stands on a Solid object (jump only then). Collision is still raised once when they meet.',
   '- o.Texture = "grass" (also "checker", "bricks", "stone", "wood", "water", "sand", "dirt", "metal", "tiles", "lava", "crate"; "bricks:gray" tints it; or "sprite:..." or a picture file).'

@@ -715,3 +715,72 @@ describe('GameView: a property of the program\'s own', () => {
     } finally { box.mockRestore(); }
   });
 });
+
+// --- Solid sprites: platforms, floors and walls -----------------------------------------------------------------------
+
+describe('Solid sprites', () => {
+  const get = (s: SpriteObject, n: string) => s.getMember(n, []);
+  const set = (s: SpriteObject, n: string, v: VBValue) => s.setMember(n, [], v);
+
+  test('a Solid wall stops a sprite at its side, stops its speed that way, and Collision is raised once', async () => {
+    const e = engine();
+    const wall = await e.add('wall', 'rect:20x100:gray', 200, 100);
+    set(wall, 'Solid', true);
+    const p = await e.add('p', 'box:20:red', 100, 100);
+    set(p, 'VX', 300);
+    for (let i = 0; i < 60; i++) await e.step();
+    expect(get(p, 'Right')).toBeCloseTo(190, 3);
+    expect(get(p, 'VX')).toBe(0);
+    expect(get(p, 'OnGround')).toBe(false);
+    expect(e.raised.filter(r => r[0] === 'Collision')).toHaveLength(1);
+  });
+
+  test('gravity onto a Solid floor: the sprite lands on top, OnGround is True, and a jump leaves the ground', async () => {
+    const e = engine();
+    const floor = await e.add('floor', 'rect:400x20:green', 200, 300);
+    set(floor, 'Solid', true);
+    const p = await e.add('p', 'box:20:red', 200, 100);
+    set(p, 'AY', 900);
+    for (let i = 0; i < 90; i++) await e.step();
+    expect(get(p, 'Bottom')).toBeCloseTo(290, 0);
+    expect(get(p, 'VY')).toBe(0);
+    expect(get(p, 'OnGround')).toBe(true);
+    set(p, 'VY', -400);
+    await e.step(); await e.step();
+    expect(get(p, 'OnGround')).toBe(false);
+    expect(get(p, 'Bottom')).toBeLessThan(290);
+    for (let i = 0; i < 120; i++) await e.step();
+    expect(get(p, 'OnGround')).toBe(true);   // back down on the floor
+  });
+
+  test('walking into a low step goes up onto it; a tall block stops it', async () => {
+    const e = engine();
+    const floor = await e.add('floor', 'rect:800x20:green', 400, 300);
+    set(floor, 'Solid', true);
+    const step = await e.add('step', 'rect:40x6:gray', 300, 287);   // 6 px high, on the floor
+    set(step, 'Solid', true);
+    const p = await e.add('p', 'box:20:red', 200, 280);
+    set(p, 'AY', 900);
+    set(p, 'VX', 120);
+    for (let i = 0; i < 60; i++) await e.step();
+    expect(get(p, 'X')).toBeGreaterThan(300);   // went over the step
+    const block = await e.add('block', 'rect:40x60:gray', 500, 260);
+    set(block, 'Solid', true);
+    set(p, 'VX', 120);
+    for (let i = 0; i < 120; i++) { set(p, 'VX', 120); await e.step(); }
+    expect(get(p, 'Right')).toBeCloseTo(480, 0);
+  });
+
+  test('OnGround is read-only; Solid is False at first; a Fixed sprite neither blocks nor is blocked', async () => {
+    const e = engine();
+    const p = await e.add('p', 'box:20:red', 100, 100);
+    expect(get(p, 'Solid')).toBe(false);
+    expect(() => set(p, 'OnGround', true)).toThrow(VBRuntimeError);
+    const hud = await e.add('hud', 'rect:100x20:white', 150, 100);
+    set(hud, 'Fixed', true);
+    set(hud, 'Solid', true);
+    set(p, 'VX', 300);
+    for (let i = 0; i < 30; i++) await e.step();
+    expect(get(p, 'X')).toBeGreaterThan(200);
+  });
+});

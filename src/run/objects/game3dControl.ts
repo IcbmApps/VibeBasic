@@ -14,7 +14,7 @@ import {
   DEG, ENV, FLAG3D, SHAPE, SHAPE_NAMES, apply3, encodeFrame3d, focal, parseShape, rgbOf, rotation, shapeProblem, viewRotation, transpose3,
   type FrameObject,
 } from '../../model/game3d';
-import { isModelLook, parseModel } from '../../model/models3d';
+import { isModelLook, isModelName, parseModel, parseModelParts, type Def } from '../../model/models3d';
 import { isTextureName, makeTexture, TEXTURE_NAMES } from '../../model/textures3d';
 import type { PictureRef, PropValue } from '../../model/types';
 import { lookName, unknownSpriteText } from '../../sprite/library';
@@ -342,6 +342,8 @@ export class Game3DControl implements RichControl {
   private blocked: [Thing, Thing][] = [];
   private light = { x: 0.4, y: 1, z: -0.6, color: 0xffffff };
   private disposed = false;
+  /** The program's own models (DefineModel), by name in lower case: "model:name" adds one. */
+  private models = new Map<string, Def>();
 
   constructor(private h: GameHost) {}
 
@@ -691,7 +693,7 @@ export class Game3DControl implements RichControl {
 
   /** A ready-made model ("model:soldier"): an invisible root the size of the whole, with its parts on it. */
   private async addModel(t: Thing, spec: string, args: VBValue[]): Promise<VBValue> {
-    const m = parseModel(spec);
+    const m = parseModel(spec, this.models);
     if (typeof m === 'string') throw new VBRuntimeError(5, `Invalid procedure call or argument: ${m}`);
     t.group = true; t.kind = SHAPE.box; t.w = m.w; t.h = m.h; t.d = m.d; t.color = m.main; t.scale = m.scale;
     t.x = opt(args, 2) !== undefined ? num(args[2]) : 0;
@@ -823,6 +825,14 @@ export class Game3DControl implements RichControl {
   call(name: string, args: VBValue[]): VBValue | Promise<VBValue> | undefined {
     switch (name) {
       case 'addobject': return this.addObject(args);
+      case 'definemodel': {   // DefineModel "shop", "box 6 3 5 0 0 0 main", "pyramid 6.6 1.6 5.6 0 3 0 second", ...
+        const name = toStr(args[0] ?? '').trim();
+        if (!isModelName(name)) throw new VBRuntimeError(5, `Invalid procedure call or argument: "${name}" is not a model name (a letter, then letters, digits and _).`);
+        const def = parseModelParts(args.slice(1).filter(a => a !== undefined).map(a => toStr(a)));
+        if (typeof def === 'string') throw new VBRuntimeError(5, `Invalid procedure call or argument: DefineModel "${name}": ${def}`);
+        this.models.set(name.toLowerCase(), def);
+        return Empty;
+      }
       case 'object': { const t = this.thingArg(args[0]); return t ? t.obj : Nothing; }
       case 'objects': {
         const list = this.matching(opt(args, 0));

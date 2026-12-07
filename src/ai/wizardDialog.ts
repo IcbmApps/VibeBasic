@@ -3,6 +3,8 @@
 // built. The request then goes the usual Ask AI way, in form mode, to the new project's Form1.
 import { SOUND_INSTRUCTION, soundsLikeGame } from './soundNotes';
 import { SPRITE_INSTRUCTION } from './spriteNotes';
+import { MODEL_INSTRUCTION } from './modelNotes';
+import { asks3dGame } from './context';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { check } from '../ide/projectDialogs';
@@ -33,6 +35,7 @@ export const WIZARD_OPTIONS: readonly WizardOption[] = [
     instruction: 'Ask before closing when there is unsaved work (Form_QueryUnload).' },
   { id: 'sound', label: 'Sound effects', on: false, instruction: SOUND_INSTRUCTION },
   { id: 'sprites', label: 'Pixel-art sprites', on: false, instruction: SPRITE_INSTRUCTION },
+  { id: 'models', label: '3D models', on: false, instruction: MODEL_INSTRUCTION },
 ];
 
 export const EXAMPLES: readonly { label: string; text: string }[] = [
@@ -43,6 +46,9 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
   { label: 'Address book', text: 'An address book: name, phone, e-mail and address, with buttons to add, change, delete and move between the people, kept in a SQLite database.' },
   { label: 'Space shooter with sound', text: 'A space shooter in pixel art: the ship moves left and right with the arrow keys and shoots with Space, alien enemies of different colours come down from the top and speed up, a hit gives points and an explosion, three lives shown as heart sprites, and sound effects for shooting, hits, losing a life and game over.' },
   { label: 'Unit converter', text: 'A unit converter for length, weight and temperature: pick the kind, the from and to units, type a value and see the result at once.' },
+  { label: 'Platform game', text: 'A platform game in pixel art: the hero runs left and right with the arrow keys and jumps with Space onto solid platforms at different heights, collects coins for points, avoids enemies that walk back and forth, three lives, and a game over screen with Play again.' },
+  { label: '3D coin hunt', text: 'A 3D game: drive a little car around a grassy field with the arrow keys, the camera following behind it, and collect coins that appear in random places before the 60 seconds run out; trees and rocks are solid obstacles, and the score and time left show at the top.' },
+  { label: 'First-person shooter', text: 'A first-person 3D shooter: look around with the mouse, move with WASD, shoot at the crosshair with a click, enemy soldiers walk toward the player among solid walls and buildings, and the score and health show at the top.' },
 ];
 
 export const COLOURS = [
@@ -153,7 +159,7 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
   const example = h('select', {}, h('option', { value: '' }, '(none)'), ...EXAMPLES.map((e, i) => h('option', { value: String(i) }, e.label)));
   const box = h('textarea', { class: 'ai-prompt aiw-desc', rows: '4', 'data-autofocus': '', placeholder: EXAMPLES[0].text });
   box.value = c.description;
-  example.addEventListener('change', () => { const e = example.value === '' ? undefined : EXAMPLES[Number(example.value)]; if (e) { box.value = e.text; box.dispatchEvent(new Event('input', { bubbles: true })); update(); box.focus(); } });   // input: a game example ticks Sound effects and Pixel-art sprites
+  example.addEventListener('change', () => { const e = example.value === '' ? undefined : EXAMPLES[Number(example.value)]; if (e) { box.value = e.text; box.dispatchEvent(new Event('input', { bubbles: true })); update(); box.focus(); } });   // input: a game example ticks Sound effects and Pixel-art sprites or 3D models
   // Enter inserts a line break (the dialog would otherwise press Create); Ctrl+Enter presses Create
   box.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
@@ -176,13 +182,15 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
   // what to add
   const checks = WIZARD_OPTIONS.map(w => ({ w, c: check(w.label, checked.has(w.id)) }));
   for (const { w, c: ch } of checks) ch.el.title = w.instruction;
-  // a game gets sound effects and pixel-art sprites unless the user has chosen otherwise (the box was ticked or unticked by hand)
-  for (const id of ['sound', 'sprites']) {
+  // a game gets sound effects, a 2D game pixel-art sprites and a 3D game 3D models, unless the user has chosen otherwise (the box
+  // was ticked or unticked by hand)
+  const fits: Record<string, (text: string) => boolean> = { sound: soundsLikeGame, sprites: t => soundsLikeGame(t) && !asks3dGame(t), models: asks3dGame };
+  for (const [id, fit] of Object.entries(fits)) {
     const box1 = checks.find(x => x.w.id === id)!.c;
     let chosen = last !== null;
     box1.input.addEventListener('change', () => { chosen = true; });
     box.addEventListener('input', () => {
-      if (chosen || box1.input.checked || !soundsLikeGame(box.value)) return;
+      if (chosen || box1.input.checked || !fit(box.value)) return;
       box1.input.checked = true;
       update();
     });

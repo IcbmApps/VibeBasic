@@ -95,3 +95,46 @@ test('a run-time error the game already had is left out unless the request is ab
   expect(newProblems(r, before, 'fix the error in the Tick')).toHaveLength(2);
   expect(newProblems(r, null, 'make the rocks red')).toHaveLength(2);
 });
+
+// --- Game3DView: a key counts when an object (or the camera) moves or turns -------------------------------------------
+
+const game3d = (code: string[]): Project => {
+  const p = newProject();
+  p.forms = [newForm('Form1', ['Option Explicit', ...code].join('\n'))];
+  p.startupForm = 'Form1';
+  const g = newControl(p.forms[0], 'Game3DView', { left: 0, top: 0, width: 4800, height: 3600 }, null);
+  g.name = 'Game3D1';
+  p.forms[0].controls.push(g);
+  return p;
+};
+const driving = (tick: string[]) => game3d([
+  'Dim player As Object3D',
+  'Private Sub Form_Load()',
+  '    Game3D1.AddObject "ground", "plane:40x40:green", 0, 0, 0',
+  '    Set player = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)',
+  '    Game3D1.Follow player, 6, 3',
+  'End Sub',
+  'Private Sub Game3D1_Tick(ByVal DeltaTime As Single)',
+  ...tick,
+  'End Sub',
+]);
+
+test('3D: arrow keys that turn the player pass, and the report lists the objects with X, Z and Yaw', async () => {
+  const r = await playGame(driving([
+    '    If Game3D1.KeyDown(vbKeyLeft) Then player.Turn -120 * DeltaTime',
+    '    If Game3D1.KeyDown(vbKeyRight) Then player.Turn 120 * DeltaTime',
+  ]), backend, document, ARROWS, fast);
+  expect(r!.problems).toEqual([]);
+  expect(r!.lines[0]).toMatch(/^After 0.2 s: 2 objects: ground at 0, 0 \(X, Z\), Yaw 0; player at 0, 0 \(X, Z\), Yaw 0\.$/);
+  expect(r!.lines[1]).toMatch(/^Held Right for 0.25 s: player at 0, 0 \(X, Z\), Yaw [\d.]+.* moved or turned\.$/);
+}, 15000);
+
+test('3D: keys that move and turn nothing are a problem, with Turn or Move to fix it; an empty 3D game too', async () => {
+  const r = await playGame(driving(["    ' TODO keys"]), backend, document, 'Drive the car with the arrow keys up and down', fast);
+  expect(r!.problems.map(p => p.key)).toEqual(['key|up', 'key|down']);
+  expect(r!.problems[0].text).toContain('If Game3D1.KeyDown(vbKeyUp) Then player.Move 6 * DeltaTime');
+  expect(r!.problems[1].text).toContain('player.Move -6 * DeltaTime');
+  const empty = await playGame(game3d(['Private Sub Form_Load()', '    Game3D1.AddObject "x", "cube:1:red"', '    Game3D1.Clear', 'End Sub']),
+    backend, document, ARROWS, fast);
+  expect(empty!.problems[0].text).toContain('Set player = Game3D1.AddObject("player", "cube:1:red", 0, 0.5, 0)');
+}, 15000);

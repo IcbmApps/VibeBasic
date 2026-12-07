@@ -110,6 +110,7 @@ GameView.Stop: Stops the game.
 GameView.SaveSprite: Writes a sprite look such as "sprite:ship" to a PNG file: every frame, left to right.
 GameView.LoadSprite: Returns one frame of a sprite look such as "sprite:tree" as a Picture, for a PictureBox or an Image.
 Game3DView.AddObject: Adds a 3D object, such as "cube:2:red", "sprite:tree" or "model:soldier", and returns it.
+Game3DView.DefineModel: Designs a model from parts such as "box 6 3 5 0 0 0 main"; add it as "model:name".
 Game3DView.Object: Returns the first object with this name or tag, or Nothing.
 Game3DView.Objects: Returns an array of the objects with this name or tag (all without one).
 Game3DView.Count: Returns how many objects have this name or tag (all without one).

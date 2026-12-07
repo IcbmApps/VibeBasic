@@ -53,6 +53,9 @@ function httpError(res: Response, text: string, url: string): Error {
 }
 
 const STREAM_IDLE_SECS = 90;
+/** Until the first bytes come, the wait is this many times longer: a server that runs one request at a time keeps the others
+ *  silent in its queue (Effort Maximum sends three at once). As in src-tauri/src/ai.rs. */
+const FIRST_WAIT_FACTOR = 8;
 const STREAM_TOTAL_SECS = 20 * 60;
 
 /** A successful text response requires an explicit stop and a final answer. */
@@ -97,7 +100,8 @@ async function aiStream(baseUrl: string, apiKey: string, body: string, opts: AiC
   const onAbort = () => stop('cancel');
   opts.signal?.addEventListener('abort', onAbort);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => stop('idle'), STREAM_IDLE_SECS * 1000); };
+  let started = false;
+  const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => stop('idle'), STREAM_IDLE_SECS * (started ? 1 : FIRST_WAIT_FACTOR) * 1000); };
   const totalTimer = setTimeout(() => stop('total'), STREAM_TOTAL_SECS * 1000);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
@@ -133,6 +137,7 @@ async function aiStream(baseUrl: string, apiKey: string, body: string, opts: AiC
     };
     while (!done) {
       const { value, done: eof } = await reader.read().catch(() => { throw new Error(finish === 'length' ? AI_CUT_OFF : AI_INTERRUPTED); });
+      if (value?.length) started = true;
       touch();
       if (eof) break;
       for (const p of parser.push(decoder.decode(value, { stream: true }))) { handle(p); if (done) break; }
@@ -142,7 +147,8 @@ async function aiStream(baseUrl: string, apiKey: string, body: string, opts: AiC
   } catch (e) {
     if (reason === 'cancel') throw new Error('cancelled');
     if (outputLimit) throw new Error(AI_CUT_OFF);
-    if (reason === 'idle') throw new Error(`The AI server stopped sending for ${STREAM_IDLE_SECS} seconds.`);
+    if (reason === 'idle') throw new Error(started ? `The AI server stopped sending for ${STREAM_IDLE_SECS} seconds.`
+      : `The AI server did not answer within ${STREAM_IDLE_SECS * FIRST_WAIT_FACTOR} seconds (timeout).`);
     if (reason === 'total') throw new Error(`The AI server did not finish within ${STREAM_TOTAL_SECS / 60} minutes.`);
     if (e instanceof TypeError && !reason) throw new Error(AI_CONNECT_ERROR(baseUrl));
     if (e instanceof ServerError || (e instanceof Error && (e.message.startsWith('The AI server') || e.message === AI_CUT_OFF || e.message === AI_INTERRUPTED))) throw e;

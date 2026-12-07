@@ -390,27 +390,29 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
  * where the user asked for the try; the AI Wizard only speaks up about fixes and errors).
  */
 export async function runAndFixAndReport(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document,
-  o: { title?: string; always?: boolean; tests?: readonly PlanTest[]; request?: string; onDropped?: (test: PlanTest) => void } = {}): Promise<RunAndFixResult> {
+  o: { title?: string; always?: boolean; tests?: readonly PlanTest[]; request?: string; onDropped?: (test: PlanTest) => void;
+    /** No message box: what it would say goes into the result's `report` (the AI Wizard says it all at the end). */ quiet?: boolean } = {}): Promise<RunAndFixResult & { report?: string }> {
   const events: string[] = [];
   const r = await runAndFix(ide, backend, settings, doc, { onEvent: e => events.push(e), tests: o.tests, request: o.request, onDropped: o.onDropped });
   const steps = events.length ? `\n\nWhat happened:\n${events.map(e => `- ${e}`).join('\n')}` : '';
   const fixes = r.fixed === 1 ? 'one run-time error' : `${r.fixed} run-time errors`;
   const undo = r.fixed ? ' (Edit > Undo takes the fixes back)' : '';
-  const say = (prompt: string, buttons: number) => messageBox98(doc, { prompt, title: o.title ?? 'AI Wizard', buttons });
+  let report: string | undefined;
+  const say = async (prompt: string, buttons: number) => { if (o.quiet) report = prompt; else await messageBox98(doc, { prompt, title: o.title ?? 'AI Wizard', buttons }); };
   const t = r.tests;
   if (t && r.outcome === 'ok') {
     // the plan's test cases ran: always say how they went
     const left = [t.skipped ? `${t.skipped} left out because the form has no such control` : '',
       t.wrong ? `${t.wrong} left out because the AI found ${t.wrong === 1 ? 'it' : 'them'} wrong` : ''].filter(Boolean).join(', ');
     await say(`The program was tried and tested: ${t.passed} of ${t.total} test cases from the plan passed${left ? ` (${left})` : ''}${r.fixed ? `, after ${r.fixed === 1 ? 'one fix' : `${r.fixed} fixes`}${undo}` : ''}.${steps}`, 64);
-    return r;
+    return { ...r, report };
   }
   if (r.outcome === 'ok' && r.fixed) await say(`The program was tried and ${fixes} fixed${undo}.${steps}`, 64);
   else if (r.outcome === 'ok' && o.always) await say(`The program was tried and ran without run-time errors. Every text box got a number, nothing and text, and every button was clicked except the ones that close the program.${steps}`, 64);
   else if (r.outcome === 'blocked' && o.always) await say(`The program was tried${r.fixed ? ` and ${fixes} fixed${undo}` : ''}, but it uses ${r.detail}, which is left out while trying, so the try stopped there.${steps}`, 48);
   else if (r.outcome === 'still failing') await say(`The program was tried and ${r.fixed ? `${fixes} fixed${undo}, but it` : 'it'} still stops:\n\n${r.detail}\n\nRun it (F5) and use Ask AI on the error.${steps}`, 48);
   else if (r.outcome === 'gave up') await say(`The program was tried and stopped with an error the AI could not fix${r.fixed ? ` (${fixes} fixed${undo})` : ''}:\n\n${r.detail ?? ''}${steps}`, 48);
-  return r;
+  return { ...r, report };
 }
 
 /**

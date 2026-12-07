@@ -105,3 +105,43 @@ test('the wizard ticks Pixel-art sprites for a game too, until the user decides'
   button('Cancel').click();
   await r;
 });
+
+test('the wizard ticks 3D models (not Pixel-art sprites) for a 3D game, and the request asks for models of its own', async () => {
+  vi.resetModules();   // a first wizard of the session: no remembered choices
+  const { wizardDialog } = await import('../../src/ai/wizardDialog');
+  const { MODEL_INSTRUCTION } = await import('../../src/ai/modelNotes');
+  const r = wizardDialog(document);
+  const desc = document.querySelector<HTMLTextAreaElement>('.aiw-desc')!;
+  const type = (t: string) => { desc.value = t; desc.dispatchEvent(new Event('input', { bubbles: true })); };
+  const models = checkbox('3D models');
+  type('A tip calculator');
+  expect(models.checked).toBe(false);
+  type('A first person game, large explorable town, entrable shops and houses');
+  expect(models.checked).toBe(true);
+  expect(checkbox('Pixel-art sprites').checked).toBe(false);
+  expect(document.querySelector('.aiw-preview')!.textContent).toContain(MODEL_INSTRUCTION);
+  expect(MODEL_INSTRUCTION).toMatch(/Game3DView[\s\S]*DefineModel/);
+  button('Cancel').click();
+  await r;
+});
+
+test('Ask AI: "3D models" on a form, or in code when the form has a Game3DView', async () => {
+  let p = showRequestDialog(document, options(false, false));
+  checkbox('3D models (Game3DView)').click();
+  (document.querySelector('.ai-prompt') as HTMLTextAreaElement).value = 'Make the town look better';
+  button('Ask AI').click();
+  const req = await p;
+  expect(req).toMatchObject({ models: true });
+  const { requestInstructions } = await import('../../src/ai/requestDialog');
+  const { MODEL_INSTRUCTION } = await import('../../src/ai/modelNotes');
+  expect(requestInstructions(req!)).toContain(MODEL_INSTRUCTION);
+
+  p = showRequestDialog(document, options(true, false));
+  expect(checkbox('3D models (Game3DView)').disabled).toBe(true);
+  button('Cancel').click(); await p;
+  const o = options(true, false);
+  o.form.controls.push(newControl(o.form, 'Game3DView', { left: 0, top: 0 }, null));
+  p = showRequestDialog(document, o);
+  expect(checkbox('3D models (Game3DView)').disabled).toBe(false);
+  button('Cancel').click(); await p;
+});

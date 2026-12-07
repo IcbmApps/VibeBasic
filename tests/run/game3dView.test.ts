@@ -344,8 +344,13 @@ describe('Game3DView in a program', () => {
     try {
       await run(GAME3D_EXAMPLE, 300);
       expect(errors).toEqual([]);
-      await session!.immediate('Debug.Print Form1.Game3D1.Count("tree"); Form1.Game3D1.Object("ground").Texture');
+      const r = await session!.immediate('? Form1.Game3D1.Object("player").OnGround; Form1.Game3D1.Object("player").Bottom');
+      // the player falls (AY = -15) onto the Solid ground plane and stands on it, so Space can jump
+      const [onGround, bottom] = r.trim().split(/\s+/);
+      expect(onGround).toBe('True');
+      expect(Math.abs(Number(bottom))).toBeLessThan(0.1);
     } finally { box.mockRestore(); }
     expect(GAME3D_NOTES).toContain('Game3D1.AddObject');
+    expect(GAME3D_EXAMPLE).toContain('player.OnGround Then player.VY = 6');
   });
 });

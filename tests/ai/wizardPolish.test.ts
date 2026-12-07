@@ -151,3 +151,14 @@ test('the plan size sets how many steps the AI is asked for and keeps', () => {
   expect(parseImprovePlan(reply, PLAN_SIZE_INFO.roadmap.maxItems).value).toHaveLength(30);
   expect(parseImprovePlan('{"items":[]}', 30).problems[0]).toContain('3 to 30');
 });
+
+test('the wizard\'s one question at the end tells every part and keeps or undoes all', async () => {
+  const { wizardDone } = await import('../../src/ai/wizardPolish');
+  let r = wizardDone(document, ['The program is built.', 'The program was tried and tested: 3 of 3 test cases from the plan passed.', '']);
+  expect($('.aiw-done').textContent).toBe('The program is built.\n\nThe program was tried and tested: 3 of 3 test cases from the plan passed.');
+  press('Keep');
+  expect(await r).toBe('keep');
+  r = wizardDone(document, ['The program is built.']);
+  press('Undo All');
+  expect(await r).toBe('undo');
+});

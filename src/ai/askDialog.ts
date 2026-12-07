@@ -350,6 +350,8 @@ export interface AskAiOptions { prompt?: () => Promise<string | null>;
   afterApply?: (itemId: string, settings: AiSettings, plan?: WizardPlan) => Promise<void>;
   /** The AI Wizard: plan the program before building it when the Effort says so (EffortProfile.plan). */
   plan?: boolean;
+  /** The AI Wizard: a usable form proposal is applied without the preview (the wizard asks once, at the very end, to keep it). */
+  noPreview?: boolean;
   /** The Effort when `prompt` (the AI Wizard) replaces the request dialog, asked once the prompt is given. */
   effort?: () => EffortLevel | undefined;
   /** The request dialog's text to start from (the Sprite Designer's Use in Ask AI...). */
@@ -457,7 +459,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
     const itemName = (project.forms.find(f => f.id === itemId) ?? project.modules.find(m => m.id === itemId))?.name ?? itemId;
     sessionLog.write('Ask AI', [`${request?.debug ? 'Debug' : 'Change'} request on ${itemName} (${codeMode ? 'code' : 'form'}), ${settings.model}, Effort ${settings.effort ?? 'normal'}${run ? ', from the running program' : ''}`,
       prompt, ...(run ? [runContextText(run)] : [])].join('\n'));
-    const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan,
+    const applied = await converseAbout(ide, backend, doc, { settings, hold, project, itemId, codeMode, codeWin, prompt: plan ? withPlan(prompt, plan) : prompt, request: request ?? undefined, planned: !!plan, noPreview: o.noPreview,
       ...(run ? { runText: runContextText(run) } : {}),
       ...(request && o.askedAgain ? { askedAgain: () => o.askedAgain!(request.prompt) } : {}) });
     sessionLog.write('Ask AI', applied ? 'Applied' : 'Not applied');
@@ -467,7 +469,7 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
 }
 
 async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: { settings: AiSettings; hold: Hold; project: IdeState['project']; itemId: string;
-  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean;
+  codeMode: boolean; codeWin: CodeWindow | null; prompt: string; request?: AskRequest; planned?: boolean; noPreview?: boolean;
   /** A request from the running program: what it showed when it was paused (runContextText). */ runText?: string;
   /** The user pressed Ask AI Again after the game did the same as before (askAi opens the request dialog again). */ askedAgain?: () => void }): Promise<boolean> {
   const { settings, hold, project, itemId, codeMode, codeWin, prompt, request } = o;
@@ -480,7 +482,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   // pixel-art sprites asked for: the GameView notes (they hold the sprite looks) go along, unless the plan already carries them
   const game = (!!request?.sprites || prompt.includes(SPRITE_INSTRUCTION) || namesSprite(project, prompt)) && !prompt.includes('GameView notes:');
   // a 3D game asked for (or a wizard plan that names a Game3DView): its notes go along before the form has one, unless the request carries them
-  const game3d = asks3dGame(prompt) && !prompt.includes('Game3DView notes:');
+  const game3d = (asks3dGame(prompt) || !!request?.models) && !prompt.includes('Game3DView notes:');
   const opts = { contextTokens: settings.contextTokens, selection: selection?.text, sound, game, game3d };
   const first = (() => { try { return codeMode ? buildCodeRequest(project, itemId, codeWin!.getCursorLine(), prompt, opts) : buildFormRequest(project, itemId, prompt, opts); } catch { return null; } })();
   if (!first) { await warn(doc, 'Could not build the request.'); return false; }
@@ -501,7 +503,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   // the Watch box: expressions read every 0.1 s while the copy runs (watch.ts); none: the run report watches the variables the request names
   const watch = debug?.watch ? debug.watch.split(/\r\n|\n|\r/).flatMap(splitExprs) : undefined;
   const gameForm = request && (debug ? debug.run : settings.effort !== 'quick') ? gameFormOf(project, itemId) : null;
-  // the game probe (camera, sprites, the mouse) for a GameView form without steps; else, in Debug mode, the run report for any form
+  // the game probe (camera, sprites or objects, the mouse) for a GameView or Game3DView form without steps; else, in Debug mode, the run report for any form
   const probing = !!gameForm && !userSteps && !watch?.length && (!!debug || wantsProbe(gameForm, prompt, !!request?.earlier?.length));
   const reporting = !!debug?.run && !probing;
   // a bug report: find and check the cause before changing code (after the earlier attempts, before the run report)
@@ -549,7 +551,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
     }
     return null;
   } : undefined;
-  // a GameView form (any Effort but Quick): the game is run with the answer and its keys are held before the answer is shown
+  // a GameView or Game3DView form (any Effort but Quick): the game is run with the answer and its keys are held before the answer is shown
   const playForm = request && settings.effort !== 'quick' ? gameFormOf(project, itemId) : null;
   let playedBefore: PlayResult | null | undefined;
   const playCheck: Verify | undefined = playForm ? async (proposed, signal) => {
@@ -573,7 +575,7 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   const remember = (changed: string[], cause?: string) => { if (request && ide.project === project) rememberAnswer(project, itemId, prompt, changed, new Date(), cause); };
   const applied = codeMode
     ? await runCodeConversation(session, { first: requestImages(first, request, request?.formPicture), itemId, codeWin: codeWin!, selection, question: request?.debug && questionMode(prompt) === true ? 'unless-code' : questionMode(prompt), onApplied: remember, probe, verify })
-    : await runFormConversation(session, { first, itemId, verify, onApplied: cause => remember([], cause) });
+    : await runFormConversation(session, { first, itemId, verify, onApplied: cause => remember([], cause), noPreview: o.noPreview });
   // outside Debug mode the game is run again after the fix (Debug mode ran the answer before it was shown)
   if (applied && before && !debug && ide.project === project && await probeAgain(ide, backend, session.window ?? new WaitWindow(doc), project, gameForm!.name, prompt, before)) {
     o.askedAgain?.();
@@ -953,6 +955,9 @@ interface ConverseOptions<A = unknown> { mode: AiLogMode; structured?: Structure
     /** The reply that was not applied (not understood, or words instead of code). */ reply?: string };
   /** The waiting dialog's label for the first round instead of "Waiting for <model>..." (the run and fix names the error). */
   waitLabel?: string;
+  /** All the rounds of a normal request (candidates, checks, reviews), but a usable proposal is applied without the preview:
+   *  the AI Wizard, which asks once at the very end whether to keep what it made. Errors and answers in words show as always. */
+  noPreview?: boolean;
   /** A picture for the review round (form mode: the proposed form), or null. */
   reviewPicture?: (a: A) => Promise<string | null>;
   /** The review runs only on answers VibeBasic's layout checks passed (form mode): it is told so, and not to work the layout out again. */
@@ -1471,6 +1476,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     }
     else if (next.kind === 'done' && !next.result) await showNotUnderstood(doc, next.details ? `${next.reply}\n\n${next.details}` : next.reply);
     else if (next.kind === 'done') shown = next;
+    if (co.noPreview && shown && shown === next) { await apply(shown.result!, shown.reply); return true; }
     // Without a proposal the conversation ends; otherwise (a failed Change... too) the last proposal stays.
     if (!shown) return false;
     let out: PreviewResult;
@@ -1568,6 +1574,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
   /** Told when an answer was applied, with the cause it gave in Debug mode. */ onApplied?: (cause?: string) => void;
   /** Applied without a preview (see ConverseOptions.auto): AI > Improve the Program. */ auto?: ConverseOptions['auto'];
   /** See ConverseOptions.waitLabel. */ waitLabel?: string;
+  /** See ConverseOptions.noPreview. */ noPreview?: boolean;
   /** Told what an applied answer did: its explanation, else its first changes (Improve the Program's log). */ explained?: (text: string) => void;
   /** With `auto`: the answer is not applied but given here, with the form it proposes and its problems left after the repair
    *  rounds (Improve the Program's forks: each is tried on a copy, and the best one is applied). */
@@ -1683,7 +1690,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
         o.explained?.(a.parsed.explanation?.trim() || describeOps(a.parsed).slice(0, 3).join('; ') || 'changed the code');
       } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); }
       o.onApplied?.(s.request?.debug ? a.parsed.explanation : undefined);
-    }, { mode: 'form', auto: o.auto, waitLabel: o.waitLabel, structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,
+    }, { mode: 'form', auto: o.auto, noPreview: o.noPreview, waitLabel: o.waitLabel, structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,
       complaintPicture: !s.request || s.request.formPicture ? a => (a.layout && a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,
       reviewPicture: !s.request || s.request.formPicture ? a => (a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,
       changesOnly: { ask: FORM_CHANGES_ONLY, analyse: analyseChanges, whole: a => formOpsText(a.parsed) }, layoutChecked: true,
