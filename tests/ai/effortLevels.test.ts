@@ -82,8 +82,8 @@ test('Thorough repairs in rounds while they get better, then reviews the clean a
   await enterPrompt('update the click handler', 'thorough');
   await vi.waitFor(() => expect(text()).toContain('AI Suggestion'));
   expect(b.aiChat).toHaveBeenCalledTimes(5);
-  // every request thinks xhigh with room for it (follow-ups too)
-  for (const call of b.aiChat.mock.calls) { expect(call[4]).toBe('xhigh'); expect(call[5].maxTokens).toBeGreaterThanOrEqual(131072); }
+  // every request thinks xhigh with room for it (follow-ups too); the review (the last) at most high
+  for (const [i, call] of b.aiChat.mock.calls.entries()) { expect(call[4]).toBe(i === 4 ? 'high' : 'xhigh'); expect(call[5].maxTokens).toBeGreaterThanOrEqual(131072); }
   expect(lastUser(b, 1)).toContain('Your answer has these problems');
   expect(lastUser(b, 4)).toBe(REVIEW_REQUEST);
   expect(document.querySelector('.ai-after')?.textContent).toContain('MsgBox "D"');

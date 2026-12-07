@@ -91,18 +91,53 @@ export function zFightText(pairs: readonly ZPair[]): string {
     + ' and do not let boxes share a face.';
 }
 
+/** Flat things on the ground thinner than this (world units) break up into blinking dots a little way off at 640 x 480. */
+export const THIN = 0.5;
+
 /** The instruction Ask AI adds when the flicker check is ticked. */
-export const ZFIGHT_INSTRUCTION = `Avoid flickering surfaces (z-fighting) in the 3D view: never put two surfaces in the same plane where they overlap. Layer flat things that lie on each other at least ${GAP} apart in Y (ground 0, roads ${GAP}, markings ${2 * GAP}), and do not let boxes share a side, top or bottom face.`;
+export const ZFIGHT_INSTRUCTION = `Avoid flickering surfaces (z-fighting) in the 3D view: never put two surfaces in the same plane where they overlap. Layer flat things that lie on each other at least ${GAP} apart in Y (ground 0, roads ${GAP}, markings ${2 * GAP}), and do not let boxes share a side, top or bottom face.`
+  + ' Other things that look like flicker in this renderer: Wobble = True snaps corners to whole pixels so everything jitters as the camera moves'
+  + ` (Game3D1.Wobble = False for a steady picture), Dither = True makes a dot pattern that crawls (Dither = False), flat markings thinner than ${THIN}`
+  + ' break up and shimmer in the distance, and a FogStart close to the ViewDistance makes things pop in at the horizon (FogStart about half the ViewDistance).';
+
+/** The 3D view's settings that matter for flicker, as the game has them while it runs. */
+export interface View3 { wobble: boolean; dither: boolean; viewDistance: number; fogStart: number }
+
+/** The other causes of flicker the check finds (not faces on each other): settings and thin markings. */
+export function flickerHints(objs: readonly Obj3[], view: View3 | null, viewName = 'Game3D1'): string[] {
+  const out: string[] = [];
+  if (view?.wobble) out.push(`${viewName}.Wobble is True: corners snap to whole pixels, so the ground and the models jitter as the camera moves. Set ${viewName}.Wobble = False for a steady picture.`);
+  if (view?.dither) out.push(`${viewName}.Dither is True: the dot pattern of the colours crawls as the camera moves. Set ${viewName}.Dither = False for smooth colours.`);
+  if (view && view.viewDistance > 0 && view.fogStart > view.viewDistance * 0.8) {
+    out.push(`${viewName}.FogStart (${r2(view.fogStart)}) is close to ${viewName}.ViewDistance (${r2(view.viewDistance)}): far objects pop in at the horizon instead of fading in. Set FogStart to about ${Math.round(view.viewDistance / 2)}.`);
+  }
+  const thin = objs.filter(o => (o.shape === 'plane' || (o.shape === 'box' && o.top - o.bottom < THIN)) && level(o) && Math.min(o.w, o.d) < THIN && Math.min(o.w, o.d) > 0);
+  if (thin.length) {
+    out.push(`${thin.length} flat ${thin.length === 1 ? 'thing is' : 'things are'} thinner than ${THIN} (${thin.slice(0, 4).map(o => `"${o.name}" ${r2(o.w)} x ${r2(o.d)}`).join(', ')}${thin.length > 4 ? ', ...' : ''}):`
+      + ` seen from low down they break up into blinking dots a little way off. Make them at least ${THIN} wide, or fewer and bigger.`);
+  }
+  return out;
+}
+/** What the model hears about the other causes. */
+export const flickerHintsText = (hints: readonly string[]): string =>
+  'No surfaces lie on each other, but VibeBasic found other things that make the 3D view flicker or shimmer:\n' + hints.map(x => `- ${x}`).join('\n');
+/** Whether a request is about flicker (then the other causes count as problems to fix, not only notes). */
+export const asksAboutFlicker = (prompt: string): boolean => /flicker|flimr|shimmer|jitter|z-?fight|stripe|blink|glitter|glitch/i.test(prompt);
 
 const MARK = '\u0001';
 const num = (s: string | undefined): number => { const n = Number(String(s ?? '').trim().replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 
 /** Runs a copy of the game a moment and reads its objects; null when the form has no Game3DView or the run failed. */
 export async function readObjects3d(project: Project, base: Backend, doc: Document, formName: string, o: { signal?: AbortSignal; warmupMs?: number } = {}): Promise<Obj3[] | null> {
+  return (await readScene3d(project, base, doc, formName, o))?.objects ?? null;
+}
+
+/** As readObjects3d, with the view's settings (null when they could not be read) and its name. */
+export async function readScene3d(project: Project, base: Backend, doc: Document, formName: string, o: { signal?: AbortSignal; warmupMs?: number } = {}): Promise<{ objects: Obj3[]; view: View3 | null; viewName: string } | null> {
   const p: Project = structuredClone(project);
   const form = p.forms.find(f => f.name.toLowerCase() === formName.toLowerCase());
-  const view = form?.controls.find(c => c.type === 'Game3DView');
-  if (!form || !view) return null;
+  const viewOf = form?.controls.find(c => c.type === 'Game3DView');
+  if (!form || !viewOf) return null;
   p.startupForm = form.name;
   let lines: string[] | null = null;
   const t = openTry(p, base, doc, { onPrint: text => { if (text.startsWith(MARK)) lines?.push(text.slice(1)); } });
@@ -111,13 +146,19 @@ export async function readObjects3d(project: Project, base: Backend, doc: Docume
     await settle(o.warmupMs ?? 800);
     if (o.signal?.aborted || t.found()) return null;
     lines = [];
-    const g = `${form.name}.${view.name}`;
+    const g = `${form.name}.${viewOf.name}`;
     // a one-line If would take the Next into it: every object is printed, with whether it is shown and on its own (no parent)
     await t.session.immediate(`For Each vbZf In ${g}.Objects(): Debug.Print Chr(1); vbZf.Name; Chr(9); vbZf.Shape;`
       + ' Chr(9); vbZf.X; Chr(9); vbZf.Z; Chr(9); vbZf.Bottom; Chr(9); vbZf.Top; Chr(9); vbZf.Width; Chr(9); vbZf.Depth; Chr(9); vbZf.Yaw; Chr(9); vbZf.Pitch; Chr(9); vbZf.Roll;'
       + ' Chr(9); vbZf.Visible; Chr(9); (vbZf.Parent Is Nothing): Next').catch(() => '');
-    return lines.map(l => l.replace(/\r?\n$/, '').split('\t').map(s => s.trim())).filter(f => /true/i.test(f[11] ?? '') && /true/i.test(f[12] ?? '')).map(f => {
+    const objLines = lines;
+    lines = [];
+    await t.session.immediate(`Debug.Print Chr(1); ${g}.Wobble; Chr(9); ${g}.Dither; Chr(9); ${g}.ViewDistance; Chr(9); ${g}.FogStart`).catch(() => '');
+    const v = (lines[0] ?? '').replace(/\r?\n$/, '').split('\t').map(x => x.trim());
+    const view: View3 | null = v.length >= 4 ? { wobble: /true/i.test(v[0]), dither: /true/i.test(v[1]), viewDistance: num(v[2]), fogStart: num(v[3]) } : null;
+    const objects = objLines.map(l => l.replace(/\r?\n$/, '').split('\t').map(s => s.trim())).filter(f => /true/i.test(f[11] ?? '') && /true/i.test(f[12] ?? '')).map(f => {
       return { name: f[0], shape: f[1].toLowerCase(), x: num(f[2]), z: num(f[3]), bottom: num(f[4]), top: num(f[5]), w: num(f[6]), d: num(f[7]), yaw: num(f[8]), pitch: num(f[9]), roll: num(f[10]) };
     });
+    return { objects, view, viewName: viewOf.name };
   } finally { t.dispose(); }
 }

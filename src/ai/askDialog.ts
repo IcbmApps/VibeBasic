@@ -39,7 +39,7 @@ import { type AiSettings, loadAiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER, type AiChatOptions, type AiUsage, type AiResponseMetadata } from './sse';
 import { classifyAiError } from './errors';
 import { designSoundsPass, soundsSnapshot } from './soundPass';
-import { readObjects3d, zFightPairs, zFightText } from './zFight';
+import { asksAboutFlicker, flickerHints, flickerHintsText, readScene3d, zFightPairs, zFightText } from './zFight';
 import { StreamLog } from './streamLog';
 import { type ChatMessage, type ContentPart, contentChars, contentText } from './types';
 import { autoFixEventNames, isSyntaxProblem, validateCode } from './validate';
@@ -712,13 +712,23 @@ async function converseAbout(ide: IdeState, backend: Backend, doc: Document, o: 
   } : undefined;
   // the flicker check (ticked in the request dialog): faces of the 3D objects that lie exactly on each other
   const zForm = o.zfight ? gameFormOf(project, itemId) : null;
+  // the other causes (Wobble, Dither, thin markings, pop-in) are told once as a problem when the request is about flicker
+  // (live 2026-12-07: two "fix graphics flickering" requests after the faces were fixed, 15 minutes, nothing to go on), else as a note
+  let hinted = false;
   const zCheck: Verify | undefined = zForm && zForm.controls.some(c => c.type === 'Game3DView') ? async (proposed, signal) => {
-    const objs = await readObjects3d(proposed, backend, doc, zForm.name, { signal }).catch(() => null);
-    if (!objs || signal.aborted) return null;
+    const scene = await readScene3d(proposed, backend, doc, zForm.name, { signal }).catch(() => null);
+    if (!scene || signal.aborted) return null;
+    const objs = scene.objects;
     const pairs = zFightPairs(objs);
-    sessionLog.write('Ask AI', `Flicker check: ${objs.length} objects, ${pairs.length} pairs of faces on each other${pairs.length ? `:\n${pairs.map(p => `  ${p.text}`).join('\n')}` : ''}`);
-    return pairs.length ? { complaint: zFightText(pairs), failed: 'the flicker check failed', failNote: `VibeBasic still found flickering surfaces: ${pairs.slice(0, 3).map(p => p.text).join(' ')}` }
-      : { note: `VibeBasic checked the ${objs.length} objects of the 3D view: no surfaces lie on each other, so nothing flickers.`, passed: 'no flickering surfaces' };
+    const hints = pairs.length ? [] : flickerHints(objs, scene.view, scene.viewName);
+    sessionLog.write('Ask AI', `Flicker check: ${objs.length} objects, ${pairs.length} pairs of faces on each other${pairs.length ? `:\n${pairs.map(p => `  ${p.text}`).join('\n')}` : ''}`
+      + (hints.length ? `\n  Other causes:\n${hints.map(x => `    ${x}`).join('\n')}` : ''));
+    if (pairs.length) return { complaint: zFightText(pairs), failed: 'the flicker check failed', failNote: `VibeBasic still found flickering surfaces: ${pairs.slice(0, 3).map(p => p.text).join(' ')}` };
+    if (hints.length && !hinted && asksAboutFlicker(prompt)) {
+      hinted = true;
+      return { complaint: flickerHintsText(hints), failed: 'the flicker check found other causes', failNote: `VibeBasic found other causes of flicker: ${hints.join(' ')}` };
+    }
+    return { note: `VibeBasic checked the ${objs.length} objects of the 3D view: no surfaces lie on each other.${hints.length ? ` Other causes of flicker remain: ${hints.join(' ')}` : ''}`, passed: 'no flickering surfaces' };
   } : undefined;
   const verify: Verify | undefined = playCheck || debugVerify || zCheck ? async (proposed, signal) => {
     const played = playCheck ? await playCheck(proposed, signal).catch(() => null) : null;
@@ -1301,6 +1311,9 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   /** `giveUpOnLoop`: Best of N, when another answer is still on its way: a loop ends this answer instead of retrying it. */
   const send = (all: ChatMessage[], followUp: boolean, mode: AiLogMode, free = false, giveUpOnLoop?: () => boolean): Start => async (outer, ui) => {
     let level = effort && followUp && settings.fastFollowUp === true && profile.fastFollowUp ? 'low' : effort;
+    // a review thinks at most high: it reads an answer against the request, it does not write one (live 2026-12-07: a review at
+    // xhigh thought 114k tokens in 395 s and corrected little)
+    if (mode === 'review' && level === 'xhigh') level = 'high';
     // Wrap up stops the request in flight as Cancel would, but only this one: `o` carries a signal that both abort
     const stop = new AbortController();
     const relayStop = () => stop.abort();

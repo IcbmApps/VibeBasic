@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from 'vitest';
 import type { Backend } from '../../src/backend/backend';
 import { newControl, newForm, newProject } from '../../src/model/controls';
-import { readObjects3d, zFightPairs, zFightText, type Obj3 } from '../../src/ai/zFight';
+import { asksAboutFlicker, flickerHints, readObjects3d, readScene3d, zFightPairs, zFightText, type Obj3 } from '../../src/ai/zFight';
 
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -31,4 +31,16 @@ test('readObjects3d runs the game and reads the shown objects of the 3D view', a
   const objs = await readObjects3d(p, {} as Backend, document, 'Form1', { warmupMs: 200 });
   expect(objs!.map(x => [x.name, x.shape, x.top])).toEqual([['land', 'plane', 0], ['road', 'plane', 0], ['car', 'box', 1]]);
   expect(zFightPairs(objs!).map(x => [x.a, x.b])).toEqual([['land', 'road']]);
+  const scene = await readScene3d(p, {} as Backend, document, 'Form1', { warmupMs: 200 });
+  expect(scene!.view).toMatchObject({ wobble: true, dither: true });
+  expect(scene!.viewName).toBe('Game3D1');
+});
+
+test('the other causes of flicker: Wobble, Dither, pop-in at the horizon, thin markings', () => {
+  const hints = flickerHints([o('land', 'plane', 0, 0, 0, 0, 40, 40), o('dash1', 'plane', 0, 0, 0.04, 0.04, 3, 0.3)],
+    { wobble: true, dither: true, viewDistance: 100, fogStart: 95 });
+  expect(hints.join('\n')).toMatch(/Wobble = False[\s\S]*Dither = False[\s\S]*FogStart to about 50[\s\S]*"dash1" 3 x 0.3/);
+  expect(flickerHints([o('land', 'plane', 0, 0, 0, 0, 40, 40)], { wobble: false, dither: false, viewDistance: 100, fogStart: 40 })).toEqual([]);
+  expect(asksAboutFlicker('fix graphics flickering')).toBe(true);
+  expect(asksAboutFlicker('add a jump')).toBe(false);
 });
