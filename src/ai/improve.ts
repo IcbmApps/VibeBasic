@@ -107,12 +107,21 @@ export const FULL_HISTORY = 8;
 /** The most test cases the suite keeps (the oldest go first). */
 export const MAX_SUITE = 12;
 
-export const GOALS: readonly { label: string; text: string }[] = [
-  { label: 'More fun to play', text: 'Make the game more fun to play: better feedback when something happens, a score that matters, rising difficulty, a clear game over and a way to play again.' },
-  { label: 'A nicer look', text: 'Make the program look nicer and more polished: colours, fonts, alignment, spacing and clear texts, without changing what it does.' },
-  { label: 'Fewer bugs', text: 'Make the program more robust: check what the user types, handle empty and wrong input, and remove anything that can go wrong at run time.' },
-  { label: 'More features', text: 'Add the useful features a user of this kind of program would expect, one at a time.' },
-  { label: 'Easier to use', text: 'Make the program easier to use: clear captions, access keys, a sensible tab order, tooltips, a status line and helpful messages.' },
+/** The goals to start from in the Improve dialog, in groups (games first). */
+export const GOALS: readonly { label: string; text: string; group: 'Games' | 'Any program' }[] = [
+  { group: 'Games', label: 'More fun to play', text: 'Make the game more fun to play: better feedback when something happens, a score that matters, rising difficulty, a clear game over and a way to play again.' },
+  { group: 'Games', label: 'Better game feel', text: 'Make the game feel better to play: controls that answer at once and move smoothly, a little speed-up and slow-down instead of instant starts and stops, and a clear flash, shake or sound when the player hits, scores or gets hit.' },
+  { group: 'Games', label: 'Sound and music', text: 'Give the game sound: a short effect for every important event (jump, shoot, pick up, hit, lose a life, game over) and music that fits the mood, with a way to turn the sound off.' },
+  { group: 'Games', label: 'Levels and progress', text: 'Give the game levels: each level a little harder or different from the last (more or faster enemies, new layouts), a level number on screen, and a short message between levels.' },
+  { group: 'Games', label: 'Enemies and challenge', text: 'Make the enemies or obstacles more interesting: different kinds that move in different ways, that react to the player, and that get harder as the game goes on, while staying fair.' },
+  { group: 'Games', label: 'Power-ups and rewards', text: 'Add things to collect and power-ups: bonus points, an extra life, a short shield or speed boost, shown clearly on screen while they last.' },
+  { group: 'Games', label: 'Title screen and high score', text: 'Add a title screen with the name of the game, how to play and a Start key, a pause key, a game over screen with the score, and a high score that is kept between games.' },
+  { group: 'Games', label: 'A livelier look', text: 'Make the game look livelier: animated sprites, a background with some depth, particles or effects when things explode or are picked up, and a clear score and lives display.' },
+  { group: 'Games', label: 'Smoother and faster', text: 'Make the game run smoothly: a steady frame rate, no flicker, no stutter when many things are on screen, and collision checks that never miss or catch the player unfairly.' },
+  { group: 'Any program', label: 'A nicer look', text: 'Make the program look nicer and more polished: colours, fonts, alignment, spacing and clear texts, without changing what it does.' },
+  { group: 'Any program', label: 'Fewer bugs', text: 'Make the program more robust: check what the user types, handle empty and wrong input, and remove anything that can go wrong at run time.' },
+  { group: 'Any program', label: 'More features', text: 'Add the useful features a user of this kind of program would expect, one at a time.' },
+  { group: 'Any program', label: 'Easier to use', text: 'Make the program easier to use: clear captions, access keys, a sensible tab order, tooltips, a status line and helpful messages.' },
 ];
 
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -538,7 +547,9 @@ let last: Omit<ImproveChoices, 'formId'> | null = null;
 export async function improveDialog(doc: Document, forms: readonly { id: string; name: string }[], startFormId: string, saved = true): Promise<ImproveChoices | null> {
   const c = last ?? { goal: '', rounds: DEFAULT_ROUNDS, tryAfter: true, effort: 'normal' as EffortLevel, plan: true, forks: 1, minutes: 0, snapshots: true,
     planSize: 'small' as PlanSize, untilPlanDone: false };
-  const example = h('select', {}, h('option', { value: '' }, '(write your own)'), ...GOALS.map((g, i) => h('option', { value: String(i) }, g.label)));
+  const groups = [...new Set(GOALS.map(g => g.group))];
+  const example = h('select', {}, h('option', { value: '' }, '(write your own)'),
+    ...groups.map(name => h('optgroup', { label: name }, ...GOALS.flatMap((g, i) => g.group === name ? [h('option', { value: String(i) }, g.label)] : []))));
   const goal = h('textarea', { class: 'ai-prompt aiimp-goal', rows: '4', 'data-autofocus': '', placeholder: GOALS[0].text });
   goal.value = c.goal;
   example.addEventListener('change', () => { const g = example.value === '' ? undefined : GOALS[Number(example.value)]; if (g) { goal.value = g.text; goal.focus(); } });
