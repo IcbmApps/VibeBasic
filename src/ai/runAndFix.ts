@@ -10,7 +10,7 @@ import type { IdeState } from '../ide/ideState';
 import { compositeCmd, setCodeCmd } from '../model/commands';
 import type { ControlDef, Project } from '../model/types';
 import { messageBox98 } from '../ui98/dialogs';
-import { type ErrorToFix, type Hold, exclusive, holdDialog, onAiAbort, runCodeConversation, settingsOrSetup } from './askDialog';
+import { type ErrorToFix, type Hold, type WaitWindow, exclusive, holdDialog, onAiAbort, runCodeConversation, settingsOrSetup } from './askDialog';
 import { liveContextTokens } from './detect';
 import { buildCodeRequest, buildFixRequest } from './context';
 import { openTry, settle, type TryRun } from './tryRun';
@@ -264,7 +264,8 @@ export function testFixPrompt(test: PlanTest, got: string, request?: string): st
 export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document,
   o: { rounds?: number; signal?: AbortSignal; deadlineReached?: () => boolean; trial?: typeof tryProgram; tests?: readonly PlanTest[]; request?: string; runTests?: typeof runPlanTests;
     onEvent?: (text: string) => void;
-    /** Told each test case that was left out because it cannot pass or the AI found it wrong. */ onDropped?: (test: PlanTest) => void } = {}): Promise<RunAndFixResult> {
+    /** Told each test case that was left out because it cannot pass or the AI found it wrong. */ onDropped?: (test: PlanTest) => void;
+    /** A kept AI window to work in (Improve's run) instead of progress dialogs and a waiting dialog of each fix's own. */ window?: WaitWindow } = {}): Promise<RunAndFixResult> {
   const rounds = o.rounds ?? (settings.effort ? effortProfile(settings.effort).runFixRounds : RUN_AND_FIX_ROUNDS);
   const trial = o.trial ?? tryProgram;
   const testRun = o.runTests ?? runPlanTests;
@@ -287,7 +288,7 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
     for (let round = 0; ; round++) {
       if (o.deadlineReached?.() || o.signal?.aborted) return { outcome: 'cancel', fixed };
       const title = round === 0 ? 'Trying the program...' : `Trying the program again (after fix ${round} of ${rounds})...`;
-      const hold = progressDialog(doc, title, info, log, t0);
+      const hold = o.window ? o.window.holdFor(title) : progressDialog(doc, title, info, log, t0);
       const trialStop = stop = new AbortController();
       void hold.result.then(r => { if (r === 'cancel') trialStop.abort(); });
       let t: Trial;
@@ -359,7 +360,7 @@ export async function runAndFix(ide: IdeState, backend: Backend, settings: AiSet
       note(`Asking ${settings.model || 'the AI'} for fix ${round + 1} of ${rounds}...`);
       hold.step(`waiting for ${settings.model || 'the AI'}`);
       const auto: NonNullable<Parameters<typeof runCodeConversation>[1]['auto']> = {};
-      try { await runCodeConversation({ ide, backend, settings, doc, hold, signal: o.signal, deadlineReached: o.deadlineReached }, { first, itemId: item.id, codeWin: codeOf(item, line), mode: 'fix', auto, waitLabel }); }
+      try { await runCodeConversation({ ide, backend, settings, doc, hold, signal: o.signal, deadlineReached: o.deadlineReached, shared: o.window }, { first, itemId: item.id, codeWin: codeOf(item, line), mode: 'fix', auto, waitLabel }); }
       finally { hold.close(); }
       if (auto.outcome === 'cancel') return { outcome: 'cancel', fixed };
       if (failed && auto.outcome !== 'applied' && auto.reply && new RegExp(TEST_IS_WRONG, 'i').test(auto.reply)) {

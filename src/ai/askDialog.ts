@@ -175,10 +175,43 @@ export class WaitWindow {
   private pinged = false;
   /** Wrap up of the request in flight (none between requests and while VibeBasic works). */
   private wrapUp: AbortController | null = null;
+  /** Kept open between conversations (a run of many, such as Improve): `close` leaves it up until `release`. */
+  private kept = false;
+  /** What the owner of a kept window shows above the steps (Improve's goal, round and log). */
+  private top: HTMLElement | null = null;
 
   constructor(readonly doc: Document, private readonly info?: WaitInfo, private readonly signal?: AbortSignal) {}
 
   get isOpen(): boolean { return this.ui !== null; }
+
+  /**
+   * Keeps the window up from one conversation to the next, with `top` above the steps, so that a run of many conversations and
+   * VibeBasic's own work between them (Improve the Program) stays in one window instead of a dialog for each step. Cancel still
+   * closes it (the step in progress answers 'cancel'); `release` ends the keeping and closes it.
+   */
+  keep(top: HTMLElement | null = null): void { this.kept = true; this.top = top; }
+  release(): void { this.kept = false; this.close(); }
+
+  /**
+   * VibeBasic's own work that is not one call (trying a program, then its test cases, then asking the AI to fix it), in this
+   * window: `label` shows now and `step` adds what happens; `result` answers 'cancel' when Cancel was pressed. Used like
+   * holdDialog: `close` ends the work (the window itself stays when it is kept).
+   */
+  holdFor(label: string): Hold & { step(text: string): void } {
+    const ui = this.open(this.log ?? new StreamLog(), label);
+    this.steps.set([]);   // the steps of the conversation before are over; the next one lists its own
+    ui.panel.update([['Now:', 'VibeBasic is working'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
+    this.wrapButton(true);
+    let closed = false;
+    const base = label.replace(/\.\.\.$/, '');
+    return {
+      result: ui.gone.then((): 'cancel' | 'closed' => (closed ? 'closed' : 'cancel')),
+      cancelled: () => !closed && !ui.content.isConnected,
+      // after Cancel took the window away, closing is no longer ours: the result stays 'cancel'
+      close: () => { if (!closed && ui.content.isConnected) { closed = true; this.close(); } },
+      step: text => { if (!closed && this.ui === ui) setText(ui.labelEl, `${base}: ${text}...`); },
+    };
+  }
 
   /** One request to the server, shown in the dialog (opened now if it is not up yet). */
   async wait(model: string, start: Start, log: StreamLog, label = `Waiting for ${model}...`, hold?: Hold | null): Promise<Waited> {
@@ -202,7 +235,7 @@ export class WaitWindow {
     }
     catch (e) { request = Promise.reject(e); }
     const answered = request.then<Waited, Waited>(text => ({ kind: 'reply', text, metrics: formatMetrics(usage, Date.now() - t0) }), e => ({ kind: 'error', message: e instanceof Error ? e.message : String(e) }));
-    const detach = onAiAbort(this.signal, () => { ctrl.abort(); this.close(); });
+    const detach = onAiAbort(this.signal, () => { ctrl.abort(); this.close(true); });
     try {
       const res = await Promise.race([answered, ui.gone.then<Waited>(() => ({ kind: 'cancel' }))]);
       if (res.kind === 'cancel' || this.signal?.aborted) { ctrl.abort(); return { kind: 'cancel' }; }
@@ -225,7 +258,7 @@ export class WaitWindow {
     this.wrapButton(true);
     const stop = new AbortController();
     const done = work(stop.signal, t => { setText(ui.labelEl, t); }).then(v => ({ v }));
-    const detach = onAiAbort(this.signal, () => { stop.abort(); this.close(); });
+    const detach = onAiAbort(this.signal, () => { stop.abort(); this.close(true); });
     try {
       const res = await Promise.race([done, ui.gone.then(() => null)]);
       if (res === null || this.signal?.aborted) { stop.abort(); return 'cancel'; }
@@ -251,16 +284,16 @@ export class WaitWindow {
     let chosen: (value: string) => void = () => {};
     const picked = new Promise<string>(r => { chosen = r; });
     // not marked default: Enter on a focused one presses it (the dialog's own default is the old Cancel)
-    const els = buttons.map(b => h('button', { type: 'button', onclick: () => { chosen(b.value); this.close(); } }, b.label));
+    const els = buttons.map(b => h('button', { type: 'button', onclick: () => { chosen(b.value); this.close(true); } }, b.label));
     if (row) { for (const old of row.querySelectorAll<HTMLElement>('button')) old.hidden = true; row.append(...els); }
     els[buttons.findIndex(b => b.default)]?.focus();
     // Esc, Enter and the close box press the old Cancel: the dialog goes, which is the cancel button's answer
     return Promise.race([picked, ui.gone.then(() => buttons.find(b => b.cancel)?.value ?? 'cancel')]);
   }
 
-  /** Takes the dialog away (it opens again at the next `wait`). */
-  close(): void {
-    if (!this.ui) return;
+  /** Takes the dialog away (it opens again at the next `wait`); a kept window stays unless `force`. */
+  close(force = false): void {
+    if (!this.ui || (this.kept && !force)) return;
     this.ui.content.closest('.dlg98-overlay')?.dispatchEvent(new Event('dlg98-abort'));
   }
 
@@ -288,7 +321,7 @@ export class WaitWindow {
     const top = h('div', { style: 'display:flex;gap:8px;align-items:stretch;margin-bottom:8px;min-width:0' }, panel.el, anim.el);
     // A fixed width (waitSteps.css), so the dialog does not grow with a long label, step or number: the size grip makes it
     // bigger, and the box takes the room it gets (it keeps its place and size for the next request)
-    const content = h('div', { class: 'ai-wait' }, top, this.steps.el, labelEl, bar, box);
+    const content = h('div', { class: 'ai-wait' }, top, ...(this.top ? [this.top] : []), this.steps.el, labelEl, bar, box);
     this.log = log;
     log.attach(box);
     let pos = 0, dir = 1, ticks = 0;
@@ -337,6 +370,10 @@ export class WaitWindow {
  * do, making the form picture), so the IDE cannot be used meanwhile. `close` takes it away; `result` says how it went. `extra` goes
  * below the label (the AI Wizard's run and fix shows its progress there).
  */
+/** What the waiting dialogs show about the server (one HTTP ping per server and minute). */
+export const waitInfoFor = (backend: Backend, settings: AiSettings): WaitInfo => ({ baseUrl: settings.baseUrl, maxTokens: settings.maxTokens,
+  ping: () => pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)) });
+
 export interface Hold { result: Promise<'cancel' | 'closed'>; cancelled(): boolean; close(): void }
 export function holdDialog(doc: Document, label: string, extra: HTMLElement[] = []): Hold & { say(label: string): void } {
   let closing = false, wasCancelled = false;
@@ -714,7 +751,9 @@ export interface AiSession { ide: IdeState; backend: Backend; settings: AiSettin
    */
   prepare?: (ui: PrepareUi) => Promise<string | Prepared | null | undefined>;
   /** Set by the conversation: its waiting dialog, which VibeBasic's check after the change is applied opens again. */
-  window?: WaitWindow }
+  window?: WaitWindow;
+  /** A window the conversation uses instead of one of its own (a kept one: Improve's run shows every step in it). */
+  shared?: WaitWindow }
 export interface PrepareUi { setLabel(text: string): void; note(text: string): void; signal?: AbortSignal }
 /** What VibeBasic's own step adds to the first request: its report, and pictures of the game when it took any. */
 export interface Prepared { text: string; pictures?: GameShot[] }
@@ -1030,12 +1069,9 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
   /** The whole answer so far, for a compacted conversation: joined and written out after changes-only rounds, else the latest answer. */
   const wholeOf = (a: A | null, convo: ChatMessage[]): string =>
     (a && co.changesOnly ? co.changesOnly.whole(a) : contentText([...convo].reverse().find(m => m.role === 'assistant')?.content ?? ''));
-  /** What the waiting dialogs show about the server (one HTTP ping per server and minute). */
-  const waitInfo: WaitInfo = { baseUrl: settings.baseUrl, maxTokens: settings.maxTokens,
-    ping: () => pingOnce(`${settings.baseUrl.trim()}|${settings.model.trim()}`, () => backend.aiListModels(settings.baseUrl, settings.apiKey)) };
   const log = new StreamLog();
   /** One waiting dialog for all the rounds of an answer, with its steps; it closes before the preview and other dialogs. */
-  const win = s.window = new WaitWindow(doc, waitInfo, s.signal);
+  const win = s.window = s.shared ?? new WaitWindow(doc, waitInfoFor(backend, settings), s.signal);
   const server = `${settings.baseUrl.trim()}|${settings.model.trim()}`;
   const secret = settings.apiKey;
   /** The log entry of the request that gave the latest reply (marked "not understood" when it was). */

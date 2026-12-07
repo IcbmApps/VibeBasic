@@ -25,7 +25,7 @@ import { serializeProject } from '../model/serialize';
 import type { FormDef, Project } from '../model/types';
 import { messageBox98, showDialog98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
-import { exclusive, formPictures, holdDialog, onAiAbort, picturesOn, runFormConversation, runJsonConversation, settingsOrSetup, type FormProposal } from './askDialog';
+import { exclusive, formPictures, onAiAbort, picturesOn, runFormConversation, runJsonConversation, settingsOrSetup, waitInfoFor, WaitWindow, type FormProposal } from './askDialog';
 import { stripThinking } from './clean';
 import { buildFormRequest } from './context';
 import { liveContextTokens } from './detect';
@@ -34,7 +34,7 @@ import { describeOps, formOpsToCommand } from './formMode';
 import { gameFormOf, probeGame, type ProbeResult } from './gameProbe';
 import { lookAtGame } from './gameShot';
 import { THINKING_LABELS } from './optionsTab';
-import { clock, progressDialog, runAndFix, runPlanTests, tryProgram, type RunAndFixResult } from './runAndFix';
+import { clock, runAndFix, runPlanTests, tryProgram, type RunAndFixResult } from './runAndFix';
 import type { AiSettings } from './settings';
 import type { ChatMessage, ContentPart } from './types';
 import { expectText, jsonOf, parseTestCase, stepsText, type PlanTest } from './wizardPlan';
@@ -569,8 +569,29 @@ export function gameProblem(r: ProbeResult | null, before: number | null): strin
   return null;
 }
 
+/** Improve's part of the AI window: the goal and settings, the run's log as it grows, and the time so far. */
+function runPanel(info: string, log: readonly string[], t0: number): { el: HTMLElement; add(line: string): void; dispose(): void } {
+  const box = h('div', {
+    class: 'ai-try-log', 'aria-live': 'polite',
+    style: 'box-sizing:border-box;height:84px;margin-top:4px;padding:2px 4px;overflow-y:auto;background:#fff;color:#000;'
+      + 'font:12px/14px "Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;'
+      + 'box-shadow:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #000',
+  }, log.join('\n'));
+  const elapsed = h('span', { class: 'ai-try-elapsed' }, `Time so far: ${clock(Date.now() - t0)}`);
+  const el = h('div', { class: 'ai-improve-run', style: 'margin-bottom:8px;min-width:0' },
+    h('div', { class: 'ai-try-info', style: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis', title: info }, info), box,
+    h('div', { style: 'margin-top:4px' }, elapsed));
+  const timer = setInterval(() => { elapsed.textContent = `Time so far: ${clock(Date.now() - t0)}`; }, 1000);
+  return {
+    el,
+    add: line => { box.textContent = box.textContent ? `${box.textContent}\n${line}` : line; box.scrollTop = box.scrollHeight; },
+    dispose: () => clearInterval(timer),
+  };
+}
+
 /**
- * The run with its dialogs: progress dialogs with the log between the AI's own window and the try's. `o.suite`: test cases
+ * The run in one AI window, kept open from start to end: Improve's goal, log and time at its top, and below them each step as it
+ * happens (planning, each attempt, trying it on a copy, comparing attempts, test and fix, the game), ending with the summary. `o.suite`: test cases
  * the run starts with; `o.title`: the title of the message box at the end.
  */
 export async function runImprove(ide: IdeState, backend: Backend, settings: AiSettings, doc: Document, c: ImproveChoices,
@@ -586,7 +607,8 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   };
   const started = new Date();
   const log: string[] = [];
-  const say = (text: string) => { log.push(`${clock(Date.now() - t0)}  ${text}`); };
+  let panel: ReturnType<typeof runPanel> | null = null;
+  const say = (text: string) => { const line = `${clock(Date.now() - t0)}  ${text}`; log.push(line); panel?.add(line); };
   const project = ide.project;
   const info = `Goal: ${short(c.goal.trim().split('\n')[0], 80)}  ·  AI: ${settings.model || '(no model)'}  ·  Thinking: ${THINKING_LABELS[settings.thinking] ?? settings.thinking}`
     + `  ·  ${roundsText(c)}${c.minutes ? ` or ${c.minutes} min` : ''}${c.forks > 1 ? `  ·  ${c.forks} attempts a round` : ''}`;
@@ -594,10 +616,14 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
     + `${c.plan ? `, planned with test cases (${sizeInfo(c).label.toLowerCase()} plan)` : ''}${c.forks > 1 ? `, ${c.forks} attempts a round` : ''}${c.tryAfter ? ', tried after each round' : ''}.`;
   sessionLog.write('Improve the Program', `${settingsText}\n${c.goal.trim()}`);
   const game = () => gameFormOf(ide.project, c.formId);
-  /** Runs `task` in a progress dialog with the run's log; 'cancel' when its Cancel was pressed. */
+  // one window for the whole run
+  panel = runPanel(info, log, t0);
+  const win = new WaitWindow(doc, waitInfoFor(backend, settings), signal);
+  win.keep(panel.el);
+  /** Runs `task` in the run's window; 'cancel' when its Cancel was pressed. */
   const phase = async <T>(title: string, now: string, task: (signal: AbortSignal, step: (t: string) => void) => Promise<T>): Promise<T | 'cancel'> => {
     if (deadlineReached()) return 'cancel';
-    const hold = progressDialog(doc, title, info, log, t0);
+    const hold = win.holdFor(title);
     const stop = new AbortController();
     void hold.result.then(r => { if (r === 'cancel') stop.abort(); });
     const detach = onAiAbort(signal, () => stop.abort());
@@ -639,7 +665,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
 
   const steps: ImproveSteps = {
     plan: async (prompt, review) => {
-      const hold = progressDialog(doc, review ? 'Reviewing the program...' : 'Planning the improvements...', info, log, t0);
+      const hold = win.holdFor(review ? 'Reviewing the program...' : 'Planning the improvements...');
       hold.step(`asking ${settings.model || 'the AI'} for a plan`);
       try {
         const first = (() => { try { return buildFormRequest(ide.project, c.formId, prompt, { contextTokens: settings.contextTokens }); } catch { return null; } })();
@@ -657,19 +683,19 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
           if (parts.length > 1) messages = [messages[0], { role: 'user', content: parts }];
         }
         if (hold.cancelled() || deadlineReached()) return 'cancel';
-        return await runJsonConversation({ ide, backend, settings, doc, hold, signal, deadlineReached }, messages, reply => parseImprovePlan(reply, sizeInfo(c).maxItems),
+        return await runJsonConversation({ ide, backend, settings, doc, hold, signal, deadlineReached, shared: win }, messages, reply => parseImprovePlan(reply, sizeInfo(c).maxItems),
           review ? `Reviewing the program with ${settings.model}...` : `Planning the improvements with ${settings.model}...`);
       } finally { hold.close(); }
     },
     propose: async (prompt, round, attempt) => {
-      const hold = progressDialog(doc, `Improving: round ${round}${c.plan && c.untilPlanDone ? '' : ` of ${c.rounds}`}${c.forks > 1 ? `, attempt ${attempt} of ${c.forks}` : ''}...`, info, log, t0);
+      const hold = win.holdFor(`Improving: round ${round}${c.plan && c.untilPlanDone ? '' : ` of ${c.rounds}`}${c.forks > 1 ? `, attempt ${attempt} of ${c.forks}` : ''}...`);
       hold.step(`asking ${settings.model || 'the AI'} for an improvement`);
       const first = (() => { try { return buildFormRequest(ide.project, c.formId, prompt, { contextTokens: settings.contextTokens }); } catch { return null; } })();
       if (!first) { hold.close(); return null; }
       const auto: { outcome?: 'applied' | 'cancel' | 'error' | 'not understood'; message?: string } = {};
       let got: FormProposal | null = null;
       try {
-        await runFormConversation({ ide, backend, settings, doc, hold, signal, deadlineReached }, { first, itemId: c.formId, auto, propose: p => { got = p; },
+        await runFormConversation({ ide, backend, settings, doc, hold, signal, deadlineReached, shared: win }, { first, itemId: c.formId, auto, propose: p => { got = p; },
           waitLabel: `Round ${round}${c.forks > 1 ? `, attempt ${attempt}` : ''}: asking ${settings.model || 'the AI'} for an improvement...` });
       } finally { hold.close(); }
       if (hold.cancelled() || auto.outcome === 'cancel') return 'cancel';
@@ -701,7 +727,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
       return { ok: true, passed };
     }).then(r => (r === 'cancel' ? 'cancel' : r)),
     judge: async (cands, item) => {
-      const hold = holdDialog(doc, `Comparing ${cands.length} attempts with ${settings.model}...`);
+      const hold = win.holdFor(`Comparing ${cands.length} attempts with ${settings.model}...`);
       const stop = new AbortController();
       const cancelled = new Promise<null>(resolve => {
         stop.signal.addEventListener('abort', () => resolve(null), { once: true });
@@ -741,7 +767,8 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
       } catch { return hold.cancelled() || stop.signal.aborted ? 'cancel' : 0; } finally { detach(); hold.close(); }
     },
     apply: (cand, round) => { ide.stack.execute(formOpsToCommand(ide.project, c.formId, (cand.data as FormProposal).parsed, `Improve round ${round}`)); },
-    check: (tests, request, dropped) => runAndFix(ide, backend, settings, doc, { rounds: FIX_ROUNDS, tests, request, onDropped: dropped, signal, deadlineReached }),
+    check: (tests, request, dropped) => runAndFix(ide, backend, settings, doc, { rounds: FIX_ROUNDS, tests, request, onDropped: dropped, signal, deadlineReached, window: win,
+      onEvent: text => say(`Test and fix: ${text}`) }),
     game: async () => {
       const g = game();
       if (!g) return null;
@@ -772,6 +799,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   const timer = timeLimit && setTimeout(() => timeLimit.abort(), Math.max(0, deadline - Date.now()));
   let r: ImproveResult;
   try { r = await improveLoop(ide, c, steps, { log: say, suite: o.suite, deadlineReached }); }
+  catch (e) { win.release(); panel.dispose(); throw e; }
   finally { clearTimeout(timer); }
   lastNotes = r.notes;
   await writeReport().catch(e => saveFailed('Could not save report.html', e));
@@ -779,6 +807,12 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   const partial = saveProblem && folder && savedAnything ? `\nSome files were saved in:\n${folder.run}` : '';
   const summary = improveSummary(r, c, saveProblem ? null : folder?.run) + (saveProblem ? `\n\n${saveProblem}${partial}` : '');
   sessionLog.write('Improve the Program', `${summary}\n\n${log.join('\n')}`);
-  if (!o.quiet) await messageBox98(doc, { prompt: summary, title: o.title ?? 'Improve the Program', buttons: r.ended === 'done' ? 64 : 48 });
+  // the summary ends the run in its own window (the AI Wizard says it at its own end)
+  panel.dispose();
+  if (!o.quiet) {
+    win.steps.set([]);
+    await win.ask(summary, [{ label: 'OK', value: 'ok', default: true, cancel: true }]);
+  }
+  win.release();
   return { ...r, summary };
 }

@@ -456,3 +456,25 @@ test('the dialog: the plan size and "until the plan is done", off without a plan
   [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === 'Cancel')!.click();
   expect(await again).toBeNull();
 });
+
+test('the whole run stays in one AI window: attempts, trying them, judging and the summary at the end', async () => {
+  const { ide, form, c } = setup({ rounds: 1, forks: 2, effort: 'quick', tryAfter: false });
+  const backend = new BrowserBackend();
+  const settings = { ...defaultAiSettings(), model: 'fake-model', vision: false as const, formPicture: 'off' as const };
+  vi.spyOn(backend, 'aiChat').mockResolvedValueOnce(proposalReply('First attempt')).mockResolvedValueOnce(proposalReply('Second attempt')).mockResolvedValueOnce('BEST: 2');
+  const opened: Element[] = [];
+  const seen = new MutationObserver(() => { for (const d of document.querySelectorAll('.dlg98')) if (!opened.includes(d)) opened.push(d); });
+  seen.observe(document.body, { childList: true, subtree: true });
+  const done = runImprove(ide, backend, settings, document, c);
+  try {
+    await vi.waitFor(() => expect(document.querySelector('.ai-wait-message')?.textContent).toBeTruthy(), { timeout: 10000 });
+    expect(opened).toHaveLength(1);
+    const win = opened[0];
+    expect(win.querySelector('.ai-improve-run')?.textContent).toContain('Goal:');
+    expect(win.querySelector('.ai-try-log')?.textContent).toMatch(/Round 1/i);
+    [...win.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === 'OK' && !b.hidden)!.click();
+    expect((await done).kept).toBe(1);
+    expect(form.props.Caption).toBe('Second attempt');
+    expect(document.querySelector('.dlg98')).toBeNull();
+  } finally { seen.disconnect(); }
+});
