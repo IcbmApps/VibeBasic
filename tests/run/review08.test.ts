@@ -454,5 +454,15 @@ End Sub`, controls: [['Data', 'Data1', { DatabaseName: 'people.db', RecordSource
       click('Command1'); await settle(s);
       expect(out).toEqual(['3 1 Ann Bob Cid', 'Bob']);
     });
+
+    test('DAO FindPrevious on the first record does not find that record', async () => {
+      const s = await start(project([{ name: 'Form1', code: `Private Sub Command1_Click()
+  Data1.Recordset.MoveFirst
+  Data1.Recordset.FindPrevious "Name = 'Ann'"
+  Debug.Print Data1.Recordset.NoMatch & " " & Data1.Recordset!Name
+End Sub`, controls: [['Data', 'Data1', { DatabaseName: 'people.db', RecordSource: 'People' }], ['CommandButton', 'Command1']] }]), {}, peopleDb());
+      click('Command1'); await settle(s);
+      expect(out).toEqual(['True Ann']);
+    });
   });
 });

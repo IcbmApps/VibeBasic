@@ -201,7 +201,7 @@ export function parseModelParts(texts: readonly string[]): Def | string {
     }
     n++;
     const where = `part ${n} ("${item}")`;
-    const kind = PART_SHAPES[words[0].toLowerCase()];
+    const kind = Object.hasOwn(PART_SHAPES, words[0].toLowerCase()) ? PART_SHAPES[words[0].toLowerCase()] : undefined;
     if (kind === undefined) return `${where} does not start with a shape. ${MODEL_PART_HELP}`;
     const nums = words.slice(1, 7).map(Number);
     if (nums.length < 6 || nums.some(v => !Number.isFinite(v))) return `${where} needs six numbers after the shape: W H D X Y Z. ${MODEL_PART_HELP}`;
@@ -290,8 +290,9 @@ export function parseModel(spec: string, custom?: CustomModels, random: () => nu
   }
   const s0 = seed ?? Math.floor(random() * 2147483647);
   let def: Def;
-  const lib = LIBRARY[name];
-  if (gen && lib && !(name in GEN_KINDS)) {
+  // own keys only: "model:constructor" is not a model (an inherited Object member would be taken for one)
+  const lib = Object.hasOwn(LIBRARY, name) ? LIBRARY[name] : undefined;
+  if (gen && lib && !Object.hasOwn(GEN_KINDS, name)) {
     if (Object.keys(own).length) return `"gen:${name}" takes seed=, vary=, color=, color2= and size=, not ${Object.keys(own)[0]}=.`;
     def = lib.build(rng(s0));
   } else if (gen) {
@@ -300,7 +301,7 @@ export function parseModel(spec: string, custom?: CustomModels, random: () => nu
     def = made;
   } else {
     // a library model without seed= is always the same one (seed 1), as a ready-made model is
-    const found = custom?.get(name) ?? MODELS[name] ?? lib?.build(rng(seed ?? 1));
+    const found = custom?.get(name) ?? (Object.hasOwn(MODELS, name) ? MODELS[name] : undefined) ?? lib?.build(rng(seed ?? 1));
     if (!found) {
       const mine = custom?.size ? ` The program's own models are ${[...custom.keys()].map(n => `"model:${n}"`).join(', ')}.` : '';
       return `"${spec.trim()}" is not a model.${mine} The ready-made models are ${MODEL_NAMES.map(n => `"model:${n}"`).join(', ')}; generated ones are ${GEN_NAMES.map(n => `"gen:${n}"`).join(', ')}; library ones are ${LIBRARY_NAMES.join(', ')}; Game3DView.DefineModel makes others.`;

@@ -445,6 +445,7 @@ export class Game3DControl implements RichControl {
     if (!this.running) return;
     const schedule = this.h.schedule ?? ((fn, t) => { const id = setTimeout(fn, t); return () => clearTimeout(id); });
     const wait = Math.max(0, this.last + this.interval() - this.now());
+    this.cancelTick?.();   // one tick chain: Stop and Start inside Tick would otherwise leave two
     this.cancelTick = schedule(() => { void this.tick(); }, wait);
   }
 
@@ -601,10 +602,11 @@ export class Game3DControl implements RichControl {
     for (const [a, b] of this.blocked) {   // pushed apart by a Solid object: they touch
       const ai = live.indexOf(a), bi = live.indexOf(b);
       if (ai < 0 || bi < 0) continue;
-      const key = `${a.id}:${b.id}`;
+      const [lo, hi] = ai < bi ? [ai, bi] : [bi, ai];
+      const key = `${live[lo].id}:${live[hi].id}`;   // keyed as the sweep above keys it (list order), so a pair is raised once
       if (now.has(key)) continue;
       now.add(key);
-      if (!this.touchingPairs.has(key)) fresh.push(ai < bi ? [ai, bi] : [bi, ai]);
+      if (!this.touchingPairs.has(key)) fresh.push([lo, hi]);
     }
     this.blocked = [];
     this.touchingPairs = now;

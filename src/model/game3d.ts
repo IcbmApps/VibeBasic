@@ -108,7 +108,7 @@ export function parseShape(spec: string): Shape | null {
   if (isSpriteLook(s)) return { kind: SHAPE.billboard, w: 0, h: 0, d: 0, color: 0xffffff, recipe: s };
   if (PICTURE_RE.test(s)) return { kind: SHAPE.billboard, w: 0, h: 0, d: 0, color: 0xffffff, file: s };
   const parts = s.split(':');
-  const word = SHAPE_WORDS[parts[0].trim().toLowerCase()];
+  const word = Object.hasOwn(SHAPE_WORDS, parts[0].trim().toLowerCase()) ? SHAPE_WORDS[parts[0].trim().toLowerCase()] : undefined;
   if (!word) return null;
   let size = sizes(parts[1]);
   let colorText = parts[2];
@@ -161,7 +161,7 @@ export function shapeProblem(spec: string): string | null {
   if (parseShape(spec)) return null;
   const s = spec.trim();
   const head = s.split(':')[0].trim();
-  if (!SHAPE_WORDS[head.toLowerCase()]) return `"${s}" is not a shape: there is no shape "${head}". Use ${SHAPE_FORMS}.`;
+  if (!Object.hasOwn(SHAPE_WORDS, head.toLowerCase())) return `"${s}" is not a shape: there is no shape "${head}". Use ${SHAPE_FORMS}.`;
   return `"${s}": write the size as numbers and the colour as a name, such as ${SHAPE_FORMS}.`;
 }
 

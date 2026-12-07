@@ -331,3 +331,14 @@ test('without a project to save in, there is no Project sprite box', async () =>
   button('Cancel')[0].click();
   expect(await done).toBeNull();
 });
+
+test('closing the designer removes its document mouseup listener', async () => {
+  const add = vi.spyOn(document, 'addEventListener'), remove = vi.spyOn(document, 'removeEventListener');
+  const done = editSprite(document, { backend: {} as never });
+  const ups = add.mock.calls.filter(c => c[0] === 'mouseup').map(c => c[1]);
+  expect(ups.length).toBeGreaterThan(0);
+  button('Cancel')[0].click();
+  await done;
+  for (const fn of ups) expect(remove.mock.calls.some(c => c[0] === 'mouseup' && c[1] === fn)).toBe(true);
+  add.mockRestore(); remove.mockRestore();
+});

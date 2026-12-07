@@ -337,7 +337,13 @@ export class VBArray {
         && nb.every((b, i) => i === last ? b[0] === this.bounds[i][0] : b[0] === this.bounds[i][0] && b[1] === this.bounds[i][1]);
       if (!ok && this.bounds.length > 0) throw new VBRuntimeError(9);
       const old = this.bounds;
-      for (let flat = 0; flat < this.data.length; flat++) {
+      // one dimension (the common `ReDim Preserve a(n)` in a loop): the same lower bound, so the offsets are the same
+      const n1 = old.length === 1 ? Math.min(this.data.length, next.length) : 0;
+      for (let flat = 0; flat < n1; flat++) {
+        next[flat] = this.data[flat];
+        if (moved) { moved[flat] = 1; kept![flat] = 1; }
+      }
+      for (let flat = old.length === 1 ? this.data.length : 0; flat < this.data.length; flat++) {
         // decompose the old flat offset into indexes, then re-place it in `next`
         const idx: number[] = new Array(old.length);
         let rest = flat;
@@ -722,6 +728,11 @@ export function pivotYear(y: number): number {
   return y <= 29 ? 2000 + y : y <= 99 ? 1900 + y : y;
 }
 
+/** The locale-free date texts of `parseDate` (an optional ` hh:nn[:ss]` or `Thh:nn[:ss]` after the date). */
+const TIME_PART = String.raw`(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?`;
+const ISO_DATE = new RegExp(String.raw`^(\d{4})-(\d{1,2})-(\d{1,2})${TIME_PART}$`);
+const US_DATE = new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})${TIME_PART}$`);
+
 /**
  * Text to date: a number, the locale's short date and/or long time
  * (`localeParser`, by default the one of the running program), then the
@@ -733,12 +744,11 @@ export function parseDate(text: string, localeParser: DateTextParser | undefined
   if (num !== undefined) return { kind: 'date', serial: num };
   const fromLocale = localeParser?.(s);
   if (fromLocale) return fromLocale;
-  const t = String.raw`(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?`;
   let y: number, m: number, d: number, rest: string[];
-  let mm = new RegExp(String.raw`^(\d{4})-(\d{1,2})-(\d{1,2})${t}$`).exec(s);
+  let mm = ISO_DATE.exec(s);
   if (mm) { y = +mm[1]; m = +mm[2]; d = +mm[3]; rest = mm.slice(4); }
   else {
-    mm = new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})${t}$`).exec(s);
+    mm = US_DATE.exec(s);
     if (!mm) return undefined;
     m = +mm[1]; d = +mm[2]; y = mm[3].length === 2 ? pivotYear(+mm[3]) : +mm[3]; rest = mm.slice(4);
   }

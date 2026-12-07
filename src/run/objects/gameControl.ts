@@ -466,6 +466,7 @@ export class GameControl implements RichControl {
     const ms = this.interval();
     const schedule = this.h.schedule ?? ((fn, t) => { const id = setTimeout(fn, t); return () => clearTimeout(id); });
     const wait = Math.max(0, this.last + ms - this.now());
+    this.cancelTick?.();   // one tick chain: Stop and Start inside Tick would otherwise leave two
     this.cancelTick = schedule(() => { void this.tick(); }, wait);
   }
 

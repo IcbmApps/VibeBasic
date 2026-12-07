@@ -2,6 +2,7 @@
 
 import { Program } from '../../src/lang/interp/program';
 import { TestHost } from './testHost';
+import { likeMatch } from '../../src/lang/interp/operators';
 
 async function run(body: string, opts: { locale?: string; appTitle?: string; setup?: (h: TestHost) => void; extra?: string } = {}) {
   const host = new TestHost();
@@ -352,4 +353,32 @@ Show (2 + 4) / 2, 10
 If x > 1 Then Show (1 + 1) * 3, 1
 Show (5), 6
 Show (7) - 2 & "", 0`, { extra: 'Sub Show(a, b)\n    Debug.Print a; b\nEnd Sub\n' })).toEqual([' 3  10 ', ' 6  1 ', ' 5  6 ', '5 0 ']);
+});
+
+test('Hex and Oct of a negative Long are 32-bit even in the Integer range; a negative Integer stays 16-bit', async () => {
+  expect(await run(`Dim l As Long, i As Integer, d As Double
+l = -1: i = -1: d = -1
+Debug.Print Hex(-1&); " "; Hex(l); " "; Hex(d); " "; Oct(l); " "; Hex(i); " "; Hex(-1); " "; Hex(-32769)`))
+    .toEqual(['FFFFFFFF FFFFFFFF FFFFFFFF 37777777777 FFFF FFFF FFFF7FFF']);
+});
+
+test('Like with the same pattern again (cached), binary and text compare kept apart', async () => {
+  expect([likeMatch('ABC', 'a*'), likeMatch('ABC', 'a*', true), likeMatch('ABC', 'a*'), likeMatch('abc', 'a*')]).toEqual([false, true, false, true]);
+  expect(await run(`Dim i As Long, n As Long
+For i = 1 To 3
+  If "ABC" Like "a*" Then n = n + 1
+  If "abc" Like "a*" Then n = n + 10
+Next
+Debug.Print n`)).toEqual([' 30 ']);
+});
+
+test('ReDim Preserve of a one-dimension array keeps its elements (also object elements)', async () => {
+  expect(await run(`Dim a() As Long, v() As Variant, i As Long
+For i = 0 To 4
+  ReDim Preserve a(1 To i + 1): a(i + 1) = i * 10
+Next
+ReDim Preserve a(1 To 3)
+ReDim v(2): Set v(1) = New Collection: v(1).Add 7
+ReDim Preserve v(5)
+Debug.Print a(1); a(3); UBound(a); v(1)(1); IsEmpty(v(5))`)).toEqual([' 0  20  3  7 True']);
 });

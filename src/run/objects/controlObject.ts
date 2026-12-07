@@ -246,6 +246,10 @@ export class ControlObject implements VBObject, DataConsumer {
     }
     if (isListType(def.type)) {
       this.props.ListIndex = -1; this.props.NewIndex = -1;
+      // A Sorted list set at design time starts out in the order AddItem keeps (and the renderer shows).
+      if (this.props.Sorted && Array.isArray(this.props.List)) {
+        (this.props.List as string[]).sort((a, b) => { const x = String(a).toLowerCase(), y = String(b).toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; });
+      }
     }
     if (def.type === 'RichTextBox') {   // the selection starts out with the control's own font and colour
       const f = this.props.Font as FontValue;

@@ -786,7 +786,7 @@ export class RecordsetObject implements VBObject {
     const cur = this.pos;
     const [from, step]: [number, 1 | -1] = kind === 'findfirst' ? [0, 1] : kind === 'findlast' ? [this.rows.length - 1, -1]
       : kind === 'findnext' ? [this.deleted ? cur : cur + 1, 1] : [cur - 1, -1];
-    const i = this.search(criteria, Math.max(0, Math.min(from, this.rows.length)), step);
+    const i = this.search(criteria, from, step);   // FindPrevious on the first record (from -1) finds nothing, not that record
     this.noMatch = i < 0;
     if (i >= 0) await this.moveTo(ACT.find, () => i);
   }

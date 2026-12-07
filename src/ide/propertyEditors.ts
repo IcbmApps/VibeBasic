@@ -167,7 +167,8 @@ export async function showFontDialog(doc: Document, cur: FontValue): Promise<Fon
   const r = await showDialog98(doc, { title: 'Font', content, buttons: [
     { label: 'OK', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
   if (r !== 'ok') return null;
-  const n = Math.round(Number(size.value));
-  return { name: fontList.value || cur.name, size: n >= 1 && n <= 999 ? n : cur.size,
+  // an untouched size keeps its exact value (8.25 from a VB6 form); Strikethrough, which the dialog does not show, is kept
+  const n = size.value === String(cur.size) ? cur.size : Math.round(Number(size.value));
+  return { ...cur, name: fontList.value || cur.name, size: n >= 1 && n <= 999 ? n : cur.size,
     bold: bold.box.checked, italic: italic.box.checked, underline: underline.box.checked };
 }

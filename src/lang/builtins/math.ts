@@ -67,15 +67,18 @@ def('Round', 1, 2, a => {
 // ---- Hex / Oct ----
 
 function radix(name: string, base: 8 | 16): void {
-  def(name, 1, 1, a => {
+  def(name, 1, 1, (a, _ctx, types) => {
     const v = plain(a[0]);
     if (isNullV(v)) return Null;
     const n = bankers(toNumber(v));
     if (n < -2147483648 || n > 4294967295) throw new VBRuntimeError(6);
-    // Negative whole numbers are two's complement: 16 bit in the Integer range, otherwise 32 bit.
-    const u = n >= 0 ? n : n >= -32768 ? n + 0x10000 : n + 0x100000000;
+    // Negative whole numbers are two's complement: 16 bit in the Integer range (unless the code types the argument
+    // as wider than an Integer: Hex(-1&) is FFFFFFFF), otherwise 32 bit.
+    const t = types?.[0];
+    const short = n >= -32768 && (t === undefined || t === 'Integer' || t === 'Byte' || t === 'Boolean');
+    const u = n >= 0 ? n : short ? n + 0x10000 : n + 0x100000000;
     return u.toString(base).toUpperCase();
-  });
+  }, { types: true });
 }
 radix('Hex', 16);
 radix('Oct', 8);

@@ -1867,7 +1867,7 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
   return converse<A>(s, o.first, analyse,
     (a, reply, metrics, imageWarnings, debugLog) => showCodePreview(doc, win.getSource().replace(/\r\n?/g, '\n'), a.applied.source, a.applied.changes,
       [...a.notes, ...a.problems.filter(p => !isSyntaxProblem(p))], metrics, true, a.problems.filter(isSyntaxProblem),
-      { explanation: s.request?.explain || s.request?.debug ? codeExplanation(reply) : undefined, imageWarnings, ...(debugLog ? { debugLog: { text: debugLog, copy: t => s.backend.clipboardSetText(t) } } : {}) }),
+      { explanation: s.request?.explain || s.request?.debug ? codeExplanation(reply) : undefined, imageWarnings, ...(debugLog ? { debugLog: { text: debugLog, copy: t => { void Promise.resolve().then(() => s.backend.clipboardSetText(t)).catch(() => {}); } } } : {}) }),
     async (a, reply) => { await o.beforeApply?.(); win.applyChange(0, win.getSource().length, a.applied.source); o.onApplied?.(a.applied.changes.map(c => c.name), s.request?.debug ? codeExplanation(reply) : undefined); },
     { mode: o.mode ?? 'code', answers: true, question: o.question, auto: o.auto, waitLabel: o.waitLabel, probe: o.probe, cause,
       ...(o.verify ? { verify: (a: A, signal: AbortSignal) => o.verify!(withCode(project, o.itemId, a.applied.source), signal) } : {}) });
@@ -2008,7 +2008,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
       const shown = [...parsed.warnings, ...a.notes];
       return showFormPreview(doc, applyFormOpsToClone(form, parsed), describeOps(parsed), [...shown, ...a.problems.filter(p => !shown.includes(p) && !isSyntaxProblem(p))], project.assets, code, metrics,
         a.problems.filter(isSyntaxProblem), { explanation: s.request?.explain || s.request?.debug ? parsed.explanation : undefined, imageWarnings,
-          ...(debugLog ? { debugLog: { text: debugLog, copy: (t: string) => s.backend.clipboardSetText(t) } } : {}) });
+          ...(debugLog ? { debugLog: { text: debugLog, copy: (t: string) => { void Promise.resolve().then(() => s.backend.clipboardSetText(t)).catch(() => {}); } } } : {}) });
     },
     async a => {
       if (o.propose) {
@@ -2019,7 +2019,8 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
       try {
         ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes'));
         o.explained?.(a.parsed.explanation?.trim() || shortSummary(a.parsed) || 'changed the code');
-      } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); }
+      } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); return; }
+      // only an answer that was applied is remembered (askMemory.ts)
       o.onApplied?.(s.request?.debug ? a.parsed.explanation : undefined);
     }, { mode: 'form', auto: o.auto, noPreview: o.noPreview, waitLabel: o.waitLabel, structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,
       complaintPicture: !s.request || s.request.formPicture ? a => (a.layout && a.proposed ? pictureOf(a.proposed) : Promise.resolve(null)) : undefined,

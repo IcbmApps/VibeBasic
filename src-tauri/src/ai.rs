@@ -782,10 +782,11 @@ pub async fn server_load(base_url: &str, api_key: &Option<String>) -> Option<Ser
   let url = format!("{}/metrics", server_root(base_url));
   let c = client(SLOTS_TIMEOUT_SECS).ok()?;
   let req = match api_key.as_deref().map(str::trim) { Some(k) if !k.is_empty() => c.get(&url).bearer_auth(k), _ => c.get(&url) };
-  let resp = req.send().await.ok()?;
+  let mut resp = req.send().await.ok()?;
   if !resp.status().is_success() { return None; }
-  let text = resp.text().await.ok()?;
-  if text.len() > MAX_BODY_BYTES { return None; }
+  // read at most MAX_BODY_BYTES: a huge (or endless) metrics body is never held in memory whole
+  let (text, truncated) = read_limited(&mut resp, MAX_BODY_BYTES, base_url, SLOTS_TIMEOUT_SECS).await.ok()?;
+  if truncated { return None; }
   parse_load(&text)
 }
 

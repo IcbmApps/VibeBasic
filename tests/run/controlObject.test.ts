@@ -84,6 +84,10 @@ describe('ControlObject', () => {
     lst.callMethod('AddItem', ['b']); lst.callMethod('AddItem', ['a']);
     expect(lst.props.List).toEqual(['a', 'b']); expect(lst.getMember('NewIndex', [])).toBe(0);
   });
+  test('sorted design-time list starts in AddItem order', () => {
+    const lst = ctl('ListBox', fakeQueue(), { Sorted: true, List: ['c', 'B', 'a', 'b'] });
+    expect(lst.props.List).toEqual(['a', 'B', 'b', 'c']);
+  });
   test('combo text follows ListIndex', () => {
     const cb = ctl('ComboBox', fakeQueue());
     cb.callMethod('AddItem', ['x']); cb.setMember('ListIndex', [], 0);

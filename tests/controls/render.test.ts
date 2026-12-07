@@ -368,6 +368,10 @@ describe('ListBox', () => {
     const v = renderControl(mk('ListBox', { List: ['b', 'c', 'a'], Sorted: true }), 'run', none);
     expect([...(v.inputEl as HTMLSelectElement).options].map(o => o.textContent)).toEqual(['a', 'b', 'c']);
   });
+  test('Sorted keeps the order AddItem gave (case-insensitive, stable), so a row index is the ListIndex', () => {
+    const v = renderControl(mk('ListBox', { List: ['B', 'b', 'Z_', 'za'], Sorted: true }), 'run', none);
+    expect([...(v.inputEl as HTMLSelectElement).options].map(o => o.textContent)).toEqual(['B', 'b', 'Z_', 'za']);
+  });
 });
 
 describe('ComboBox', () => {
@@ -725,6 +729,16 @@ describe('StatusBar and TabStrip', () => {
     expect(el.style.top).toBe(`${formMetrics({ Width: 4800, Height: 4800 }).clientHeight - 40}px`);
     surf.update(sb.id, { Style: 1, SimpleText: 'simple' });
     expect([...el.querySelectorAll('.stb-panel')].map(p => p.textContent)).toEqual(['simple']);
+  });
+  test('removing a docked StatusBar re-stacks the one left', () => {
+    const a = mk('StatusBar', { Height: 315 }), b = mk('StatusBar', { Height: 315 });
+    const surf = renderFormSurface({ props: { Width: 4800, Height: 3600 }, controls: [a, b] }, 'run', none);
+    const m = formMetrics({ Width: 4800, Height: 3600 });
+    const top = () => surf.views.get(b.id)!.el.style.top;
+    const before = top();
+    surf.removeControl(a.id);
+    expect(top()).toBe(`${m.clientHeight - 21}px`);
+    expect(top()).not.toBe(before);
   });
   test('TabStrip renders its tabs and marks SelectedTab', () => {
     const ts = mk('TabStrip', { Tabs: ['One|a', '&Two'] });

@@ -424,7 +424,8 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   grid.addEventListener('mousedown', e => { e.preventDefault(); painting = e.button === 2 ? EMPTY : pen; paintAt(e); if (tool === 'fill') painting = null; });
   grid.addEventListener('mousemove', e => { if (painting !== null) paintAt(e); });
   grid.addEventListener('contextmenu', e => e.preventDefault());
-  doc.addEventListener('mouseup', () => { painting = null; });
+  const stopPainting = () => { painting = null; };
+  doc.addEventListener('mouseup', stopPainting);
   pencil.input.addEventListener('change', () => { tool = 'pencil'; });
   fill.input.addEventListener('change', () => { tool = 'fill'; });
   mirror.input.addEventListener('change', () => { const m = pixelModel(); if (m) drawGrid(m); });
@@ -649,6 +650,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     return look;
   } finally {
     clearInterval(timer);
+    doc.removeEventListener('mouseup', stopPainting);
     (asking as AbortController | null)?.abort();
   }
 }

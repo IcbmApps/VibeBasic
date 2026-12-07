@@ -600,7 +600,8 @@ function findItem(p: Project, id: string): { form?: FormDef; module?: ModuleDef 
 }
 
 const LINE_BREAK = /\r\n|\n|\r/;
-const mentions = (text: string, name: string): boolean => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, 'i').test(text);
+const mentions = (text: string, name: string): boolean => new RegExp(`(?<![A-Za-z0-9_])${escapeRe(name)}(?![A-Za-z0-9_])`, 'i').test(text);
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Without a known context size, code up to this many lines goes to the model unchanged. */
 export const DEFAULT_MAX_LINES = 400;

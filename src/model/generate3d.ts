@@ -85,7 +85,7 @@ class Settings {
  * wrong (an unknown kind or setting value). The same seed gives the same model.
  */
 export function generate(kind: string, settings: Readonly<Record<string, string>>, seed: number): Def | string {
-  const g = GEN_KINDS[kind.toLowerCase()];
+  const g = Object.hasOwn(GEN_KINDS, kind.toLowerCase()) ? GEN_KINDS[kind.toLowerCase()] : undefined;
   if (!g) return `"gen:${kind}" is not a generator. The generators are ${GEN_NAMES.map(n => `"gen:${n}"`).join(', ')}.`;
   for (const key of Object.keys(settings)) {
     if (!g.settings.includes(key)) return `"gen:${kind}" takes ${g.settings.map(x => `${x}=`).join(', ')} (and seed=, vary=, color=, color2=, size=), not ${key}=.`;

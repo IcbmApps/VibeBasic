@@ -122,6 +122,9 @@ const isFont = (v: unknown): v is FontValue => typeof v === 'object' && v !== nu
 const imageEl = (src: ImageSource, cls: string): HTMLElement =>
   h('img', { class: cls, src: src.url, draggable: 'false', style: { width: `${src.width}px`, height: `${src.height}px` } });
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+/** A Sorted list's order, as the run session's AddItem keeps it (case-insensitive, stable): the rows shown are List(0), List(1) ...,
+ *  so the index of a clicked row is the ListIndex the program sees. */
+const sortedOrder = (a: string, b: string): number => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; };
 
 /** Per type: every registry default, so partially filled `props` still render. */
 const DEFAULTS: Record<string, Record<string, PropValue>> = {};
@@ -334,7 +337,7 @@ function listBox(c: Ctx): Renderer {
       if (has(k, 'List', 'Sorted')) {
         const keep = k === null ? -1 : sel.selectedIndex;
         const items = c.list('List');
-        if (c.bool('Sorted')) items.sort((a, b) => a.localeCompare(b));
+        if (c.bool('Sorted')) items.sort(sortedOrder);
         sel.replaceChildren(...items.map(t => h('option', {}, t)));
         if (!sel.multiple) sel.selectedIndex = keep < items.length ? keep : -1;
       }
@@ -416,7 +419,7 @@ function comboBox(c: Ctx): Renderer {
     patch(k) {
       if (has(k, 'List', 'Sorted')) {
         items = c.list('List');
-        if (c.bool('Sorted')) items.sort((a, b) => a.localeCompare(b));
+        if (c.bool('Sorted')) items.sort(sortedOrder);
         list.replaceChildren(...items.map((t, i) => h('div', { class: 'vb-item', 'data-i': String(i) }, t)));
         if (sel >= items.length) sel = -1;
         markSel();
@@ -1992,6 +1995,7 @@ export function renderFormSurface(form: { props: Record<string, PropValue>; cont
       for (const d of doomed) { views.get(d)?.destroy?.(); views.get(d)?.el.remove(); views.delete(d); defs.delete(d); }
       order = order.filter(o => !doomed.has(o));
       if (hadImages) imagesChanged();
+      dock();   // the docked controls left re-stack (a removed StatusBar or Toolbar gives its room back)
       bandsChanged();
     },
     reorder(controls) {

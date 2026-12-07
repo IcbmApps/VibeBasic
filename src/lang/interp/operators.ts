@@ -136,8 +136,14 @@ function logic(op: BinaryOp, a: VBValue, b: VBValue): VBValue {
   throw new Error(`logic: ${op}`);
 }
 
+/** Compiled `Like` patterns (a loop that tests many strings against one pattern compiles it once), by `ci` + pattern. */
+const likeCache = new Map<string, RegExp>();
+
 /** VB `Like`: `*`, `?`, `#`, `[list]`, `[!list]`, ranges `a-z`; binary compare, or without case (`ci`, Option Compare Text). */
 export function likeMatch(text: string, pattern: string, ci = false): boolean {
+  const key = (ci ? 'i' : 'b') + pattern;
+  const cached = likeCache.get(key);
+  if (cached) return cached.test(text);
   let re = '';
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i];
@@ -162,6 +168,8 @@ export function likeMatch(text: string, pattern: string, ci = false): boolean {
     if (!(e instanceof SyntaxError)) throw e;
     throw new VBRuntimeError(93, 'Invalid pattern string');
   }
+  if (likeCache.size >= 256) likeCache.clear();
+  likeCache.set(key, matcher);
   return matcher.test(text);
 }
 

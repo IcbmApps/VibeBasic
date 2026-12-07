@@ -83,7 +83,7 @@ const COMPONENT_ALIASES: Record<string, string> = { 'comctl32.ocx': 'MSCOMCTL.OC
 /** The component (canonical file name) of an `Object=` file, or null when VibeBasic has no such component. */
 function mapComponent(file: string): string | null {
   const f = baseName(file.trim());
-  return COMPONENT_ALIASES[lc(f)] ?? componentDef(f)?.file ?? null;
+  return (Object.hasOwn(COMPONENT_ALIASES, lc(f)) ? COMPONENT_ALIASES[lc(f)] : undefined) ?? componentDef(f)?.file ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -639,7 +639,7 @@ export function parseVbp(text: string): VbpInfo {
         info.unsupported.push(`${line.slice(0, eq).trim()}=${unq(v)}`);
         break;
       default:
-        if (VERSION_TEXT[key] && unq(v)) (info.version as Record<string, unknown>)[VERSION_TEXT[key]] = unq(v);
+        if (Object.hasOwn(VERSION_TEXT, key) && unq(v)) (info.version as Record<string, unknown>)[VERSION_TEXT[key]] = unq(v);
     }
   }
   return info;

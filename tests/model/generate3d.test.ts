@@ -1,7 +1,7 @@
 // Generated models ("gen:tree" ...) and vary=: varied low-poly models from one short look.
 import { expect, test } from 'vitest';
 import { generate, GEN_KINDS, GEN_NAMES } from '../../src/model/generate3d';
-import { MAX_MODEL_PARTS, parseModel, type Def, type Model } from '../../src/model/models3d';
+import { MAX_MODEL_PARTS, parseModel, parseModelParts, type Def, type Model } from '../../src/model/models3d';
 
 const def = (kind: string, settings: Record<string, string>, seed: number): Def => {
   const d = generate(kind, settings, seed);
@@ -64,4 +64,10 @@ test('vary= varies a ready-made model by up to its amount; without it the model 
 test('settings may be split by colons as well as commas', () => {
   expect(parseModel('gen:tree:kind=palm:vary=0.3:seed=4')).toEqual(parseModel('gen:tree:kind=palm,vary=0.3,seed=4'));
   expect(parseModel('model:barrel:red:size=2')).toMatchObject({ scale: 2, main: 0xff0000 });
+});
+
+test('an Object member name is not a model, generator or part shape (no crash)', () => {
+  for (const s of ['model:constructor', 'model:__proto__', 'gen:constructor', 'gen:__proto__']) expect(typeof parseModel(s)).toBe('string');
+  expect(typeof generate('constructor', {}, 1)).toBe('string');
+  expect(typeof parseModelParts(['constructor 1 1 1 0 0 0'])).toBe('string');
 });

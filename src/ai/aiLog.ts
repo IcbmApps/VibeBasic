@@ -118,6 +118,6 @@ export async function showAiLog(doc: Document, copy: (text: string) => Promise<v
   const content = h('div', { style: 'width:min(700px,calc(100vw - 64px))' },
     h('div', {}, 'Diagnostics contain metadata only. Prompts, images, reasoning, answers and tool arguments are not recorded.'),
     h('div', { style: 'max-height:170px;overflow:auto' }, table), details,
-    h('button', { type: 'button', onclick: () => { if (selected) void copy(metadata(selected)); } }, 'Copy metadata'));
+    h('button', { type: 'button', onclick: () => { const m = selected && metadata(selected); if (m) void Promise.resolve().then(() => copy(m)).catch(() => { /* clipboard unavailable */ }); } }, 'Copy metadata'));
   await showDialog98(doc, { title: 'AI Log', content, buttons: [{ label: 'Close', value: 'close', default: true, cancel: true }] });
 }
