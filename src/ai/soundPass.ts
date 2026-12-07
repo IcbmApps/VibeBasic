@@ -7,7 +7,8 @@ import type { Project } from '../model/types';
 import type { IdeState } from '../ide/ideState';
 import type { WaitWindow } from './askDialog';
 import { askSmall } from './smallRequest';
-import { buildDesignPassRequest, mergeDesigned, parseSoundReply, repairSoundRequest, SOUND_EFFORT } from './soundPrompt';
+import { sessionLog } from '../ide/sessionLog';
+import { buildDesignPassRequest, mergeDesigned, parseSoundReply, repairSoundRequest, SOUND_EFFORT, soundLogLines } from './soundPrompt';
 import { StreamLog } from './streamLog';
 import type { AiSettings, EffortLevel } from './types';
 
@@ -63,6 +64,7 @@ export async function designSoundsPass(ide: IdeState, backend: Backend, settings
       if (again === null) break;
       reply = again; got = parseSoundReply(reply);
     }
+    sessionLog.write('Sound Designer', [`Designed for the program (${n} asked, ${got.sounds.length} got):`, ...soundLogLines(got.sounds, got.problems)].join('\n'));
     const m = mergeDesigned(t.lines, got.sounds);
     if (!m.changed.length || ide.project !== project) continue;
     cmds.push(setPropertyCmd(t.formId, t.controlId, 'Sounds', m.lines));

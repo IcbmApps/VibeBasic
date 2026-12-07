@@ -3,7 +3,7 @@
 // answer is a little JSON array. A wrong recipe gets one repair round with the parser's messages (repairSoundRequest).
 // Music ("Compose music") is the same kind of request in the note language of audio/notes.ts: [{name, notes}].
 import { KEYS, PRESETS } from '../audio/recipe';
-import { SONGS } from '../audio/notes';
+import { parseNotes, SONGS } from '../audio/notes';
 import { checkSound } from '../audio/sound';
 import { stripThinking } from './clean';
 import type { EffortLevel, TextMessage, Thinking } from './types';
@@ -163,3 +163,16 @@ export function mergeDesigned(lines: readonly string[], designed: readonly Sound
   return { lines: out, changed };
 }
 const isMusicText = (t: string): boolean => /^\s*(notes|song)\s*:/i.test(t);
+
+/** The session log's lines for a designer result: each sound with its recipe or notes, and for music its voices, length and
+ *  warnings; then what was left out and why. */
+export function soundLogLines(sounds: readonly SoundIdea[], problems: readonly string[]): string[] {
+  const lines = sounds.map(x => {
+    if (!/^\s*notes\s*:/i.test(x.recipe)) return `  ${x.name}: ${x.recipe}${x.warnings.length ? ` [warnings: ${x.warnings.join(' ')}]` : ''}`;
+    const r = parseNotes(x.recipe);
+    const voices = x.recipe.split('&').length;
+    const head = r.song ? `${voices} voice${voices === 1 ? '' : 's'}, ${r.song.length.toFixed(1)} s, ${r.song.notes.length} notes` : 'wrong';
+    return `  ${x.name} (${head})${r.warnings.length ? ` [warnings: ${r.warnings.join(' ')}]` : ''}: ${x.recipe}`;
+  });
+  return [...lines, ...problems.map(p => `  left out: ${p}`)];
+}

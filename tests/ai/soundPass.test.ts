@@ -46,3 +46,10 @@ test('designSoundsPass asks in the window and applies one undo step', async () =
   ide.stack.undo();
   expect(form.controls.find(c => c.id === sfx.id)!.props.Sounds).toEqual(['jump|jump', 'theme|song:arcade']);
 });
+
+test('soundLogLines: music with its voices, length and warnings; effects with their recipe; what was left out', async () => {
+  const { soundLogLines } = await import('../../src/ai/soundPrompt');
+  expect(soundLogLines([{ name: 'theme', recipe: 'notes:T120 L8 CDEF & O2 C', warnings: [] }, { name: 'hit', recipe: 'hit', warnings: [] }], ['"x": bad'])).toEqual([
+    '  theme (2 voices, 1.0 s, 5 notes) [warnings: Voice 2 is 0.50 s shorter than the longest; make every voice the same number of bars so the music loops well.]: notes:T120 L8 CDEF & O2 C',
+    '  hit: hit', '  left out: "x": bad']);
+});

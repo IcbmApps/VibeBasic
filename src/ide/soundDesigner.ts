@@ -19,7 +19,7 @@ import { loadAiSettings } from '../ai/settings';
 import { EFFORT_LABELS, EFFORT_LEVELS } from '../ai/effortLevels';
 import { answerProgress } from '../ai/progress';
 import { askSmall, smallBudget, type SmallTune } from '../ai/smallRequest';
-import { buildMusicRequest, buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_EFFORT, SOUND_EFFORT_HINTS, type SoundIdea } from '../ai/soundPrompt';
+import { buildMusicRequest, buildSoundRequest, parseSoundReply, repairSoundRequest, SOUND_EFFORT, SOUND_EFFORT_HINTS, soundLogLines, type SoundIdea } from '../ai/soundPrompt';
 import { StreamLog } from '../ai/streamLog';
 import type { EffortLevel } from '../ai/types';
 import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
@@ -423,8 +423,14 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
     const again = (line: string) => { refresh(); log.separator(line); stats = new StreamStats(Date.now()); };
     const t0 = Date.now();
     let tokens = 0;
-    const count = () => { tokens += stats.usage?.completionTokens ?? stats.thinking + stats.answer; };
-    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; count(); again('--- Asking again without long thinking ---'); };
+    // each request in the log: its time and tokens (thinking and answer), so a cut-off or a repair round shows what it cost
+    let rounds = 0;
+    const count = (why: string) => {
+      const used = stats.usage?.completionTokens ?? stats.thinking + stats.answer;
+      tokens += used;
+      sessionLog.write('Sound Designer', `Request ${++rounds} ${why}: ${((Date.now() - stats.t0) / 1000).toFixed(1)} s, ${used.toLocaleString('en-US')} tokens (~${stats.thinking.toLocaleString('en-US')} thinking, ~${stats.answer.toLocaleString('en-US')} answer)`);
+    };
+    const retry = () => { aiStatus.textContent = 'The AI thought too long; asking it to answer at once...'; count('was cut off (thought too long); asking again at the server\'s default thinking'); again('--- Asking again without long thinking ---'); };
     try {
       // the selected item's name is a hint for the names when it is the same kind
       const it = current();
@@ -434,16 +440,16 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
       let got = parseSoundReply(reply);
       if (!got.sounds.length && got.problems.length) {
         aiStatus.textContent = `Fixing the answer: ${got.problems[0]}`;
-        count(); again('--- Fixing the answer ---');
+        count(`gave nothing usable (${got.problems.join(' ')}); asking for a fix`); again('--- Fixing the answer ---');
         reply = await askSmall(backend, settings, repairSoundRequest(first, reply, got.problems), ctrl.signal, retry, tune);
         got = parseSoundReply(reply);
       }
-      count();
+      count('answered');
       showIdeas(got.sounds);
       const n = got.sounds.length;
       ended = { now: 'Done', answer: n ? `${n} ${n === 1 ? 'idea' : 'ideas'}` : 'nothing usable' };
       const took = `${((Date.now() - t0) / 1000).toFixed(1)} s, ${tokens.toLocaleString('en-US')} tokens`;
-      sessionLog.write('Sound Designer', n ? `${n} ideas (${took}): ${got.sounds.map(x => x.name).join(', ')}` : `Nothing usable (${took}): ${got.problems.join(' ')}`);
+      sessionLog.write('Sound Designer', [n ? `${n} ideas (${took}):` : `Nothing usable (${took}):`, ...soundLogLines(got.sounds, got.problems)].join('\n'));
       aiStatus.textContent = n ? `${n} ${n === 1 ? 'idea' : 'ideas'} (${took}): Play to listen, Use to add one.`
         : `Nothing usable (${took}): ${got.problems[0] ?? 'empty answer'}`;
     } catch (e) {
