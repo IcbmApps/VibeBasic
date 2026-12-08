@@ -8,14 +8,21 @@
 //   A-G  a note, then # or + (sharp) or - (flat), a length, dots  R n or P n  a rest, with a length and dots
 //   N n  note number 1 to 84 (N0 is a rest)                       W name  wave: square, saw, triangle, sine, noise
 //   MS MN ML  staccato, normal, legato                            spaces and | (bar lines) are ignored
-//   &  starts another voice that plays at the same time (up to 4: "melody & bass & drums")
+//   I name  instrument (instruments.ts): piano, guitar, strings ...; W goes back to a bare wave
+//   Idrums  makes the voice a drum voice: K kick, S snare, H hi-hat, X open hi-hat, C crash, Y ride, Q clap, U high tom,
+//           J low tom, R rest, each with a length and dots; + plays hits together ("K+H8 H8 S+H8 H8")
+//   &  starts another voice that plays at the same time (up to 8: "melody & chords & bass & drums")
+// A song with an instrument or drums gets a light room reverb. A looped song is exactly its length: the ringing tails of its
+// last notes are folded onto its start, so the loop neither stops short nor clicks.
+import { DRUM_LETTERS, INSTRUMENT_NAMES, renderDrum, renderInstrument, type DrumName, type InstrumentName } from './instruments';
 import { closest, presetSpec, WAVES, type SoundSpec, type Wave } from './recipe';
 import { renderSpec, SAMPLE_RATE } from './synth';
 
 /** The longest song: anything after it is cut with a warning. */
 export const MAX_SONG_SECONDS = 60;
 
-export interface Note { start: number; length: number; freq: number; wave: Wave; volume: number }
+/** A note on `wave`, or on `instrument` when it has one, or a hit of `drum`. */
+export interface Note { start: number; length: number; freq: number; wave: Wave; volume: number; instrument?: InstrumentName; drum?: DrumName }
 export interface Song { notes: Note[]; length: number }
 export interface ParsedNotes { song: Song | null; errors: string[]; warnings: string[] }
 
@@ -53,10 +60,13 @@ export function songNotes(text: string): { notes: string | null; error: string }
 }
 
 const OFFSET: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-const COMMANDS = 'notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), N (note number), MS/MN/ML';
+const COMMANDS = 'notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), I (instrument), N (note number), MS/MN/ML';
+/** What `I` takes: the instruments, and drums. */
+export const INSTRUMENT_CHOICES: readonly string[] = [...INSTRUMENT_NAMES, 'drums'];
+const DRUM_HELP = `${Object.entries(DRUM_LETTERS).map(([k, d]) => `${k} ${d}`).join(', ')}, R rest; join hits with +, such as K+H8`;
 
-/** Most voices played at once ("melody & bass & drums"). */
-export const MAX_VOICES = 4;
+/** Most voices played at once ("melody & chords & bass & drums"). */
+export const MAX_VOICES = 8;
 
 /** Parses a note text, with or without its "notes:" prefix. Voices are separated by & and play together; each starts at the
  *  first voice's tempo (its own T changes it) and otherwise as a fresh voice (O4, L4, V80, square). */
@@ -94,6 +104,7 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
   const errors: string[] = [], warnings: string[] = [];
   let firstTempo = 0;
   let tempo = startTempo, octave = 4, len = 4, volume = 80, wave: Wave = 'square', art = 7 / 8;
+  let instrument: InstrumentName | undefined, drums = false;
   let t = 0, i = 0, cut = false;
   const notes: Note[] = [];
 
@@ -131,8 +142,26 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
     }
     if (semis !== null) {
       const s = Math.max(0, Math.min(95, semis));
-      notes.push({ start: t, length: d * art, freq: 440 * 2 ** ((s - 57) / 12), wave, volume });
+      notes.push({ start: t, length: d * art, freq: 440 * 2 ** ((s - 57) / 12), wave, volume, ...instrument ? { instrument } : {} });
     }
+    t += d;
+  };
+  const spaces = () => { while (src[i] === ' ' || src[i] === '\t') i++; };
+  /** Drum hits joined by + ("K+H"), then their length: they all start now. */
+  const hits = (first: DrumName) => {
+    const group = [first];
+    for (;;) {
+      const back = i;
+      spaces();
+      if (src[i] !== '+') { i = back; break; }
+      i++; spaces();
+      const d = DRUM_LETTERS[(src[i] ?? '').toUpperCase()];
+      if (!d) { errors.push(`"+" at position ${i} needs a drum after it: ${DRUM_HELP}.`); return; }
+      group.push(d); i++;
+    }
+    const d = duration();
+    if (cut || t + d > MAX_SONG_SECONDS + 1e-9) { add(null, d); return; }
+    for (const drum of group) notes.push({ start: t, length: d, freq: 0, wave, volume, drum });
     t += d;
   };
 
@@ -140,7 +169,22 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
     const at = i;
     const ch = src[i++].toUpperCase();
     if (/[\s|,;]/.test(ch)) continue;
-    if (ch in OFFSET) {
+    if (ch === 'I') {
+      spaces();
+      const m = /^[a-z]+/i.exec(src.slice(i));
+      const w = m?.[0].toLowerCase() ?? '';
+      i += w.length;
+      if (w === 'drums' || w === 'drum') { drums = true; instrument = undefined; }
+      else if ((INSTRUMENT_NAMES as readonly string[]).includes(w)) { drums = false; instrument = w as InstrumentName; }
+      else {
+        const near = closest(w, INSTRUMENT_CHOICES);
+        errors.push(w ? `Unknown instrument "${w}" after I.${near ? ` Did you mean "${near}"?` : ''} Instruments: ${INSTRUMENT_CHOICES.join(', ')}.`
+          : `"I" needs an instrument name, such as Ipiano (${INSTRUMENT_CHOICES.join(', ')}).`);
+      }
+    } else if (drums && DRUM_LETTERS[ch]) hits(DRUM_LETTERS[ch]);
+    else if (drums && (ch in OFFSET || ch === 'N' || ch === 'O' || ch === '<' || ch === '>')) {
+      errors.push(`"${src[at]}" at position ${at + 1} is not a drum: a drum voice (Idrums) plays ${DRUM_HELP}. Write I and an instrument to play notes again.`);
+    } else if (ch in OFFSET) {
       let semis = octave * 12 + OFFSET[ch];
       if (src[i] === '#' || src[i] === '+') { semis++; i++; } else if (src[i] === '-') { semis--; i++; }
       add(semis, duration());
@@ -158,7 +202,7 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
       const m = /^[a-z]+/i.exec(src.slice(i));
       const w = m?.[0].toLowerCase() ?? '';
       i += w.length;
-      if ((WAVES as readonly string[]).includes(w)) wave = w as Wave;
+      if ((WAVES as readonly string[]).includes(w)) { wave = w as Wave; instrument = undefined; drums = false; }
       else {
         const near = closest(w, WAVES);
         errors.push(w ? `Unknown wave "${w}" after W.${near ? ` Did you mean "${near}"?` : ''} Waves: ${WAVES.join(', ')}.` : `"W" needs a wave name, such as Wsine (${WAVES.join(', ')}).`);
@@ -174,23 +218,84 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
   return { notes, length: t, firstTempo: firstTempo || startTempo, errors, warnings };
 }
 
-/** The samples of a song: each note an envelope-shaped tone of its wave, added together; `voice` sets the tone of every note
- *  (vibrato, duty, filters, crush). */
-export function renderSong(song: Song, rate = SAMPLE_RATE, voice: Partial<SoundSpec> = {}): Float32Array {
-  const tail = 0.05;
-  const out = new Float32Array(Math.max(1, Math.ceil((song.length + tail) * rate)));
-  const base = presetSpec('tone');
-  song.notes.forEach((n, k) => {
-    const spec = { ...base, ...voice, wave: n.wave, freq: n.freq, length: Math.max(0.02, n.length), slide: 0, steps: [], arp: 0, vibrato: voice.vibrato ?? 0,
-      attack: 0.005, decay: Math.min(0.08, n.length / 4), sustain: 0.6, release: Math.min(0.06, n.length / 3), repeat: 1, volume: n.volume / 100, seed: k + 1 };
-    const s = renderSpec(spec, rate);
-    const at = Math.round(n.start * rate);
-    for (let j = 0; j < s.length && at + j < out.length; j++) out[at + j] += s[j];
-  });
-  // voices that add up past full scale are turned down together instead of clipping
+/** How long the room keeps ringing after the music stops. */
+const ROOM_TAIL = 1.5;
+/** How much of the room is heard against the dry music. */
+const ROOM_WET = 0.2;
+
+/**
+ * A small room (Freeverb-style: four damped combs in parallel, then two all-passes), added in place over `out`. The bass is
+ * kept out of the room so it stays clear.
+ */
+function addRoom(out: Float32Array, rate: number): void {
+  const k = rate / 44100;
+  const combs = [1116, 1188, 1277, 1356].map(n => ({ buf: new Float32Array(Math.max(1, Math.round(n * k))), at: 0, lp: 0 }));
+  const alls = [556, 441].map(n => ({ buf: new Float32Array(Math.max(1, Math.round(n * k))), at: 0 }));
+  const feedback = 0.8, damping = 0.3, hp = 1 - Math.exp(-2 * Math.PI * 200 / rate);
+  let low = 0;
+  for (let j = 0; j < out.length; j++) {
+    low += hp * (out[j] - low);
+    const x = (out[j] - low) * 0.25;
+    let y = 0;
+    for (const c of combs) {
+      const d = c.buf[c.at];
+      c.lp = d * (1 - damping) + c.lp * damping;
+      c.buf[c.at] = x + c.lp * feedback;
+      c.at = (c.at + 1) % c.buf.length;
+      y += d;
+    }
+    for (const a of alls) {
+      const d = a.buf[a.at];
+      a.buf[a.at] = y + d * 0.5;
+      a.at = (a.at + 1) % a.buf.length;
+      y = d - y;
+    }
+    out[j] += ROOM_WET * y;
+  }
+}
+
+/** One note's samples: on its instrument or drum, or as an envelope-shaped tone of its wave shaped by `voice`. */
+function renderNote(n: Note, k: number, rate: number, voice: Partial<SoundSpec>): Float32Array {
+  if (n.drum) return renderDrum(n.drum, n.volume / 100, rate, k + 1);
+  if (n.instrument) return renderInstrument(n.instrument, n.freq, Math.max(0.02, n.length), n.volume / 100, rate, k + 1);
+  const spec = { ...presetSpec('tone'), ...voice, wave: n.wave, freq: n.freq, length: Math.max(0.02, n.length), slide: 0, steps: [], arp: 0, vibrato: voice.vibrato ?? 0,
+    attack: 0.005, decay: Math.min(0.08, n.length / 4), sustain: 0.6, release: Math.min(0.06, n.length / 3), repeat: 1, volume: n.volume / 100, seed: k + 1 };
+  return renderSpec(spec, rate);
+}
+
+/**
+ * The samples of a song: each note on its instrument, drum or wave, added together; `voice` sets the tone of every wave note
+ * (vibrato, duty, filters, crush). With `loop` the song is exactly its length, the tails of its last notes folded onto its start;
+ * otherwise it rings out.
+ */
+export function renderSong(song: Song, rate = SAMPLE_RATE, voice: Partial<SoundSpec> = {}, o: { loop?: boolean } = {}): Float32Array {
+  const room = song.notes.some(n => n.instrument || n.drum);
+  const parts = song.notes.map((n, k) => ({ at: Math.round(n.start * rate), s: renderNote(n, k, rate, voice) }));
+  const songN = Math.max(1, Math.round(song.length * rate));
+  let ring = Math.ceil((song.length + 0.05) * rate);
+  for (const p of parts) ring = Math.max(ring, p.at + p.s.length);
+  let out = new Float32Array(Math.max(1, ring + (room ? Math.ceil(ROOM_TAIL * rate) : 0)));
+  for (const { at, s } of parts) for (let j = 0; j < s.length && at + j < out.length; j++) out[at + j] += s[j];
+  if (room) {
+    addRoom(out, rate);
+    if (!o.loop) {   // the room's silence after its tail is cut
+      let end = out.length;
+      while (end > ring && Math.abs(out[end - 1]) < 1e-4) end--;
+      out = out.slice(0, end);
+    }
+  }
+  if (o.loop && (room || out.length > songN)) {
+    const folded = new Float32Array(songN);
+    for (let j = 0; j < out.length; j++) folded[j % songN] += out[j];
+    out = folded;
+  }
   let peak = 0;
   for (let j = 0; j < out.length; j++) peak = Math.max(peak, Math.abs(out[j]));
-  if (peak > 1) for (let j = 0; j < out.length; j++) out[j] /= peak;
+  if (room) {
+    // instruments and drums: turned down to at most 1.5, then rounded off softly, so a loud beat is not squashed flat
+    const g = peak > 1.5 ? 1.5 / peak : 1;
+    for (let j = 0; j < out.length; j++) out[j] = Math.tanh(out[j] * g);
+  } else if (peak > 1) for (let j = 0; j < out.length; j++) out[j] /= peak;   // voices past full scale are turned down together
   return out;
 }
 
@@ -214,8 +319,8 @@ export function renderTune(tune: string, spec: SoundSpec, preset: SoundSpec, rat
 }
 
 /** The samples of a note text; throws an Error with the first problem when it is wrong. */
-export function renderNotes(text: string, rate = SAMPLE_RATE): Float32Array {
+export function renderNotes(text: string, rate = SAMPLE_RATE, o: { loop?: boolean } = {}): Float32Array {
   const r = parseNotes(text);
   if (!r.song) throw new Error(r.errors[0]);
-  return renderSong(r.song, rate);
+  return renderSong(r.song, rate, {}, o);
 }

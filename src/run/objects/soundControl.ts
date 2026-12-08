@@ -20,12 +20,12 @@ export interface SoundHost extends RichHost {
 const CACHE_MAX = 64;
 const cache = new Map<string, Float32Array>();
 
-/** The samples of a recipe; a VB error 5 that names the problem when it is wrong. */
-export function samplesOf(recipe: string): Float32Array {
-  const key = recipe.trim().toLowerCase().replace(/\s+/g, '');
+/** The samples of a recipe (music to `loop` is exactly its length); a VB error 5 that names the problem when it is wrong. */
+export function samplesOf(recipe: string, loop = false): Float32Array {
+  const key = (loop ? 'loop|' : '') + recipe.trim().toLowerCase().replace(/\s+/g, '');
   const hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; }   // most recently used last
-  const { samples: s, error } = renderSound(recipe);
+  const { samples: s, error } = renderSound(recipe, undefined, { loop });
   if (!s) throw new VBRuntimeError(5, `Invalid procedure call or argument: ${error}`);
   cache.set(key, s);
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
@@ -77,7 +77,7 @@ export class SoundControl implements RichControl {
   /** Starts a sound; `as` is the name Stop, IsPlaying and Done use (PlayNotes: "music"), otherwise the sound itself. */
   private start(sound: VBValue, volume: VBValue | undefined, pan: VBValue | undefined, loop: boolean, as?: string): VBValue {
     const text = toStr(sound);
-    const samples = samplesOf(as === undefined ? this.recipeOf(text) : text);
+    const samples = samplesOf(as === undefined ? this.recipeOf(text) : text, loop);
     const name = as ?? text;
     const level = given(volume) ? Math.max(0, Math.min(100, toNumber(volume))) / 100 : 1;
     const max = Math.max(1, Math.min(32, Number(this.h.props.MaxVoices) || 8));

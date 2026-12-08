@@ -103,21 +103,21 @@ describe('SoundFX control', () => {
     const t = control({ Sounds: ['theme|notes:T120 L8 CEGE'] });
     t.call('PlayNotes', 'T120 C', 50, true);
     expect(t.played[0].o).toEqual({ volume: 0.5, pan: 0, loop: true });
-    expect(t.played[0].samples).toBe(samplesOf('notes:T120 C'));
+    expect(t.played[0].samples).toBe(samplesOf('notes:T120 C', true));
     expect(t.call('IsPlaying', 'music')).toBe(true);
     t.call('PlayNotes', 'notes:T120 D');   // the prefix may be given; the first song stops
     expect([t.played[0].stopped, t.played[1].o.loop]).toEqual([true, false]);
     t.call('Stop', 'music');
     expect(t.call('IsPlaying')).toBe(false);
     t.call('PlayLoop', 'theme');
-    expect(t.played[2].samples).toBe(samplesOf('notes:T120 L8 CEGE'));
+    expect(t.played[2].samples).toBe(samplesOf('notes:T120 L8 CEGE', true));
     t.call('PlayNotes', 'C');
     t.played[3].end();
     expect(t.raised).toEqual([['Done', ['music']]]);
     expect(vbError(() => t.call('PlayNotes', 'C H')).description).toMatch(/Unknown note command "H"/);
     // a ready-made song, bare or as song:, and common words for presets
     t.call('PlayNotes', 'arcade', 40, true);
-    expect(t.played.at(-1)!.samples).toBe(samplesOf('song:arcade'));
+    expect(t.played.at(-1)!.samples).toBe(samplesOf('song:arcade', true));
     t.call('Play', 'gameover');
     expect(t.played.at(-1)!.samples).toEqual(samplesOf('lose'));
     expect(vbError(() => t.call('Play', 'song:jazz')).description).toMatch(/Unknown song "jazz"/);

@@ -24,15 +24,16 @@ export function checkSound(text: string): SoundCheck {
   return { ok: !!r.spec, errors: r.errors, warnings: r.warnings };
 }
 
-/** The samples of a sound text, or the first problem when it cannot be played. */
-export function renderSound(text: string, rate = SAMPLE_RATE): { samples: Float32Array | null; error: string } {
+/** The samples of a sound text, or the first problem when it cannot be played. A `loop` of music is exactly the music's length,
+ *  its ringing tail folded onto its start. */
+export function renderSound(text: string, rate = SAMPLE_RATE, o: { loop?: boolean } = {}): { samples: Float32Array | null; error: string } {
   if (isSong(text)) {
     const s = songNotes(text);
-    return s.notes ? renderSound(`notes:${s.notes}`, rate) : { samples: null, error: s.error };
+    return s.notes ? renderSound(`notes:${s.notes}`, rate, o) : { samples: null, error: s.error };
   }
   if (isNotes(text)) {
     const r = parseNotes(text);
-    return r.song ? { samples: renderSong(r.song, rate), error: '' } : { samples: null, error: r.errors[0] };
+    return r.song ? { samples: renderSong(r.song, rate, {}, o), error: '' } : { samples: null, error: r.errors[0] };
   }
   const r = parseRecipe(text);
   if (!r.spec) return { samples: null, error: r.errors[0] };

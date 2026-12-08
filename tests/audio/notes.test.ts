@@ -109,5 +109,5 @@ test('voices with &: they play together, start at the first voice\'s tempo, and 
   expect(parseNotes('T120 CDEF & C').warnings[0]).toMatch(/^Voice 2 is 1\.50 s shorter/);
   expect(parseNotes('C & ').errors).toEqual(['Voice 2 is empty: write notes on both sides of &.']);
   expect(parseNotes('C & H').errors[0]).toMatch(/^Voice 2: Unknown note command "H"/);
-  expect(parseNotes('C&C&C&C&C').warnings[0]).toMatch(/^At most 4 voices/);
+  expect(parseNotes('C&C&C&C&C&C&C&C&C').warnings[0]).toMatch(/^At most 8 voices/);
 });
