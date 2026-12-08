@@ -259,9 +259,10 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
   let timedOut = false;
   /** The last input played (empty: none yet), to say after what the program ended. */
   let lastAction = '';
+  let watcher: Watcher | null = null;
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
-    const watcher = applied.watches.length ? new Watcher(t, applied.watches) : null;
+    watcher = applied.watches.length ? new Watcher(t, applied.watches) : null;
     watcher?.start();
     await settle(o.warmupMs ?? PROBE_WARMUP_MS);
     for (const line of probe.lines) {
@@ -311,7 +312,7 @@ export async function runProbe(project: Project, base: Backend, doc: Document, p
     const cut = out.length > MAX_REPORT_LINES ? [...out.slice(0, MAX_REPORT_LINES - 1), `... ${out.length - MAX_REPORT_LINES + 1} more lines`] : out;
     const text = cut.join('\n');
     return text.length > MAX_REPORT_CHARS ? `${text.slice(0, MAX_REPORT_CHARS - 4)}\n...` : text;
-  } finally { t.dispose(); }
+  } finally { watcher?.halt(); t.dispose(); }
 }
 
 /** The message after a probe: its report, and what to do next (`left`: probes still allowed). */

@@ -156,7 +156,6 @@ export class RunController {
   private notePrint(text: string, newline: boolean): void {
     const parts = (this.printing + text).split(/\r\n|\n|\r/);
     this.printing = newline ? '' : parts.pop() ?? '';
-    if (newline && parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
     this.printed.push(...parts.map(l => (l.length > 200 ? `${l.slice(0, 197)}...` : l)));
     if (this.printed.length > MAX_PRINTED) this.printed.splice(0, this.printed.length - MAX_PRINTED);
   }

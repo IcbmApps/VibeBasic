@@ -62,7 +62,25 @@ def('DateSerial', 3, 3, a => {
   if (!(year >= 100 && year <= 9999)) throw new VBRuntimeError(5);
   return d;
 });
-def('TimeSerial', 3, 3, a => date(dateFrom(1899, 12, 30, intArg(a[0]), intArg(a[1]), intArg(a[2])).serial));
+/**
+ * TimeSerial: arguments are Integers (Overflow outside -32768..32767). A
+ * negative total wraps to a time of day counted back from midnight, as in
+ * VB6: TimeSerial(0, -1, 0) is 11:59:00 PM (on day 0, so it shows as a time
+ * alone), and each further whole day back moves the date one day earlier.
+ */
+def('TimeSerial', 3, 3, a => {
+  const [h, n, s] = [0, 1, 2].map(i => {
+    const v = intArg(a[i]);
+    if (v < -32768 || v > 32767) throw new VBRuntimeError(6);
+    return v;
+  });
+  const total = h * 3600 + n * 60 + s;
+  if (total >= 0) return date(total / 86400);
+  const day = Math.trunc(total / 86400);
+  let rem = total - day * 86400;
+  if (rem < 0) rem += 86400;
+  return date(day - rem / 86400 + 0);
+});
 def('DateValue', 1, 1, a => (isNullV(plain(a[0])) ? Null : date(dateDay(serialOf(a[0])))));
 def('TimeValue', 1, 1, a => {
   if (isNullV(plain(a[0]))) return Null;

@@ -103,9 +103,10 @@ export async function runReport(project: Project, base: Backend, doc: Document, 
   };
   const quote = (v: string | undefined) => (v === undefined ? '?' : /^-?[\d.,]+$|^(True|False)$/i.test(v) ? v : JSON.stringify(v));
   const error = () => { const f = t.found(); return f ? `${f.error.compile ? 'compile error' : `run-time error ${f.error.number}`} (${f.error.description}) in ${f.error.procName ?? 'the declarations'}, line ${f.error.line}${f.lineValues?.length ? `; values on that line: ${f.lineValues.join('; ')}` : ''}` : undefined; };
+  let watcher: Watcher | null = null;
   try {
     try { await t.session.start(); } catch { /* an error comes through onBreak */ }
-    const watcher = applied.watches.length ? new Watcher(t, applied.watches) : null;
+    watcher = applied.watches.length ? new Watcher(t, applied.watches) : null;
     watcher?.start();
     await settle(o.warmupMs ?? REPORT_WARMUP_MS);
     const startError = error();
@@ -133,7 +134,7 @@ export async function runReport(project: Project, base: Backend, doc: Document, 
     if (watcher && !t.ended() && !t.found() && !o.signal?.aborted) await settle(o.tailMs ?? WATCH_TAIL_MS);
     await watcher?.stop();
     return { form: form.name, start, actions, startError, ended: t.ended() && !t.found(), steps, userSteps, watch: watcher?.lines() ?? [], watchBad: applied.bad, watchValues: watcher?.values() ?? [], watchChanged: !!watcher?.changed() };
-  } finally { t.dispose(); }
+  } finally { watcher?.halt(); t.dispose(); }
 }
 
 /** What the request tells the model about `r`. */

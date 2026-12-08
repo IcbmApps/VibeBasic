@@ -55,7 +55,7 @@ export class MemoryFs implements FileSystemApi {
       f = { data: new Uint8Array(0), mtime: Date.now(), readOnly: false };
       this.files.set(path, f);
     } else if (f.readOnly && (mode === 'output' || mode === 'append' || access === 'write' || access === 'readwrite')) {
-      throw err(70, 'Permission denied');
+      throw E75();   // a read-only file, as on the desktop (70 is for a file another program holds)
     }
     if (mode === 'output') { f.data = new Uint8Array(0); f.mtime = Date.now(); }
     const id = ++this.nextId;

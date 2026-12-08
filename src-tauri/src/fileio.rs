@@ -60,6 +60,19 @@ fn io_err(e: &std::io::Error, path: &Path, other: u32) -> String {
   }
 }
 
+/// An Open error as a VB error: a read-only file is 75 (Path/File access error), as in VB6; 70 (Permission denied) stays
+/// for the rest of the refusals, such as a file another program has locked (a sharing violation on Windows).
+fn open_err(e: &std::io::Error, path: &Path) -> String {
+  #[cfg(windows)]
+  if matches!(e.raw_os_error(), Some(32 | 33)) {
+    return vb(70); // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+  }
+  if e.kind() == ErrorKind::PermissionDenied && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().readonly()) {
+    return vb(75);
+  }
+  io_err(e, path, 75)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Open files
 
@@ -111,9 +124,9 @@ impl OpenFiles {
       Err(e) if e.kind() == ErrorKind::PermissionDenied && (mode == "binary" || mode == "random") && access.is_empty() => {
         let mut r = OpenOptions::new();
         r.read(true);
-        open_regular(p, &r).map_err(|e| io_err(&e, p, 75))?
+        open_regular(p, &r).map_err(|e| open_err(&e, p))?
       }
-      Err(e) => return Err(io_err(&e, p, 75)),
+      Err(e) => return Err(open_err(&e, p)),
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut g = self.0.lock().unwrap();
@@ -720,6 +733,21 @@ mod tests {
     assert!(stat(&s(&b)).unwrap().read_only);
     set_attr(&s(&b), 0).unwrap();
     assert!(!stat(&s(&b)).unwrap().read_only);
+  }
+
+  #[test]
+  fn open_for_writing_of_a_read_only_file_is_75() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("ro.txt");
+    std::fs::write(&a, "keep").unwrap();
+    set_attr(&s(&a), 1).unwrap();
+    let files = OpenFiles::default();
+    for (mode, access) in [("output", ""), ("append", ""), ("binary", "write"), ("random", "readwrite")] {
+      assert_eq!(files.open(&s(&a), mode, access).unwrap_err(), "75|Path/File access error", "{mode} {access}");
+    }
+    assert!(files.open(&s(&a), "binary", "").is_ok());   // falls back to reading
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "keep");
+    set_attr(&s(&a), 0).unwrap();
   }
 
   #[test]

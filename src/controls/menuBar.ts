@@ -359,7 +359,7 @@ export function createMenuBar(doc: Document, mode: 'design' | 'run', host: MenuB
     const walk = (nodes: MenuNode[], ok: boolean): MenuNode | null => {
       for (const n of nodes) {
         const on = ok && enabled(n.def);
-        if (on && visibleDef(n.def) && !isSep(n.def) && !n.children.length && shortcutMatches(Number(n.def.props.Shortcut) || 0, e)) return n;
+        if (on && visibleDef(n.def) && !isSep(n.def) && !opens(n) && shortcutMatches(Number(n.def.props.Shortcut) || 0, e)) return n;
         const f = walk(n.children, on);
         if (f) return f;
       }

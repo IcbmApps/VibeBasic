@@ -6,6 +6,7 @@ import { optInt } from '../../lang/builtins/util';
 import { Empty, Nothing, coerce, toStr, type VBValue } from '../../lang/values';
 import { MOUSE_POINTERS } from '../../controls/cursor';
 import { DEFAULT_VERSION, type PictureRef, type VersionInfo } from '../../model/types';
+import { FONT_NAMES } from '../../ide/propertyEditors';
 
 /** Any picture value carries its asset reference; `null` is an empty picture (`LoadPicture("")`). */
 export interface HasPictureRef { pictureRef: PictureRef | null }
@@ -30,9 +31,9 @@ export class PictureObject implements VBObject, HasPictureRef {
 export const PICTURE_MEMBERS: readonly string[] = ['handle'];
 /** Every member App answers (lower case). */
 export const APP_MEMBERS: readonly string[] = ['title', 'path', 'exename', 'previnstance', 'major', 'minor', 'revision', 'comments', 'companyname',
-  'filedescription', 'legalcopyright', 'legaltrademarks', 'productname', 'logevent'];
+  'filedescription', 'legalcopyright', 'legaltrademarks', 'productname', 'helpfile', 'taskvisible', 'logevent'];
 /** Every member Screen answers (lower case). */
-export const SCREEN_MEMBERS: readonly string[] = ['width', 'height', 'mousepointer', 'mouseicon', 'activeform', 'activecontrol', 'twipsperpixelx', 'twipsperpixely'];
+export const SCREEN_MEMBERS: readonly string[] = ['width', 'height', 'mousepointer', 'mouseicon', 'activeform', 'activecontrol', 'twipsperpixelx', 'twipsperpixely', 'fontcount', 'fonts'];
 
 /** A tiny read/write property bag; names are case-insensitive, `readOnly` ones give 383. */
 abstract class PropObject implements VBObject {
@@ -80,10 +81,16 @@ export class AppObject extends PropObject {
   title: string;
   /** App.PrevInstance; the session sets it before the program starts. */
   prevInstance = false;
+  private helpFile = '';
+  private taskVisible = true;
   constructor(private info: AppInfo) {
     super();
     this.title = info.title;
-    this.setters = { title: v => { this.title = toStr(v); } };
+    this.setters = {
+      title: v => { this.title = toStr(v); },
+      helpfile: v => { this.helpFile = toStr(v); },
+      taskvisible: v => { this.taskVisible = coerce(v, 'Boolean') as boolean; },
+    };
   }
   protected props(): Record<string, () => VBValue> {
     const v = this.info.version ?? DEFAULT_VERSION;
@@ -92,6 +99,7 @@ export class AppObject extends PropObject {
       major: () => v.major, minor: () => v.minor, revision: () => v.revision,
       comments: () => v.comments ?? '', companyname: () => v.companyName ?? '', filedescription: () => v.fileDescription ?? '',
       legalcopyright: () => v.legalCopyright ?? '', legaltrademarks: () => v.legalTrademarks ?? '', productname: () => v.productName ?? '',
+      helpfile: () => this.helpFile, taskvisible: () => this.taskVisible,
     };
   }
   override hasMember(name: string): boolean { return name.toLowerCase() === 'logevent' || super.hasMember(name); }
@@ -134,6 +142,16 @@ export class ScreenObject extends PropObject {
       activeform: () => this.active.form(), activecontrol: () => this.active.control(),
       // a CSS px is 15 twips everywhere the run time converts (forms, drawing, Printer.TwipsPerPixelX)
       twipsperpixelx: () => 15, twipsperpixely: () => 15,
+      fontcount: () => FONT_NAMES.length, fonts: () => { throw new VBRuntimeError(450); },
     };
+  }
+  override peekMember(name: string): VBValue | undefined { return name.toLowerCase() === 'fonts' ? undefined : super.peekMember(name); }
+  /** Fonts(i): the names of the fonts the font dialog offers, 0 to FontCount - 1. */
+  override getMember(name: string, args: VBValue[]): VBValue {
+    if (name.toLowerCase() !== 'fonts') return super.getMember(name, args);
+    if (args.length !== 1) throw new VBRuntimeError(450);
+    const i = Math.trunc(Number(coerce(args[0], 'Long')));
+    if (i < 0 || i >= FONT_NAMES.length) throw new VBRuntimeError(381);
+    return FONT_NAMES[i];
   }
 }

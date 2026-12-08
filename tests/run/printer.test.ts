@@ -64,6 +64,21 @@ test('NewPage makes a second page; EndDoc hands both to the print backend and st
   expect(job).toMatchObject({ copies: 1, paperSize: 9, title: 'Project1' });
 });
 
+test('Print with CurrentY past the bottom starts a new page; a multi-line text crossing the bottom goes on over the next page', async () => {
+  await run([
+    'Printer.Print "a"',
+    'Printer.CurrentY = Printer.ScaleHeight + 100',
+    'Printer.Print "b"',
+    'Debug.Print Printer.Page',
+    'Printer.CurrentY = Printer.ScaleHeight - Printer.TextHeight("X") * 1.5',
+    'Printer.Print "c" & vbCrLf & "d" & vbCrLf & "e"',
+    'Debug.Print Printer.Page; Printer.CurrentY = Printer.TextHeight("X") * 2',
+    'Printer.EndDoc'].join('\n'));
+  expect(out).toEqual([' 2 ', ' 3 True']);
+  const job = host.jobs[0];
+  expect(job.pages.map((_, i) => ops(job, i).map(o => o.t).join(''))).toEqual(['a', 'bc', 'de']);
+});
+
 test('KillDoc throws the pages away: the next EndDoc prints nothing', async () => {
   await run('Printer.Print "gone"\nPrinter.NewPage\nPrinter.KillDoc\nPrinter.EndDoc\nDebug.Print Printer.Page');
   expect(host.jobs).toHaveLength(0);

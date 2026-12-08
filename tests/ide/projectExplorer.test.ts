@@ -162,6 +162,18 @@ test('project properties: invalid name rejected, valid change is one undo step',
   expect(ide.project).toMatchObject({ name: 'Project1', title: '' });
 });
 
+test('project properties: a project name a form has is refused (VB6)', async () => {
+  addForm(ide);
+  const p = showProjectProperties(ide);
+  inputs()[0].value = ide.project.forms[0].name.toUpperCase();
+  press('OK');
+  await flush();
+  expect(box.mock.calls[0][1]).toMatchObject({ prompt: 'Name conflicts with existing module, project, or object library' });
+  press('Cancel');
+  await p;
+  expect(ide.project.name).toBe('Project1');
+});
+
 test('project properties: Startup Object Sub Main and the Make tab fields, one undo step', async () => {
   const p = showProjectProperties(ide);
   const row = (label: string) => [...document.querySelectorAll<HTMLElement>('.dlg98 .dlgform98-row')].find(r => r.firstElementChild?.textContent === label)!;

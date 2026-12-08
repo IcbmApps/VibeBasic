@@ -101,7 +101,9 @@ export const vbEnter: Command = view => {
   if (!what) return insertNewlineKeepIndent(view);
   const ind = /^\s*/.exec(st.doc.line(a).text)![0];
   const body = ind + (ind.includes('\t') ? '\t' : UNIT);
-  const closer = what === 'open' ? blocksOf(st).unclosed.get(a) : undefined;
+  const unclosed = what === 'open' ? blocksOf(st).unclosed.get(a) : undefined;
+  // an If / Select Case that lost its End line keeps its Else / Case lines inside: no End line right under the header
+  const closer = unclosed && !hasContinuation(st, line.number, ind.length, unclosed) ? unclosed : undefined;
   const insert = `\n${body}` + (closer ? `\n${ind}${closer}` : '');
   view.dispatch({
     changes: { from: sel.head, to: line.to, insert },
@@ -110,6 +112,27 @@ export const vbEnter: Command = view => {
   });
   return true;
 };
+
+/**
+ * Whether the lines after line `after` hold an Else / ElseIf (for `End If`) or a Case (for `End Select`) of the block that
+ * line opens: before a line indented less than `indent`, outside nested blocks.
+ */
+function hasContinuation(st: EditorState, after: number, indent: number, closer: string): boolean {
+  const want = /^End\s*If$/i.test(closer) ? 'mid' : /^End\s+Select$/i.test(closer) ? 'case' : null;
+  if (!want) return false;
+  let depth = 0;
+  for (let n = after + 1; n <= st.doc.lines; n++) {
+    const t = st.doc.line(n).text;
+    if (!t.trim()) continue;
+    if (/^\s*/.exec(t)![0].length < indent) return false;
+    for (const e of classifyLine(t).evs) {
+      if (e.op === 'open') depth++;
+      else if (e.op === 'close') { depth -= e.n; if (depth < 0) return false; }
+      else if (depth === 0 && e.op === want && !(e.op === 'mid' && e.pp)) return true;
+    }
+  }
+  return false;
+}
 
 /** Tab: spaces to the next 4-column stop (VB6); with a selection, indents the selected lines. */
 export const vbTab: Command = view => {

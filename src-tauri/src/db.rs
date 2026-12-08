@@ -104,8 +104,9 @@ fn sql_err(e: &rusqlite::Error) -> String {
   }
 }
 
-fn to_sql(v: &Value) -> SqlValue {
-  match v {
+/// A parameter as SQLite sees it. A blob whose base64 does not decode is DAO's 3421 rather than an empty blob.
+fn to_sql(v: &Value) -> Result<SqlValue, String> {
+  Ok(match v {
     Value::Null => SqlValue::Null,
     Value::Bool(b) => SqlValue::Integer(*b as i64),
     Value::Number(n) => match n.as_i64() {
@@ -114,11 +115,11 @@ fn to_sql(v: &Value) -> SqlValue {
     },
     Value::String(s) => SqlValue::Text(s.clone()),
     Value::Object(o) => match o.get("blob").and_then(|b| b.as_str()) {
-      Some(b) => SqlValue::Blob(B64.decode(b.as_bytes()).unwrap_or_default()),
+      Some(b) => SqlValue::Blob(B64.decode(b.as_bytes()).map_err(|_| err(3421, "Data type conversion error."))?),
       None => SqlValue::Null,
     },
     Value::Array(_) => SqlValue::Null,
-  }
+  })
 }
 
 fn from_sql(v: ValueRef<'_>) -> Value {
@@ -223,7 +224,7 @@ impl Databases {
         .map(|col| (col.name().to_string(), col.decl_type().unwrap_or("").to_string()))
         .unzip();
       let n = columns.len();
-      let args: Vec<SqlValue> = params.iter().map(to_sql).collect();
+      let args: Vec<SqlValue> = params.iter().map(to_sql).collect::<Result<_, _>>()?;
       let mut rows = st.query(rusqlite::params_from_iter(args.iter())).map_err(|e| sql_err(&e))?;
       let mut out = Vec::new();
       let mut bytes = 0usize;
@@ -259,7 +260,7 @@ impl Databases {
         c.execute_batch(sql).map_err(|e| sql_err(&e))?;
         c.changes()
       } else {
-        let args: Vec<SqlValue> = params.iter().map(to_sql).collect();
+        let args: Vec<SqlValue> = params.iter().map(to_sql).collect::<Result<_, _>>()?;
         c.execute(sql, rusqlite::params_from_iter(args.iter())).map_err(|e| sql_err(&e))? as u64
       };
       let rows_affected = if c.total_changes() == before { 0 } else { rows_affected };
@@ -343,6 +344,18 @@ pub async fn db_reset(dbs: State<'_, Databases>) -> Result<(), String> {
 mod tests {
   use super::*;
   use serde_json::json;
+
+  #[test]
+  fn a_blob_parameter_with_bad_base64_is_an_error_not_an_empty_blob() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.db").to_string_lossy().to_string();
+    let dbs = Databases::default();
+    let id = dbs.open(&path).unwrap();
+    dbs.execute(id, "CREATE TABLE T (b BLOB)", &[]).unwrap();
+    assert_eq!(dbs.execute(id, "INSERT INTO T VALUES (?)", &[json!({"blob": "not base64!"})]).unwrap_err(), "3421|Data type conversion error.");
+    assert_eq!(dbs.query(id, "SELECT * FROM T WHERE b = ?", &[json!({"blob": "@@"})]).unwrap_err(), "3421|Data type conversion error.");
+    assert_eq!(dbs.query(id, "SELECT COUNT(*) FROM T", &[]).unwrap().rows, vec![vec![json!(0)]]);
+  }
 
   #[test]
   fn rows_affected_is_zero_for_statements_that_change_no_rows() {

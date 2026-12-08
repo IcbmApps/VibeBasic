@@ -95,6 +95,10 @@ fn bad_state() -> String {
   "40006|Wrong protocol or connection state for the requested transaction or request".to_string()
 }
 
+fn invalid_op() -> String {
+  "40020|Invalid operation at current state".to_string()
+}
+
 fn host_not_found() -> String {
   "11001|Authoritative answer: Host not found".to_string()
 }
@@ -315,7 +319,14 @@ impl Sockets {
   }
 
   /// Accept requestID: the waiting connection becomes socket `id`.
+  /// Socket `id` must be closed (State sckClosed), as in VB6: Accept into a listener or a connection is 40020.
   pub async fn accept(&self, id: u32, request_id: u32, emit: Emit) -> Result<SocketInfo, String> {
+    {
+      let g = self.0.lock().unwrap();
+      if g.socks.contains_key(&id) || g.opening.contains_key(&id) {
+        return Err(invalid_op());
+      }
+    }
     let ticket = self.begin(id);
     let stream = {
       let mut g = self.0.lock().unwrap();
@@ -563,6 +574,15 @@ mod tests {
     let a = s.accept(3, request_id, emit.clone()).await.unwrap();
     assert_eq!(a.remote_port, c.local_port);
     assert!(s.accept(4, request_id, emit.clone()).await.unwrap_err().starts_with("40006|"));   // taken
+    // Accept into a socket that is not closed (the listener, a connection) is 40020 and leaves it as it was
+    let c2 = s.connect(5, "127.0.0.1", info.local_port, emit.clone()).await.unwrap();
+    let SockEvent::ConnectionRequest { id: 1, request_id: r2, .. } = next(&mut rx).await else { panic!("no ConnectionRequest") };
+    assert_eq!(s.accept(1, r2, emit.clone()).await.unwrap_err(), "40020|Invalid operation at current state");
+    assert_eq!(s.accept(3, r2, emit.clone()).await.unwrap_err(), "40020|Invalid operation at current state");
+    assert_eq!(s.accept(6, r2, emit.clone()).await.unwrap().remote_port, c2.local_port);
+    s.close(5);
+    assert_eq!(next(&mut rx).await, SockEvent::Close { id: 6 });
+    s.close(6);
     s.send(2, b"hello", "", 0).await.unwrap();
     let (id, got) = text(&next(&mut rx).await);
     assert_eq!((id, got.as_str()), (3, "hello"));

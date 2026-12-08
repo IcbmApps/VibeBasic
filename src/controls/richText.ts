@@ -206,6 +206,24 @@ export function formatAt(runs: Run[], start: number, length: number): RtfPatch {
   return runs.length ? runs[runs.length - 1].fmt : {};
 }
 
+/** The format keys whose effective value (`base` changed by each run) differs across the characters [start, start + length):
+ *  VB6's SelBold ... give Null for them. Empty for an insertion point. */
+export function mixedFormat(runs: Run[], start: number, length: number, base: RtfFormat): Set<keyof RtfFormat> {
+  const out = new Set<keyof RtfFormat>();
+  if (length <= 0) return out;
+  const end = start + length;
+  let pos = 0, first: RtfFormat | null = null;
+  for (const r of runs) {
+    const s = pos;
+    pos += r.text.length;
+    if (pos <= start || s >= end || r.text.length === 0) continue;
+    const f = { ...base, ...r.fmt };
+    if (!first) { first = f; continue; }
+    for (const k of RTF_KEYS) if (f[k] !== first[k]) out.add(k);
+  }
+  return out;
+}
+
 /** Sets `patch` on the characters [start, start + length). */
 export function formatRange(runs: Run[], start: number, length: number, patch: RtfPatch): Run[] {
   const end = start + length;

@@ -8,7 +8,7 @@ import type { GraphicsCall, OutSlot, VBObject } from '../../lang/host';
 import { VBRuntimeError } from '../../lang/errors';
 import { Empty, Nothing, Null, NullT, coerce, isDate, isObject, toBool, toStr, type VBDate, type VBRef, type VBValue } from '../../lang/values';
 import { CONTROL_TYPES, FONT_ALIASES, getPropDef, type PropDef } from '../../model/controls';
-import { adjustParas, decodeParas, decodeRuns, encodeParas, encodeRuns, formatAt, formatParas, formatRange, isDefaultPara, paraIndexAt, paraSpan, replaceRange, replaceRuns, runsBetween, runsText, trimParas, type ParaFmt, type Paras, type RtfFormat, type RtfPatch, type Run } from '../../controls/richText';
+import { adjustParas, decodeParas, decodeRuns, encodeParas, encodeRuns, formatAt, formatParas, formatRange, isDefaultPara, mixedFormat, paraIndexAt, paraSpan, replaceRange, replaceRuns, runsBetween, runsText, trimParas, type ParaFmt, type Paras, type RtfFormat, type RtfPatch, type Run } from '../../controls/richText';
 import { fromRtf, toRtf, type RtfDoc } from './rtf';
 import { findText, lineFromChar, RTF_NO_HIGHLIGHT, spanText, upToText } from './richOps';
 import { decode1252, decodeText, encode1252 } from '../../lang/fileio/textFormat';
@@ -134,6 +134,8 @@ const DATA_REFS = new Set(['DataSource', 'RowSource']);
 const strProp = (v: PropValue | undefined): string => (typeof v === 'string' ? v : '');
 
 /** RichTextBox: the props that go to the window in order, as RtfOps (see send). */
+/** RichTextBox: the Sel<Format> properties and the format key each reads. */
+const RTF_SEL_FMT: Record<string, keyof RtfFormat> = { SelBold: 'bold', SelItalic: 'italic', SelUnderline: 'underline', SelStrikeThru: 'strike', SelColor: 'color', SelFontName: 'fontName', SelFontSize: 'fontSize' };
 const RTF_OP_PROPS = new Set(['Text', 'Runs', 'Paras', 'SelStart', 'SelLength', 'SelBold', 'SelItalic', 'SelUnderline', 'SelStrikeThru', 'SelColor', 'SelFontName', 'SelFontSize']);
 /** RichTextBox methods that return a value (`pos = RichTextBox1.Find("x")`). */
 const RTF_FUNCTIONS = new Set(['find', 'getlinefromchar']);
@@ -995,6 +997,8 @@ export class ControlObject implements VBObject, DataConsumer {
     }
     const fa = this.fontPart(pd.name);
     if (fa) return (this.props.Font as FontValue)[fa] ?? false;
+    if (this.def.type === 'RichTextBox' && RTF_SEL_FMT[pd.name]   // VB6: Null over a selection whose characters differ in that format
+      && mixedFormat(this.runs, Number(this.props.SelStart), Number(this.props.SelLength), this.baseFormat()).has(RTF_SEL_FMT[pd.name])) return Null;
     const v = this.read(pd);
     if (GEOMETRY[pd.name] && typeof v === 'number') return this.toScale(pd.name, v);
     if (pd.kind === 'font') return new FontObject(() => this.props.Font as FontValue, f => this.write(this.propDef('Font'), f));
@@ -1052,7 +1056,9 @@ export class ControlObject implements VBObject, DataConsumer {
     if (this.grid && this.gridSet(name.toLowerCase(), args, value)) return;
     if (this.grid && (pd.name === 'Row' || pd.name === 'Col')) {
       const n = num(this.plain(value));
-      if (n < 0 || n >= (pd.name === 'Row' ? this.grid.rows : this.grid.cols)) throw new VBRuntimeError(380);
+      if (n < 0 || n >= (pd.name === 'Row' ? this.grid.rows : this.grid.cols)) {   // MSFlexGrid's own errors, not 380
+        throw pd.name === 'Row' ? new VBRuntimeError(30009, 'Invalid Row value') : new VBRuntimeError(30010, 'Invalid Col value');
+      }
     }
     if (pd.kind === 'list') {
       if (args.length !== 1) throw new VBRuntimeError(450);

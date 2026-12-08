@@ -254,3 +254,12 @@ test('F8 in design starts and breaks in Form_Load; stepping stays armed for the 
   await until(() => ide.mode === 'break');
   expect(w.win.el.querySelector('.cm-line.cm-vb-break')!.textContent).toBe('  c = 3');
 });
+
+test('the Debug.Print lines kept for Ask AI About This Run keep an intentional blank line', () => {
+  const rc = { printing: '', printed: [] as string[] };
+  const note = (RunController.prototype as unknown as { notePrint(this: typeof rc, t: string, nl: boolean): void }).notePrint;
+  note.call(rc, 'a\r\n', true);   // Debug.Print "a" & vbCrLf
+  note.call(rc, '', true);
+  note.call(rc, 'b', true);
+  expect(rc.printed).toEqual(['a', '', '', 'b']);
+});

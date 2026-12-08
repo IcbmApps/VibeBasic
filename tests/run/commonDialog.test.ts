@@ -125,6 +125,20 @@ test('RichTextBox: SelBold formats the selection only; Text stays plain; a forma
   expect(r.out.join('')).toBe('hello world!|FalseTrue');
 });
 
+test('RichTextBox: SelBold / SelFontSize over a selection with mixed formats are Null (VB6), a uniform part gives its value', async () => {
+  const r = await run([
+    'Private Sub Form_Load()',
+    '  RichTextBox1.Text = "hello world"',
+    '  RichTextBox1.SelStart = 0: RichTextBox1.SelLength = 5',
+    '  RichTextBox1.SelBold = True',
+    '  RichTextBox1.SelStart = 0: RichTextBox1.SelLength = 11',
+    '  Debug.Print IsNull(RichTextBox1.SelBold); IsNull(RichTextBox1.SelItalic); IsNull(RichTextBox1.SelFontSize)',
+    '  RichTextBox1.SelStart = 1: RichTextBox1.SelLength = 3',
+    '  Debug.Print RichTextBox1.SelBold',
+    'End Sub'].join('\n'), [['RichTextBox', 'RichTextBox1']], { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() });
+  expect(r.out.join('')).toBe('TrueFalseFalseTrue');
+});
+
 test('RichTextBox: typing raises Change with the plain Text; moving the selection raises SelChange and updates SelStart / SelLength', async () => {
   const r = await run([
     'Private Sub RichTextBox1_Change()',

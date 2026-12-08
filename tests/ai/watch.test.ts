@@ -105,3 +105,15 @@ test('more than 8 watched expressions: the rest is named in the report', async (
   expect(r.watch).toHaveLength(8);
   expect(runReportText(r)).toContain('Not watched: only 8 expressions are watched; left out: gSpeed + 8.');
 });
+
+test('Watcher.halt stops the sampling timer at once', async () => {
+  const { Watcher } = await import('../../src/ai/watch');
+  let reads = 0;
+  const t = { ended: () => false, found: () => null, session: { immediate: async () => { reads++; return '1'; } } };
+  const w = new Watcher(t as never, [{ expr: 'x', command: '? x' }], 5);
+  w.start();
+  w.halt();
+  const after = reads;
+  await new Promise(r => setTimeout(r, 30));
+  expect(reads).toBe(after);
+});

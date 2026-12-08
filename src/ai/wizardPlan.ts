@@ -88,7 +88,28 @@ export function jsonOf(reply: string): unknown {
   const fence = /```json\s*\n([\s\S]*?)```/i.exec(text) ?? /```\s*\n([\s\S]*?)```/.exec(text);
   const body = fence && fence[1].includes('{') ? fence[1] : text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
   if (!body.trim()) throw new Error('no JSON object');
-  return JSON.parse(body);
+  try { return JSON.parse(body); } catch (e) {
+    // a string value holding ``` ends the fence early: the object from its first brace to the brace that closes it
+    const start = fence ? text.indexOf('{', fence.index) : -1;
+    const whole = start >= 0 ? balancedObject(text, start) : null;
+    if (whole === null) throw e;
+    try { return JSON.parse(whole); } catch { throw e; }
+  }
+}
+
+/** The JSON object that starts at the brace at `start`, to its matching closing brace (braces in strings do not count). */
+function balancedObject(text: string, start: number): string | null {
+  let depth = 0, inString = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return text.slice(start, i + 1);
+  }
+  return null;
 }
 
 /**

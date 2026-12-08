@@ -5,7 +5,7 @@
 // A page starts with its first drawing; NewPage ends the current page (an empty one too) and the next drawing starts another, so
 // EndDoc never prints a trailing empty page. Print that would go past the bottom of the page starts a new page first, as in VB6.
 
-import type { GraphicsCall, VBObject } from '../../lang/host';
+import type { GraphicsCall, PrintPiece, VBObject } from '../../lang/host';
 import { VBRuntimeError } from '../../lang/errors';
 import { Empty, coerce, isObject, toBool, toNumber, toStr, type VBValue } from '../../lang/values';
 import type { FontValue, PictureRef, PropValue } from '../../model/types';
@@ -190,11 +190,30 @@ export class PrinterObject implements VBObject {
   }
 
   graphics(call: GraphicsCall): void {
-    if (call.method === 'print' && this.cur) {   // past the bottom of the page: the text goes on the next one
-      const y = Number(this.props.CurrentY), top = Number(this.surface.get('ScaleTop')), sh = Number(this.surface.get('ScaleHeight'));
-      if (sh > 0 && y > top && y + this.surface.textHeight('X') > top + sh) this.newPage();
+    if (call.method !== 'print') { this.surface.graphics(call); return; }
+    // line by line, so that a text of several lines that reaches the bottom goes on over the next page
+    const lines: PrintPiece[][] = [[]];
+    for (const piece of call.pieces) {
+      if (typeof piece !== 'string') { lines[lines.length - 1].push(piece); continue; }
+      piece.split(/\r\n|\r|\n/).forEach((part, i) => {
+        if (i > 0) lines.push([]);
+        if (part !== '') lines[lines.length - 1].push(part);
+      });
     }
-    this.surface.graphics(call);
+    lines.forEach((pieces, i) => {
+      const newline = i < lines.length - 1 || call.newline;
+      if (!pieces.length && !newline) return;   // nothing after the last line break
+      this.pageBreakIfFull();
+      this.surface.graphics({ method: 'print', pieces, newline });
+    });
+  }
+
+  /** Print past the bottom of the page: the text goes on the next one (on a page with nothing on it yet, at its top). */
+  private pageBreakIfFull(): void {
+    const y = Number(this.props.CurrentY), top = Number(this.surface.get('ScaleTop')), sh = Number(this.surface.get('ScaleHeight'));
+    if (!(sh > 0 && y > top && y + this.surface.textHeight('X') > top + sh)) return;
+    if (this.cur) this.newPage();
+    else { this.props.CurrentX = 0; this.props.CurrentY = 0; }
   }
 
   private newPage(): void {

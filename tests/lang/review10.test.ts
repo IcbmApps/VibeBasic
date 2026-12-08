@@ -44,3 +44,18 @@ test('a Collection index rounds like VB (banker\'s rounding)', async () => {
 c.Add "a": c.Add "b"
 Debug.Print c(2.5); c(1.5)`)).toEqual(['bb']);
 });
+
+test('TimeSerial with a negative total wraps to the time of day before midnight', async () => {
+  expect(await run(`Debug.Print TimeSerial(0, -1, 0); Hour(TimeSerial(0, -1, 0)); Minute(TimeSerial(0, -1, 0))
+Debug.Print TimeSerial(-24, 0, 0); " "; TimeSerial(25, 0, 0)`)).toEqual(['11:59:00 PM 23  59 ', '12/29/1899 12/31/1899 1:00:00 AM']);
+});
+
+test('TimeSerial with an argument past the Integer range is Overflow', async () => {
+  expect(await run(`On Error Resume Next
+Debug.Print TimeSerial(0, 32768, 0)
+Debug.Print Err.Number`)).toEqual([' 6 ']);
+});
+
+test('\\ and Mod with a Decimal operand give a Long', async () => {
+  expect(await run(`Debug.Print TypeName(CDec(10) Mod 3); " "; TypeName(CDec(10) \\ 3); " "; TypeName(10 Mod 3)`)).toEqual(['Long Long Integer']);
+});

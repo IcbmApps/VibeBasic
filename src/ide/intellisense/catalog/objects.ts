@@ -319,6 +319,8 @@ p FileDescription > String: The file description in the version information.
 p LegalCopyright > String: The copyright text in the version information.
 p LegalTrademarks > String: The trademarks text in the version information.
 p ProductName > String: The product name in the version information.
+p HelpFile > String: The help file of the program; empty unless the program sets it.
+p TaskVisible > Boolean: Whether the program shows in the task list (True unless the program sets it).
 m LogEvent(LogBuffer:String, [EventType:Long=vbLogEventTypeInformation@log-event]): Writes a line to the program's log file.
 `);
 
@@ -331,6 +333,8 @@ p ActiveForm: The form that was activated last.
 p ActiveControl: The control that has the focus.
 p TwipsPerPixelX > Long: How many twips one pixel is across (15).
 p TwipsPerPixelY > Long: How many twips one pixel is down (15).
+p FontCount > Long: The number of fonts in Fonts.
+p Fonts(Index:Long) > String: The name of a font the program can use, 0 to FontCount - 1.
 `);
 
 const CLIPBOARD = type('Clipboard', 'The system clipboard; it holds text only.', `

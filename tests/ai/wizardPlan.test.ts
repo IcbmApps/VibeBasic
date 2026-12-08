@@ -301,3 +301,8 @@ test('jsonOf finds the ```json fence after another code block', async () => {
   expect(jsonOf('Plan:\n```vb\nx = 1\n```\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
   expect(jsonOf('```vb\nx = 1\n```\nThen {"b":2}')).toEqual({ b: 2 });
 });
+
+test('jsonOf reads a fenced object whose string holds ``` (brace matching that skips strings)', async () => {
+  const { jsonOf } = await import('../../src/ai/wizardPlan');
+  expect(jsonOf('```json\n{"code":"```vb\\nx = \\"}\\"\\n```","n":1}\n```')).toEqual({ code: '```vb\nx = "}"\n```', n: 1 });
+});

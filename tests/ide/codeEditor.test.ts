@@ -155,6 +155,18 @@ test('Enter after Sub inserts End Sub; after If indents and adds End If; an exis
   expect(cw.getSource()).toBe('Sub X()\n    \nEnd Sub');
 });
 
+test('Enter on an If / Select Case header that lost its End line does not put the End line above its Else / Case', () => {
+  set('If a Then\n    x = 1\nElse\n    x = 2', 9);
+  vbEnter(view);
+  expect(cw.getSource()).toBe('If a Then\n    \n    x = 1\nElse\n    x = 2');
+  set('Select Case k\nCase 1\n    x = 1', 13);
+  vbEnter(view);
+  expect(cw.getSource()).toBe('Select Case k\n    \nCase 1\n    x = 1');
+  set('If a Then\nIf b Then\n    y = 1\nElse\n    y = 2\nEnd If', 9);   // the Else of another block: End If as before
+  vbEnter(view);
+  expect(cw.getSource()).toBe('If a Then\n    \nEnd If\nIf b Then\n    y = 1\nElse\n    y = 2\nEnd If');
+});
+
 test('pretty listing capitalises keywords and types on leaving a line', () => {
   set('dim x as integer\n', 3);
   cw.gotoLine(2);

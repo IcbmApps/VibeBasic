@@ -141,6 +141,9 @@ function binaryType(f: Frame, e: BinaryExpr): StaticType {
   const a = staticType(f, e.left);
   const b = staticType(f, e.right);
   if (op === '-' && a === 'Date' && b === 'Date') return 'Double';
+  // `\` and Mod round a Decimal operand to a Long, like Single/Double/Currency
+  if ((op === '\\' || op === 'mod') && (a === 'Decimal' || b === 'Decimal')
+    && (NUMERIC.has(a) || a === 'Decimal') && (NUMERIC.has(b) || b === 'Decimal')) return 'Long';
   if (!NUMERIC.has(a) || !NUMERIC.has(b)) return V;
   switch (op) {
     case '+': case '-': case '*': return wider(a, b);

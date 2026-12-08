@@ -201,7 +201,11 @@ function generalTab(ide: IdeState): DialogTab {
   return {
     label: 'General',
     content: h('div', { class: 'dlgform98' }, field('Project Name:', name), field('Startup Object:', startup.el), field('Application Title:', title)),
-    validate: () => (validateName(name.value) ? null : 'Invalid property value'),
+    validate: () => {
+      if (!validateName(name.value)) return 'Invalid property value';
+      const lower = name.value.toLowerCase();   // VB6 refuses a project name a form or module has
+      return [...p.forms, ...p.modules].some(m => m.name.toLowerCase() === lower) ? 'Name conflicts with existing module, project, or object library' : null;
+    },
     commands: () => {
       const cmds: Command[] = [];
       if (name.value !== p.name) cmds.push(setProjectFieldCmd('name', name.value));

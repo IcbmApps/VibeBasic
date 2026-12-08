@@ -107,7 +107,7 @@ export function typeChar(slots: readonly MaskSlot[], text: string, prompt: strin
 /** Backspace: empties the selection, or the entry before the insertion point. */
 export function backspace(slots: readonly MaskSlot[], text: string, prompt: string, pos: number, selLength: number): TypeResult {
   if (selLength > 0) return { text: clearRange(slots, text, prompt, pos, pos + selLength), caret: pos };
-  let i = pos - 1;
+  let i = Math.min(pos, slots.length) - 1;   // a caret past the mask (text longer than it) is at its end
   while (i >= 0 && slots[i].lit) i--;
   if (i < 0) return { text, caret: pos };
   return { text: setAt(text, i, prompt), caret: i };

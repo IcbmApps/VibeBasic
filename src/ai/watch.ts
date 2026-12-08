@@ -62,10 +62,14 @@ export class Watcher {
   }
   /** Notes that `label` (an input) was played now. */
   mark(label: string): void { this.marks.push({ ms: Date.now() - this.t0, label }); }
-  /** Stops sampling, after one last sample. */
-  async stop(): Promise<void> {
+  /** Stops sampling at once, without a last sample (for cleanup when the run throws). */
+  halt(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+  /** Stops sampling, after one last sample. */
+  async stop(): Promise<void> {
+    this.halt();
     while (this.busy) await new Promise(r => setTimeout(r, 5));
     await this.sample();
   }

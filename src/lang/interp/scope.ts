@@ -17,6 +17,8 @@ export function lc(name: string): string {
   let k = LOWER.get(name);
   if (k === undefined) {
     k = name.toLowerCase();
+    // Bounded: names built at run time (CallByName, ...) must not grow it forever.
+    if (LOWER.size >= 4096) LOWER.clear();
     LOWER.set(name, k);
   }
   return k;

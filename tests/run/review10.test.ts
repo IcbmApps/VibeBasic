@@ -51,6 +51,17 @@ test('Screen.TwipsPerPixelX / Y are 15 and read-only', async () => {
   expect(out).toEqual([' 15  15 ', ' 383 ']);
 });
 
+test('Screen.FontCount / Fonts(i) list the known fonts; App.HelpFile and App.TaskVisible read and write', async () => {
+  const out = await run([
+    'On Error Resume Next',
+    'Debug.Print Screen.FontCount > 0; Screen.Fonts(0); Screen.Fonts(Screen.FontCount - 1) <> ""',
+    'x = Screen.Fonts(Screen.FontCount): Debug.Print Err.Number: Err.Clear',
+    'Debug.Print App.HelpFile & "|"; App.TaskVisible',
+    'App.HelpFile = "a.chm": App.TaskVisible = False',
+    'Debug.Print App.HelpFile; App.TaskVisible'].join('\n'));
+  expect(out).toEqual(['TrueMS Sans SerifTrue', ' 381 ', '|True', 'a.chmFalse']);
+});
+
 test('the inline Print Preview closed while its pages are drawn: no error, nothing left on screen', async () => {
   const host = new InlineFormHost(container);
   const job = { title: 'T', device: '', copies: 1, paperSize: 9, pages: [{ paperW: 794, paperH: 1123, left: 24, top: 24, w: 746, h: 1075, ops: [] }] };

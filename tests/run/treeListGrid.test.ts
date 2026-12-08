@@ -161,6 +161,17 @@ describe('MSFlexGrid', () => {
     expect(td[4].textContent).toBe('Ann'); expect(td[4].classList.contains('fixed')).toBe(false);
     expect(r.el('MSFlexGrid1').querySelectorAll('col')[1].style.width).toBe('133px');
   });
+  test('Row / Col out of range give MSFlexGrid\'s 30009 / 30010, not 380', async () => {
+    const r = await run([
+      'Private Sub Form_Load()',
+      '  MSFlexGrid1.Rows = 3: MSFlexGrid1.Cols = 3',
+      '  On Error Resume Next',
+      '  MSFlexGrid1.Row = 3: Debug.Print Err.Number; Err.Description: Err.Clear',
+      '  MSFlexGrid1.Col = -1: Debug.Print Err.Number; Err.Description',
+      'End Sub', '',
+    ].join('\n'), [['MSFlexGrid', 'MSFlexGrid1']]);
+    expect(r.out).toEqual([' 30009 Invalid Row value', ' 30010 Invalid Col value']);
+  });
   test('a click in a cell sets Row and Col and raises RowColChange once', async () => {
     const r = await run([
       'Private Sub Form_Load()', '  MSFlexGrid1.Cols = 3: MSFlexGrid1.Rows = 3: MSFlexGrid1.TextMatrix(2, 2) = "hit"', 'End Sub',
