@@ -41,6 +41,8 @@ export interface GuideContext {
   tryIt: boolean;
   /** Shows `page`; the page shown now goes on the Back history. */
   goTo(page: () => void): void;
+  /** Shows `page` in place of the page shown now (a page that moves on by itself): Back skips that one. */
+  forward(page: () => void): void;
   /** Fills the page: its title, its content, and what Back / Next do (Next hidden when undefined). */
   show(title: string, content: (Node | string)[], next?: { label?: string; run: () => void | Promise<void> }): void;
   /** Ends the guide with `result`. */
@@ -126,7 +128,8 @@ export function localPage(ctx: GuideContext): void {
   const status = h('div', { class: 'aig-found', role: 'status' }, 'Looking for an AI server on this computer ...');
   ctx.show('Find your AI server', [status]);
   const signal = ctx.pageSignal();
-  const found = (s: { baseUrl: string }) => { if (!signal.aborted) ctx.goTo(() => connectPage(ctx, { baseUrl: s.baseUrl, apiKey: '' })); };
+  // forward, not goTo: Back from Connect must not land here, which would find the same server and come straight back
+  const found = (s: { baseUrl: string }) => { if (!signal.aborted) ctx.forward(() => connectPage(ctx, { baseUrl: s.baseUrl, apiKey: '' })); };
   if (ctx.backend.kind !== 'tauri') {
     void Promise.any(LOCAL_PORTS.map(async port => {
       const baseUrl = `http://localhost:${port}/v1`;
@@ -233,10 +236,10 @@ export function addressPage(ctx: GuideContext, title = 'Find your AI server'): v
 }
 
 /** After Connect saved: Away from home for a server on the home network while Tailscale has devices, else You're ready. */
-function afterConnect(ctx: GuideContext, target: GuideTarget): void {
+async function afterConnect(ctx: GuideContext, target: GuideTarget, signal: AbortSignal): Promise<void> {
   if (ctx.backend.kind !== 'tauri' || !isLanHost(hostOf(target.baseUrl))) { ctx.goTo(() => readyPage(ctx)); return; }
-  void ctx.backend.aiLanNetworks(false, true).then(all => all.filter(n => n.interface.startsWith('Tailscale')), () => [])
-    .then(peers => { if (ctx.alive()) ctx.goTo(peers.length ? () => awayPage(ctx, target, peers) : () => readyPage(ctx)); });
+  const peers = await ctx.backend.aiLanNetworks(false, true).then(all => all.filter(n => n.interface.startsWith('Tailscale')), () => []);
+  if (!signal.aborted) ctx.goTo(peers.length ? () => awayPage(ctx, target, peers) : () => readyPage(ctx));
 }
 
 /** The same server over Tailscale: one scan of the Tailscale devices on its port, then the home and Tailscale presets. */
@@ -285,10 +288,16 @@ export function connectPage(ctx: GuideContext, target: GuideTarget): void {
       && await messageBox98(ctx.doc, { prompt: 'Replace your current AI setup? It is kept as a preset.', title: 'Get Started with AI', buttons: 4 + 32 }) !== vbYes) return;
     const t: ServerTest = test && chosen.toLowerCase() === test.model.toLowerCase() ? test : { models: test?.models ?? [], model: chosen };
     await saveGuideSetup(ctx.backend, settingsFromTest(t, cur, target.baseUrl, target.apiKey));
-    if (ctx.alive()) afterConnect(ctx, target);
+    // awaited, so Next stays busy (no second save, no Back) until the next page is shown; a page left meanwhile is not followed
+    if (!signal.aborted) await afterConnect(ctx, target, signal);
   };
   ctx.show('Connect', [found, field('Model:', model.el)], { run: save });
-  void testServer(ctx.backend, target.baseUrl, target.apiKey, ids => recommendedModel(ids)).then(t => {
+  const signal = ctx.pageSignal();
+  void testServer(ctx.backend, target.baseUrl, target.apiKey, ids => recommendedModel(ids), {
+    // the picture probe can take a while (a large model loading): say so, and the model can already be changed
+    onListed: (models, m) => { if (!signal.aborted && models.length && m) found.textContent = `Connected. Checking whether ${m} can see pictures ...`; },
+  }).then(t => {
+    if (signal.aborted) return;
     test = t;
     model.setItems(t.models.map(m => m.id));
     model.setValue(t.model);
@@ -296,6 +305,7 @@ export function connectPage(ctx: GuideContext, target: GuideTarget): void {
     found.textContent = `Connected. ${n} ${n === 1 ? 'model' : 'models'} found.${t.vision === undefined ? '' : ` ${t.model} ${t.vision ? 'can' : 'cannot'} see pictures.`}`
       + (n ? '' : ' Type the model name below.');
   }, e => {
+    if (signal.aborted) return;
     found.textContent = `Could not list the models: ${e instanceof Error ? e.message : String(e)} You can type the model name below and go on, or go Back.`;
   }).finally(() => { testing = false; });
 }
@@ -338,6 +348,7 @@ export async function runAiGuide(doc: Document, backend: Backend, o: { tryIt?: b
     alive: () => open,
     pageSignal: () => page.signal,
     goTo(next) { if (current) history.push(current); current = next; next(); },
+    forward(next) { current = next; next(); },
     show(title, kids, next) {
       page.abort(); page = new AbortController();
       titleEl.textContent = title;
@@ -351,7 +362,7 @@ export async function runAiGuide(doc: Document, backend: Backend, o: { tryIt?: b
   };
   const dialog = showDialog98(doc, {
     title: 'Get Started with AI', content, placeKey: 'aiGuide', buttons: [
-      { label: '< Back', value: 'back', action: () => { const prev = history.pop(); if (prev && !busy) { current = prev; prev(); } } },
+      { label: '< Back', value: 'back', action: () => { if (busy) return; const prev = history.pop(); if (prev) { current = prev; prev(); } } },
       { label: 'Next >', value: 'next', default: true, action: () => { void runNext(); } },
       { label: 'Cancel', value: 'cancel', cancel: true },
     ],

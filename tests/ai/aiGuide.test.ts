@@ -246,6 +246,48 @@ test('a Tailscale server skips Away', async () => {
   await done;
 });
 
+test('one Back from Connect after finding this computer\'s server lands on the choice page', async () => {
+  const { b } = desktop({ local: [server('127.0.0.1')] });
+  const { done } = await startLocal(b);
+  expect(title()).toMatch(/Connect/);
+  await press('< Back');
+  expect(title()).toBe('Get Started with AI');
+  await press('Cancel');
+  await done;
+});
+
+test('Next pressed twice while Connect saves goes on once; Back from Away lands on Connect', async () => {
+  const { b, networks } = desktop({ search: [server('192.168.1.184', 8000)] });
+  const { done } = await startLocal(b);
+  await press('Search');
+  document.querySelector<HTMLButtonElement>('.aig-result')!.click();
+  await press('Next >');
+  let release!: () => void;
+  networks.mockImplementationOnce(() => new Promise(r => { release = () => r([LAN, PEER]); }));
+  const next = buttons().find(x => x.textContent === 'Next >')!;
+  next.click(); await flush(); next.click(); await flush();
+  release(); await flush();
+  expect(title()).toMatch(/Away from home/);
+  await press('< Back');
+  expect(title()).toMatch(/Connect/);
+  await press('Cancel');
+  await done;
+});
+
+test('Connect says it is checking pictures while the probe runs', async () => {
+  const { b } = backend([{ id: 'm' }]);
+  vi.spyOn(b, 'aiChat').mockImplementation(() => new Promise(() => {}));
+  const done = runAiGuide(document, b);
+  await choose(/cloud AI service/);
+  await press('Next >');
+  type('.aig-service', 'Other');
+  type('.aig-url', 'http://box:8000/v1');
+  await press('Next >');
+  expect(document.querySelector('.aig-found')?.textContent).toMatch(/Checking whether m can see pictures/);
+  await press('Cancel');
+  await done;
+});
+
 test('nothing found offers the not-found page', async () => {
   const { b } = desktop();
   const { done } = await startLocal(b);

@@ -13,7 +13,8 @@ export interface ServerTest { models: AiModel[]; model: string; vision?: boolean
  * Probes vision only for a listed model. A failed listing is logged (AI Log, 'test') and rethrown.
  */
 export async function testServer(backend: Pick<Backend, 'aiListModels'> & Partial<Pick<Backend, 'aiChat'>>, baseUrl: string,
-  apiKey: string, wanted: string | ((ids: readonly string[]) => string | undefined)): Promise<ServerTest> {
+  apiKey: string, wanted: string | ((ids: readonly string[]) => string | undefined),
+  o: { onListed?: (models: AiModel[], model: string) => void } = {}): Promise<ServerTest> {
   const t0 = Date.now();
   const url = baseUrl.trim();
   const logged = typeof wanted === 'string' ? wanted.trim() : '';
@@ -30,6 +31,7 @@ export async function testServer(backend: Pick<Backend, 'aiListModels'> & Partia
   // a typed id the server does not list stays (as Test Connection always did); unlisted, it is not probed
   const model = match?.id ?? (typed || models[0]?.id || '');
   const listed = models.some(m => m.id === model);
+  o.onListed?.(models, model);
   const vision = listed && backend.aiChat ? await probeVision(backend as Pick<Backend, 'aiChat'>, url, apiKey, model) : undefined;
   return { models, model, ...(vision === undefined ? {} : { vision }) };
 }
