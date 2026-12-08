@@ -85,7 +85,8 @@ test('a minute of very fast ringing notes renders in good time', () => {
   const fast = (ins: string) => `T255 ${ins} L64 ${'C'.repeat(4000)}`;
   const t0 = performance.now();
   renderNotes(`notes:${fast('Ipad')} & ${fast('Idrums')}`, 44100, { loop: true });
-  expect(performance.now() - t0).toBeLessThan(1500);
+  // about 0.5 s on a Mac; GitHub's Windows runner took 4.2 s. Without the ring limits it took far longer and ran out of memory.
+  expect(performance.now() - t0).toBeLessThan(10000);
 });
 
 test('I takes the longest instrument name the letters start with', () => {
