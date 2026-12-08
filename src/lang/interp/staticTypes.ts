@@ -14,7 +14,7 @@
 // check its results need, `chk`: see eval.ts `binaryResult`).
 
 import type { BinaryExpr, BinaryOp, CallOrIndex, Expr, MissingArg, UnaryExpr, VBTypeName } from '../ast';
-import { VBArray, maybeSingle, single7, singleToStr, type VBValue } from '../values';
+import { VBArray, VBDecimal, maybeSingle, single7, singleToStr, type VBValue } from '../values';
 import { lookup } from './eval';
 import { BuiltinRef, Frame, ProcRef, ValueRef, Variable, lc } from './scope';
 
@@ -180,7 +180,24 @@ export function reportedType(f: Frame, e: Expr | MissingArg): string | undefined
     if (b.opts.isArray) return undefined;
     t = b.type === 'Variant' && !b.opts.isConst ? (b.subOf === b.value ? b.sub : undefined) : variableType(b);
   } else t = staticType(f, e);
-  return t !== undefined && REPORTED.has(t) ? (t as string) : undefined;
+  if (t !== undefined && REPORTED.has(t)) return t as string;
+  return e.kind === 'binary' && (e.op === '\\' || e.op === 'mod') ? intDivType(f, e) : undefined;
+}
+
+/**
+ * `\` or Mod with a Variant operand the code types no better: Long when an operand holds a Long, Single, Double, Currency
+ * or Decimal (VB6 rounds it to a Long: `v = 10.5: TypeName(v \ 3)` is Long); undefined (the value decides) otherwise.
+ */
+function intDivType(f: Frame, e: BinaryExpr): string | undefined {
+  const wide = (x: Expr): boolean => {
+    const t = reportedType(f, x);
+    if (t !== undefined) return t !== 'Byte' && t !== 'Integer';
+    if (x.kind !== 'name') return false;
+    const b = lookup(f, lc(x.name), x.name);
+    const v = b instanceof Variable || b instanceof ValueRef ? b.value : undefined;
+    return v instanceof VBDecimal || (typeof v === 'number' && (!Number.isInteger(v) || v < -32768 || v > 32767));
+  };
+  return wide(e.left) || wide(e.right) ? 'Long' : undefined;
 }
 
 /**
