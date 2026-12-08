@@ -78,11 +78,18 @@ def('Mid', 2, 3, a => {
 def('UCase', 1, 1, a => (isNullV(a[0]) ? Null : toStr(a[0]).toUpperCase()));
 def('LCase', 1, 1, a => (isNullV(a[0]) ? Null : toStr(a[0]).toLowerCase()));
 
-/** StrConv: vbUpperCase 1, vbLowerCase 2, vbProperCase 3; the others (vbWide, vbNarrow, vbUnicode, vbFromUnicode) leave the text as it is. */
+/**
+ * StrConv: vbUpperCase 1, vbLowerCase 2, vbProperCase 3; the others (vbWide, vbNarrow, vbUnicode, vbFromUnicode) leave
+ * the text as it is (vbUnicode / vbFromUnicode stay a matching pair: a JS string can't hold the odd byte count that
+ * packing ANSI bytes two to a char would need). Conflicting or unknown bits are error 5, as in VB6.
+ */
 def('StrConv', 2, 3, a => {
   if (isNullV(a[0])) return Null;
   const s = toStr(a[0]);
-  const conv = intArg(a[1]);
+  const flags = intArg(a[1]);
+  // vbKatakana 16 / vbHiragana 32 are Japanese-locale only: error 5 elsewhere, like vbWide + vbNarrow or vbUnicode + vbFromUnicode
+  if (flags < 0 || flags > 255 || (flags & 48) !== 0 || (flags & 12) === 12 || (flags & 192) === 192) throw new VBRuntimeError(5);
+  const conv = flags & 3;
   if (conv === 1) return s.toUpperCase();
   if (conv === 2) return s.toLowerCase();
   if (conv === 3) return s.toLowerCase().replace(/(^|[^\p{L}\p{N}'])(\p{L})/gu, (_m, pre: string, ch: string) => pre + ch.toUpperCase());
@@ -133,7 +140,18 @@ def('AscW', 1, 1, a => {
 
 // ---- searching ----
 
-const fold = (s: string, text: boolean) => (text ? s.toLowerCase() : s);
+/**
+ * Text-compare case fold that keeps every position: the searches use positions in the folded copy on the original, so
+ * a character whose lower case has another length ('İ' -> 'i̇') stays as it is.
+ */
+const fold = (s: string, text: boolean): string => {
+  if (!text) return s;
+  const l = s.toLowerCase();
+  if (l.length === s.length) return l;
+  let out = '';
+  for (const ch of s) { const c = ch.toLowerCase(); out += c.length === ch.length ? c : ch; }
+  return out;
+};
 
 def('InStr', 2, 4, (a, ctx) => {
   let start = 1;

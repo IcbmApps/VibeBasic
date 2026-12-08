@@ -324,7 +324,14 @@ impl Ports {
     let stop = Arc::new(AtomicBool::new(false));
     let window = Arc::new(Window::default());
     let entry = Arc::new(Port { port: Mutex::new(Some(port)), stop: stop.clone(), reader: Mutex::new(None), window: window.clone() });
-    self.0.lock().unwrap().insert(id, entry.clone());
+    {
+      // checked again here, atomically with the insert: two opens of one id at once must not orphan a reader thread
+      let mut ports = self.0.lock().unwrap();
+      if ports.contains_key(&id) {
+        return Err("8005|Port already open".to_string());
+      }
+      ports.insert(id, entry.clone());
+    }
     let me = self.clone();
     let reader_thread = std::thread::spawn(move || {
       let mut buf = vec![0u8; 4096];
@@ -683,6 +690,20 @@ mod tests {
     let r = write.recv_timeout(Duration::from_millis(100)).expect("close did not end the write");
     assert!(r.unwrap_err().starts_with("8015|"));
     assert!(started.elapsed() < WRITE_STALL, "close took {:?}", started.elapsed());
+  }
+
+  /// A second start of an id that is already open is refused and leaves the first port in place.
+  #[cfg(unix)]
+  #[test]
+  fn a_second_start_of_an_open_id_is_refused() {
+    let (_m1, s1) = serialport::TTYPort::pair().expect("pty");
+    let (_m2, s2) = serialport::TTYPort::pair().expect("pty");
+    let p = Ports::default();
+    p.start(1, Box::new(s1), Lines::default(), Arc::new(|_| {})).unwrap();
+    let first = p.get(1).unwrap();
+    assert!(p.start(1, Box::new(s2), Lines::default(), Arc::new(|_| {})).unwrap_err().starts_with("8005|"));
+    assert!(Arc::ptr_eq(&first, &p.get(1).unwrap()));
+    p.close_all();
   }
 
   /// The write timeout is a stall timeout: a slow device that keeps taking bytes gets all of them, however long it takes.

@@ -126,3 +126,12 @@ test('a server that names its slots gets no more answers at once than it has', a
   await p2;
   expect(JSON.stringify(one.saved)).toContain('"serial":["http://x/v1|serial-m"]');
 });
+
+test('a slots query that throws at once is taken as no answer: the answers are still asked for at once', async () => {
+  const { b, calls } = fakeBackend();
+  (b as unknown as { aiServerSlots: () => never }).aiServerSlots = () => { throw new Error('no slots'); };
+  const { p } = await start(b);
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+  btn('Cancel')!.click();
+  await p;
+});

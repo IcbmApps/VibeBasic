@@ -254,3 +254,39 @@ End Sub`);
   expect(out).toEqual(['TrueFalseFalse']);
   expect(performance.now() - t).toBeLessThan(500);
 });
+
+test('StrConv rejects conflicting or unknown conversions; case parts of combinations apply', async () => {
+  const { out } = await run(`Sub Main()
+  Dim c, r
+  On Error Resume Next
+  For Each c In Array(99, 12, 48, 192, 256, -1)
+    Err.Clear: r = StrConv("ab", c): Debug.Print Err.Number;
+  Next
+  Debug.Print: Err.Clear
+  Debug.Print StrConv("ab", vbUpperCase + vbWide); StrConv(StrConv("Hi", vbFromUnicode), vbUnicode); Err.Number
+End Sub`);
+  expect(out).toEqual([' 5  5  5  5  5  5 ', 'ABHi 0 ']);
+});
+
+test('text-compare searches keep positions when a lower case has another length', async () => {
+  const { out } = await run(`Sub Main()
+  Dim s: s = ChrW(304) & "aXbx"
+  Debug.Print InStr(1, s, "X", vbTextCompare); InStrRev(s, "x", , vbTextCompare); Mid(Replace(s, "x", "-", , , vbTextCompare), 2)
+  Debug.Print Join(Split(Mid(s, 2), "x", , vbTextCompare), "|"); UBound(Split(s, "x", , vbTextCompare))
+End Sub`);
+  expect(out).toEqual([' 3  5 a-b-', 'a|b| 2 ']);
+});
+
+test('a date literal evaluates the same every time; a number outside the date range is Overflow', async () => {
+  const { out } = await run(`Sub Main()
+  Dim i, d As Date, t As Double
+  For i = 1 To 3: t = t + (#1/2/2000# + i): Next
+  Debug.Print t; #1/2/2000#
+  On Error Resume Next
+  d = 2958466: Debug.Print Err.Number;: Err.Clear
+  d = -657435: Debug.Print Err.Number;: Err.Clear
+  d = CDate(3000000): Debug.Print Err.Number;: Err.Clear
+  d = -657434.5: Debug.Print Err.Number;: d = 2958465.5: Debug.Print Err.Number
+End Sub`);
+  expect(out).toEqual([' 109587 1/2/2000', ' 6  6  6  0  0 ']);
+});

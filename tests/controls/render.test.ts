@@ -235,6 +235,14 @@ describe('CommandButton', () => {
     v.update({ Picture: { asset: 'pic' } });
     expect(v.inputEl!.style.backgroundImage).toContain(PIC);
   });
+  test('Picture shows only on a Graphical button (Style 1), as in VB6', () => {
+    const v = renderControl(cmd({ Picture: { asset: 'pic' } }), 'run', withPic);
+    expect(v.inputEl!.style.backgroundImage).toBe('');
+    v.update({ Style: 1 });
+    expect(v.inputEl!.style.backgroundImage).toContain(PIC);
+    v.update({ Style: 0 });
+    expect(v.inputEl!.style.backgroundImage).toBe('');
+  });
 });
 
 describe('Label', () => {

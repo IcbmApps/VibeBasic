@@ -125,11 +125,35 @@ async fn request_limited(r: &InetRequest, max_body: usize) -> Result<InetRespons
 
 /// Requests in flight by the id the frontend chose, so Cancel and the end of the program can abort them.
 #[derive(Default)]
-pub struct InetTasks(Mutex<HashMap<String, AbortHandle>>);
+pub struct InetTasks(Mutex<HashMap<String, (u64, AbortHandle)>>, std::sync::atomic::AtomicU64);
 
 impl InetTasks {
   pub fn abort_all(&self) {
-    for (_, h) in self.0.lock().unwrap().drain() {
+    for (_, (_, h)) in self.0.lock().unwrap().drain() {
+      h.abort();
+    }
+  }
+
+  /// Keeps `h` as the request `id`; a request still in flight with the same id is aborted first, so Cancel never
+  /// misses one. Returns the ticket `finish` needs.
+  fn register(&self, id: &str, h: AbortHandle) -> u64 {
+    let ticket = self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some((_, old)) = self.0.lock().unwrap().insert(id.to_string(), (ticket, h)) {
+      old.abort();
+    }
+    ticket
+  }
+
+  /// The request with this ticket ended: forgets it, unless a newer request took its id.
+  fn finish(&self, id: &str, ticket: u64) {
+    let mut m = self.0.lock().unwrap();
+    if m.get(id).is_some_and(|(t, _)| *t == ticket) {
+      m.remove(id);
+    }
+  }
+
+  fn cancel(&self, id: &str) {
+    if let Some((_, h)) = self.0.lock().unwrap().remove(id) {
       h.abort();
     }
   }
@@ -151,9 +175,9 @@ pub async fn inet_request(
   let body = B64.decode(body.as_bytes()).map_err(|_| fail(13, "Type mismatch"))?;
   let r = InetRequest { url, method, headers, body, timeout_secs, user_name, password };
   let task = tokio::spawn(async move { request(&r).await });
-  tasks.0.lock().unwrap().insert(id.clone(), task.abort_handle());
+  let ticket = tasks.register(&id, task.abort_handle());
   let res = task.await;
-  tasks.0.lock().unwrap().remove(&id);
+  tasks.finish(&id, ticket);
   match res {
     Ok(r) => r.map(|r| tauri::ipc::Response::new(pack(&r))),
     Err(e) if e.is_cancelled() => Err(fail(35764, "Operation cancelled")),
@@ -164,9 +188,7 @@ pub async fn inet_request(
 /// Inet.Cancel: aborts the request with this id (its invoke rejects).
 #[tauri::command]
 pub fn inet_cancel(tasks: State<'_, InetTasks>, id: String) {
-  if let Some(h) = tasks.0.lock().unwrap().remove(&id) {
-    h.abort();
-  }
+  tasks.cancel(&id);
 }
 
 #[cfg(test)]
@@ -176,6 +198,21 @@ mod tests {
 
   fn req(url: String, method: &str) -> InetRequest {
     InetRequest { url, method: method.into(), headers: String::new(), body: vec![], timeout_secs: 60, user_name: String::new(), password: String::new() }
+  }
+
+  /// A second request with a live id aborts the first; the first ending later does not forget the second, so Cancel
+  /// still reaches it.
+  #[tokio::test]
+  async fn a_reused_id_aborts_the_old_request_and_cancel_reaches_the_new_one() {
+    let t = InetTasks::default();
+    let a = tokio::spawn(std::future::pending::<()>());
+    let b = tokio::spawn(std::future::pending::<()>());
+    let ta = t.register("x", a.abort_handle());
+    t.register("x", b.abort_handle());
+    assert!(a.await.unwrap_err().is_cancelled());
+    t.finish("x", ta);
+    t.cancel("x");
+    assert!(b.await.unwrap_err().is_cancelled());
   }
 
   #[tokio::test]

@@ -194,7 +194,7 @@ function commandButton(c: Ctx): Renderer {
       if (has(k, 'Default')) btn.classList.toggle('default', c.bool('Default'));
       if (has(k, 'Style', 'BackColor')) btn.style.backgroundColor = c.num('Style') === 1 ? c.color('BackColor') : '';
       if (has(k, 'Picture', 'Style')) {
-        const u = c.pic('Picture');
+        const u = c.num('Style') === 1 ? c.pic('Picture') : null;   // VB6 shows Picture only on a Graphical button
         btn.style.backgroundImage = u ? cssUrl(u) : '';
       }
     },

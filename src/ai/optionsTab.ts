@@ -154,6 +154,8 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
       testedUrl = found.baseUrl;
       tested = new Map(found.models.map(id => [id.toLowerCase(), { id, ...(found.kind === 'vLLM' ? { ownedBy: 'vllm' } : {}) }]));
       visionTested.clear();
+    } catch (e) {
+      await messageBox98(doc, { prompt: `Could not search the network: ${e instanceof Error ? e.message : String(e)}`, title: 'VibeBasic', buttons: 48 });
     } finally { setProbing(false); }
   })(); });
 

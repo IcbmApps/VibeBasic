@@ -242,6 +242,17 @@ test('undo / redo go to the editor when a code window is active, else to the com
   expect(form().controls).toHaveLength(n - 1);
 });
 
+test('a reload from the project is not in the editor undo history; API calls after close are no-ops', async () => {
+  const { undo } = await import('@codemirror/commands');
+  set('abc');
+  form().code = 'Dim y\n';
+  ide.emit('project');
+  undo(view);   // undoes the typed text only, not the project's change
+  expect(cw.getSource()).toBe('Dim y\n');
+  cw.win.close();
+  expect(() => { cw.gotoLine(1); cw.markErrorLines([1]); cw.applyChange(1, 1, 'x'); cw.toggleBreakpoint(1); }).not.toThrow();
+});
+
 test('fixMemberCase keeps the owner across an index', () => {
   const cs = [{ name: 'Text1', type: 'TextBox' as const }];
   expect(fixMemberCase('Text1(0).text = "a"', 'Form1', cs)).toBe('Text1(0).Text = "a"');

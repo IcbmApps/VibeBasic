@@ -146,9 +146,15 @@ export function frxBlob(b: Uint8Array, off: number): Uint8Array {
 /** A string entry: a 4-byte length (Text of a multi-line TextBox ...) or a 1-byte one (0xFF: a 2-byte length follows). */
 export function frxString(b: Uint8Array, off: number): string {
   const len4 = off + 4 <= b.length ? u32(b, off) : -1;
-  if (len4 >= 0 && off + 4 + len4 <= b.length) return decode1252(b.subarray(off + 4, off + 4 + len4));
-  if (b[off] === 0xff) return decode1252(b.subarray(off + 3, off + 3 + u16(b, off + 1)));
-  return decode1252(b.subarray(off + 1, off + 1 + b[off]));
+  const [start, n] = b[off] === 0xff ? [off + 3, u16(b, off + 1)] : [off + 1, b[off]];
+  const short = b.subarray(start, start + n);
+  if (len4 >= 0 && off + 4 + len4 <= b.length) {
+    // Both readings can fit: a one-character string ("\x01A") followed by two zero bytes reads as a 4-byte length of
+    // 16K+ in a large .frx. Text holds no NUL bytes, so take the 1-byte reading when only it gives clean text.
+    const long = b.subarray(off + 4, off + 4 + len4);
+    if (!(long.includes(0) && !short.includes(0) && start + n <= b.length)) return decode1252(long);
+  }
+  return decode1252(short);
 }
 
 /** A string list (List of a ListBox / ComboBox): a 2-byte count, then a 2-byte length and the text of each item. */

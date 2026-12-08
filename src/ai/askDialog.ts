@@ -593,7 +593,9 @@ async function askAiNow(ide: IdeState, backend: Backend, ui: { codeWindowFor(ite
   const hold = win.holdFor(`Connecting to ${stored.model}...`);
   try {
     let settings = await Promise.race([Promise.all([withDetected(stored, detecting), limit]).then(([s, n]) => (n ? { ...s, contextTokens: n } : s)), hold.result.then(() => null)]);
-    // cancelled, or the IDE changed meanwhile (another project, the program started, the code window closed)
+    // cancelled, or the IDE changed meanwhile (another project, the program started, the code window closed); a cancel also
+    // stops the picture probe (its answer is only kept for later when it finishes)
+    if (!settings || hold.cancelled()) probe.abort();
     if (!settings || hold.cancelled() || ide.mode !== mode || ide.project !== project || (codeMode && ui.codeWindowFor(itemId) !== codeWin)) return false;
     // the Effort sets the thinking level and the least output budget; what the dialog picked for this request wins
     settings = withEffort(settings, request ? request.effort : o.effort?.(), request?.thinking);
@@ -1236,7 +1238,7 @@ interface ConverseOptions<A = unknown> { mode: AiLogMode; structured?: Structure
  */
 async function converse<A extends { notes: string[]; problems: string[] }>(
   s: AiSession, first: ChatMessage[], analyse: (text: string) => Understood<A>,
-  preview: (a: A, reply: string, metrics: string, imageWarnings: string[], debugLog?: string) => Promise<PreviewResult>, apply: (a: A, reply: string) => void | Promise<void>,
+  preview: (a: A, reply: string, metrics: string, imageWarnings: string[], debugLog?: string) => Promise<PreviewResult>, apply: (a: A, reply: string) => void | boolean | Promise<void | boolean>,
   co: ConverseOptions<A>,
 ): Promise<boolean> {
   const { ide, backend, settings, doc } = s;
@@ -1555,9 +1557,13 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
       queued += waiting.length;
       for (const j of waiting) own[j].abort();
     }, bestOfTiming.checkMs);
+    const unlisten: (() => void)[] = [];
     const signalOf = (i: number): AbortSignal => {
       const c = own[i];
-      if (o.signal?.aborted) c.abort(); else o.signal?.addEventListener('abort', () => c.abort(), { once: true });
+      if (o.signal?.aborted) { c.abort(); return c.signal; }
+      const stop = () => c.abort();
+      o.signal?.addEventListener('abort', stop, { once: true });
+      unlisten.push(() => o.signal?.removeEventListener('abort', stop));
       return c.signal;
     };
     const run = (i: number) => {
@@ -1577,7 +1583,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     };
     let settled: PromiseSettledResult<string>[];
     try { settled = await Promise.allSettled(Array.from({ length: n }, (_, i) => run(i))); }
-    finally { clearInterval(watch); }
+    finally { clearInterval(watch); for (const u of unlisten) u(); }
     if (o.signal?.aborted) throw new Error('cancelled');
     const texts = settled.flatMap(r => (r.status === 'fulfilled' ? [r.value] : []));
     if (!texts.length) throw (settled.find((r, j) => r.status === 'rejected' && !own[j].signal.aborted) as PromiseRejectedResult | undefined ?? settled[0] as PromiseRejectedResult).reason;
@@ -1599,7 +1605,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
    */
   const answersAtOnce = async (wanted: number): Promise<number> => {
     if (serialServers.has(server)) return 1;
-    if (!serverSlots.has(server)) serverSlots.set(server, (await backend.aiServerSlots?.(settings.baseUrl, settings.apiKey).catch(() => null)) ?? null);
+    if (!serverSlots.has(server)) serverSlots.set(server, (await Promise.resolve().then(() => backend.aiServerSlots?.(settings.baseUrl, settings.apiKey)).catch(() => null)) ?? null);
     const slots = serverSlots.get(server);
     if (slots === 1) rememberSerial(backend, server);
     return slots ? Math.min(slots, wanted) : wanted;
@@ -1810,7 +1816,7 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     if (s.deadlineReached?.() || s.signal?.aborted || ide.project !== project || next.kind === 'cancel') { auto.outcome = 'cancel'; return false; }
     if (next.kind === 'error') { auto.outcome = 'error'; auto.message = next.message; return false; }
     if (next.kind !== 'done' || !next.result || next.answer) { auto.outcome = 'not understood'; if (next.kind === 'done') auto.reply = next.reply; return false; }
-    await apply(next.result, next.reply);
+    if (await apply(next.result, next.reply) === false) { auto.outcome = 'error'; auto.message = 'The answer could not be applied.'; return false; }
     auto.outcome = 'applied';
     return true;
   }
@@ -1823,14 +1829,14 @@ async function converse<A extends { notes: string[]; problems: string[] }>(
     }
     else if (next.kind === 'done' && !next.result) await showNotUnderstood(doc, next.details ? `${next.reply}\n\n${next.details}` : next.reply);
     else if (next.kind === 'done') shown = next;
-    if (co.noPreview && shown && shown === next) { await apply(shown.result!, shown.reply); return true; }
+    if (co.noPreview && shown && shown === next) return await apply(shown.result!, shown.reply) !== false;
     // Without a proposal the conversation ends; otherwise (a failed Change... too) the last proposal stays.
     if (!shown) return false;
     let out: PreviewResult;
     try { out = await preview(shown.result!, shown.reply, shown.metrics, [...imageWarnings], debugLog?.length ? debugLog.join('\n\n') : undefined); }
     catch (e) { await showNotUnderstood(doc, `${shown.reply}\n\nError: ${e instanceof Error ? e.message : String(e)}`); return false; }
     if (out === 'cancel') return false;
-    if (out === 'ok') { await apply(shown.result!, shown.reply); return true; }
+    if (out === 'ok') return await apply(shown.result!, shown.reply) !== false;
     // Change...: a new answer to the whole conversation.
     // after changes-only rounds the history holds pieces: the change starts from the whole answer
     next = await round(compactRounds(shown.messages, changeRequest(out.change), wholeOf(shown.result, shown.messages), budget, !!co.changesOnly), true, 'change');
@@ -2038,7 +2044,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
       try {
         ide.stack.execute(formOpsToCommand(ide.project, o.itemId, a.parsed, 'AI changes'));
         o.explained?.(a.parsed.explanation?.trim() || shortSummary(a.parsed) || 'changed the code');
-      } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); return; }
+      } catch (e) { await warn(doc, e instanceof Error ? e.message : String(e)); return false; }
       // only an answer that was applied is remembered (askMemory.ts)
       o.onApplied?.(s.request?.debug ? a.parsed.explanation : undefined);
     }, { mode: 'form', auto: o.auto, noPreview: o.noPreview, waitLabel: o.waitLabel, structured: { responseFormat: FORM_RESPONSE_FORMAT, structuredOutputs: FORM_STRUCTURED_OUTPUTS }, cause: a => a.parsed.explanation,

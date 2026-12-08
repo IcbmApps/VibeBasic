@@ -1,7 +1,7 @@
 // The code window: one CodeMirror 6 editor per form/module (Full Module View) with Object/Procedure dropdowns.
 // Leaving a line prettifies it (plan 01 prettifyLine + control property spelling) and, when Auto Syntax Check is on,
 // marks it red and shows the compile error box. Edits write form.code / module.code and mark the project dirty.
-import { Annotation, Compartment, EditorState, StateEffect, StateField, type Extension, type Transaction } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, keymap, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, undo, redo, deleteCharForward } from '@codemirror/commands';
 import { acceptCompletion, autocompletion, type CompletionContext } from '@codemirror/autocomplete';
@@ -637,7 +637,8 @@ export function openCodeWindow(ide: IdeState, itemId: string, env?: CodeEnv): Co
       const clamp = (p: number) => Math.min(p, code.length);
       view.dispatch({
         changes: { from: s, to: cur.length - e, insert: code.slice(s, code.length - e) },
-        selection: { anchor: clamp(sel.anchor), head: clamp(sel.head) }, annotations: EXTERNAL.of(true),
+        selection: { anchor: clamp(sel.anchor), head: clamp(sel.head) }, // the project command stack owns this change (a rename, an undo there): Ctrl+Z in the editor must not undo half of it
+        annotations: [EXTERNAL.of(true), Transaction.addToHistory.of(false)],
       });
     } else syncCombos();
     view.dispatch({ effects: refreshHighlight.of(null) });   // a renamed control / form changes the colours
@@ -664,6 +665,7 @@ export function openCodeWindow(ide: IdeState, itemId: string, env?: CodeEnv): Co
   const api: CodeWindow = {
     win,
     gotoLine(n) {
+      if (closed) return;
       // a line inside a folded block is shown first (break mode, errors, the procedure dropdown)
       view.dispatch({ effects: revealEffects(view.state, lineStart(n)), selection: { anchor: lineStart(n) }, scrollIntoView: true });
       view.focus();
@@ -706,10 +708,11 @@ export function openCodeWindow(ide: IdeState, itemId: string, env?: CodeEnv): Co
       if (!closed) view.dispatch({ effects: callEffect.of(n === null ? null : lineStart(n)) });
     },
     markErrorLines(lines) {
+      if (closed) return;
       view.dispatch({ effects: errEffect.of({ replace: lines.filter(n => n >= 1 && n <= view.state.doc.lines).map(lineStart) }), annotations: INTERNAL.of(true) });
     },
     // only the lines that differ change: breakpoints, folds and the cursor on untouched lines stay (review 08 final #2)
-    applyChange(from, to, text) { view.dispatch({ changes: lineChanges(src(), from, to, norm(text)) }); },
+    applyChange(from, to, text) { if (!closed) view.dispatch({ changes: lineChanges(src(), from, to, norm(text)) }); },
     getCursorLine: () => view.state.doc.lineAt(view.state.selection.main.head).number,
     exprAtCursor: () => {
       const head = view.state.selection.main.head, line = view.state.doc.lineAt(head);
@@ -718,7 +721,7 @@ export function openCodeWindow(ide: IdeState, itemId: string, env?: CodeEnv): Co
     getCursor: () => view.state.selection.main.head,
     getSelection: () => { const r = view.state.selection.main; return r.empty ? null : { from: r.from, to: r.to, text: view.state.sliceDoc(r.from, r.to) }; },
     getSource: () => src(),
-    toggleBreakpoint: line => toggleBreakpointAt(view, line ?? api.getCursorLine()),
+    toggleBreakpoint: line => !closed && toggleBreakpointAt(view, line ?? api.getCursorLine()),
     breakpointLines: () => bpLines(view.state),
   };
   const lineStartIn = (s: string, n: number) => s.split('\n').slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0);

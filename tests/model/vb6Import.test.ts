@@ -177,3 +177,13 @@ test('a .vbp syntax warning uses the project conditional compilation arguments',
   expect((await readProject('WinStyle = 0')).warnings).toContainEqual(expect.stringMatching(warning));
   expect((await readProject('WinStyle')).warnings).toContainEqual(expect.stringMatching(/CondComp/));
 });
+
+test('frxString: a one-character string followed by zero bytes at the start of a large .frx keeps its 1-byte length', async () => {
+  const { frxString } = await import('../../src/model/vb6Import');
+  const b = new Uint8Array(30000);              // binary data (a picture) after the string: zeros
+  b.set([1, 0x41]);                             // "A", then 00 00: as a 4-byte length 0x4101 would fit in the file
+  expect(frxString(b, 0)).toBe('A');
+  const t = new Uint8Array(4 + 300);            // a real 4-byte-length text of 300 characters still reads whole
+  t.set([300 & 0xff, 300 >> 8, 0, 0]); t.fill(0x42, 4);
+  expect(frxString(t, 0)).toBe('B'.repeat(300));
+});

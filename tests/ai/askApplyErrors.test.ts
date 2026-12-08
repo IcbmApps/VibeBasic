@@ -10,7 +10,7 @@ import { newProject } from '../../src/model/controls';
 const btn = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === label);
 afterEach(() => { document.body.innerHTML = ''; });
 
-test('an answer that cannot be applied does not call onApplied', async () => {
+test('an answer that cannot be applied does not call onApplied and is not applied', async () => {
   const s = new IdeState(newProject());
   vi.spyOn(s.stack, 'execute').mockImplementation(() => { throw new Error('cannot apply'); });
   const b = {
@@ -22,7 +22,8 @@ test('an answer that cannot be applied does not call onApplied', async () => {
     { first: [{ role: 'user', content: 'x' }], itemId: s.project.forms[0].id, noPreview: true, onApplied });
   await vi.waitFor(() => expect(document.body.textContent).toContain('cannot apply'));
   btn('OK')!.click();
-  await done;
+  // reported as not applied, so Ask AI neither logs "Applied" nor runs what follows an applied answer
+  expect(await done).toBe(false);
   expect(onApplied).not.toHaveBeenCalled();
 });
 

@@ -3,7 +3,7 @@
 // Everything that can run user code is a generator (`Gen<T>`, see driver.ts):
 // a procedure call yields a SubCall, a host promise is yielded as-is.
 
-import { argNames, argumentIndex, type BinaryExpr, type CallOrIndex, type Expr, type MemberExpr, type MissingArg, type NameExpr, type Param, type TypeSuffix, type UnaryExpr, type VBTypeName } from '../ast';
+import { argNames, argumentIndex, type BinaryExpr, type CallOrIndex, type DateLit, type Expr, type MemberExpr, type MissingArg, type NameExpr, type Param, type TypeSuffix, type UnaryExpr, type VBTypeName } from '../ast';
 import { VBRuntimeError } from '../errors';
 import { BUILTINS, CONSTANTS } from '../builtins';
 import { BUILTIN_CLASSES } from '../builtins/collection';
@@ -287,9 +287,22 @@ function syncValue(v: VBValue): VBValue | typeof NOT_SYNC {
  * have an effect, so falling back to the generator path repeats nothing that
  * matters.
  */
+/** A date literal is locale-free (#m/d/yyyy [h:nn:ss AM]# or #yyyy-mm-dd#), parsed once per node; dates are never mutated. */
+const dateLits = new WeakMap<DateLit, VBValue>();
+function dateLiteral(e: DateLit): VBValue {
+  let d = dateLits.get(e);
+  if (d === undefined) {
+    d = parseDate(e.text, localeDateParser('en-US'));
+    if (!d) throw new VBRuntimeError(13);
+    dateLits.set(e, d);
+  }
+  return d;
+}
+
 function evalSync(f: Frame, e: Expr): VBValue | typeof NOT_SYNC {
   switch (e.kind) {
     case 'number': case 'string': case 'bool': return e.value;
+    case 'date': return dateLiteral(e);
     case 'name': {
       const key = keyOf(e);
       const local = f.locals.get(key);
@@ -455,12 +468,7 @@ export function* evalExpr(f: Frame, e: Expr): Gen<VBValue> {
   switch (e.kind) {
     case 'number': case 'string': case 'bool': return e.value;
     case 'nothing': return Nothing;
-    case 'date': {
-      // a date literal is locale-free: #m/d/yyyy [h:nn:ss AM]# or #yyyy-mm-dd#
-      const d = parseDate(e.text, localeDateParser('en-US'));
-      if (!d) throw new VBRuntimeError(13);
-      return d;
-    }
+    case 'date': return dateLiteral(e);
     case 'name': {
       const key = lc(e.name);
       const local = f.locals.get(key);

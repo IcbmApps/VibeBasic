@@ -66,10 +66,11 @@ pub fn embedded_project<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>
   String::from_utf8(bytes).map(Some).map_err(|e| format!("{}: {}", path.display(), e))
 }
 
-/// The embedded project's text, or None when this is the plain IDE.
+/// The embedded project's text, or None when this is the plain IDE. Async, with the read on a blocking thread, so a
+/// large project does not hold the main thread at startup (the frontend's invoke is a promise either way).
 #[tauri::command]
-pub fn get_embedded_project<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
-  embedded_project(&app)
+pub async fn get_embedded_project<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
+  tauri::async_runtime::spawn_blocking(move || embedded_project(&app)).await.map_err(|e| e.to_string())?
 }
 
 /// Linux: the window icon of a made app, from the project's icon (a PNG). Read before the app is built, since Tauri takes

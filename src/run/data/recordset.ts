@@ -353,12 +353,14 @@ export class RecordsetObject implements VBObject {
 
   // -- Filter, Sort, Clone --------------------------------------------------------------------------------------------
 
-  /** A record's field values by name, for criteria; an unknown name is `unknown()`. */
-  private fieldsOf(row: Row, unknown: (name: string) => VBRuntimeError): (name: string) => VBValue {
+  /** A record's field values by name, for criteria; an unknown name is `unknown()`. `kinds` memoizes `kindOf` for one
+   *  synchronous pass over the records (Filter, Find), so an all-Null expression column is not scanned once per record:
+   *  nothing changes the records within the pass, so the memo cannot go stale, and it is dropped with the pass. */
+  private fieldsOf(row: Row, unknown: (name: string) => VBRuntimeError, kinds: (FieldKind | undefined)[] = []): (name: string) => VBValue {
     return name => {
       const k = this.columns.findIndex(c => c.name.toLowerCase() === name.toLowerCase());
       if (k < 0) throw unknown(name);
-      return toVB(row.values[k], this.kindOf(k));
+      return toVB(row.values[k], kinds[k] ??= this.kindOf(k));
     };
   }
 
@@ -369,7 +371,8 @@ export class RecordsetObject implements VBObject {
     if (typeof this.filter === 'string' && this.filter.trim() !== '') {
       let test: ReturnType<typeof compileCriteria>;
       try { test = compileCriteria(this.filter); } catch { throw badArgs(); }
-      rows = rows.filter(r => test(this.fieldsOf(r, notFound)));
+      const kinds: (FieldKind | undefined)[] = [];
+      rows = rows.filter(r => test(this.fieldsOf(r, notFound, kinds)));
     }
     rows = rows === this.base ? [...rows] : rows;
     if (this.sortSpec.trim() !== '') {
@@ -771,9 +774,10 @@ export class RecordsetObject implements VBObject {
   /** The first record from `from` in `step` direction that matches; -1 when none does. */
   private search(criteria: string, from: number, step: 1 | -1): number {
     const test = compileCriteria(criteria);
+    const kinds: (FieldKind | undefined)[] = [];
     for (let i = from; i >= 0 && i < this.rows.length; i += step) {
       const field = this.fieldsOf(this.rows[i], name =>
-        new VBRuntimeError(3070, `The database engine does not recognize '${name}' as a valid field name or expression.`));
+        new VBRuntimeError(3070, `The database engine does not recognize '${name}' as a valid field name or expression.`), kinds);
       if (test(field)) return i;
     }
     return -1;

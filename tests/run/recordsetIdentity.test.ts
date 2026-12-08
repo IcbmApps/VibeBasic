@@ -173,3 +173,17 @@ test.each([
   expect(rs.canWrite([])).toBe(false);
   await expect(rs.startAddNew()).rejects.toMatchObject({ number: 3027 });
 });
+
+test('Filter on an all-Null expression column works out the column kind once per pass, not once per record', async () => {
+  const values = Array.from({ length: 200 }, (_, i) => `(${i})`).join(', ');
+  const { rs } = await open(`CREATE TABLE T (N INTEGER); INSERT INTO T VALUES ${values}`, 'SELECT N, NULL AS X FROM T');
+  const proto = RecordsetObject.prototype as unknown as { kindOf(i: number): unknown };
+  const real = proto.kindOf;
+  let calls = 0;
+  proto.kindOf = function (this: unknown, i: number) { calls++; return real.call(this, i); };
+  try {
+    await rs.setMember('Filter', [], 'X = 1 OR N = 5');
+    expect(calls).toBeLessThanOrEqual(2);
+    expect(await rs.getMember('RecordCount', [])).toBe(1);
+  } finally { proto.kindOf = real; }
+});

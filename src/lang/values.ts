@@ -823,7 +823,10 @@ export function coerce(v: VBValue, t: VBTypeName): VBValue {
         if (!d) throw new VBRuntimeError(13);
         return d;
       }
-      return { kind: 'date', serial: toNumber(v) };
+      const n = toNumber(v);
+      // 1 Jan 100 (the whole day: -657434.99…) to 31 Dec 9999 23:59:59; outside it is Overflow, as in VB6
+      if (!(n > -657435 && n < 2958466)) throw new VBRuntimeError(6);
+      return { kind: 'date', serial: n };
     }
   }
 }

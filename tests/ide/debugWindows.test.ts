@@ -37,6 +37,36 @@ test('editing a value in the Locals window assigns it to the variable', async ()
   expect(host.lines()).toEqual([' 41 ']);
 });
 
+test('Enter in a Locals edit box out of break mode removes the box', async () => {
+  const src = ['Sub Main()', '  Dim x As Integer', '  Debug.Print x', 'End Sub'].join('\n');
+  const host = new TestHost();
+  const prog = new Program([{ name: 'Module1', kind: 'module', source: src }], host, TEST_OPTIONS);
+  prog.setBreakpoints('Module1', [3]);
+  const div = document.createElement('div');
+  document.body.replaceChildren(div);
+  let left = true;
+  host.breakHook = async () => {
+    let inBreak = true;
+    const w = createLocalsWindow(div, {
+      target: () => ({ debug: prog.debug, immediate: t => prog.immediate(t) }), inBreak: () => inBreak, projectName: () => 'Project1',
+      members: () => [], doc: document, changed: () => w.refresh(),
+    }, () => {});
+    w.refresh();
+    const value = [...div.querySelectorAll('.dbg98-row')].find(r => r.querySelector('.dbg98-c0')!.textContent === 'x')!.querySelector('.dbg98-c1') as HTMLElement;
+    value.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const input = div.querySelector('input.dbg98-edit') as HTMLInputElement;
+    inBreak = false;
+    input.value = '7';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    for (let i = 0; i < 3; i++) await tick();
+    left = !!div.querySelector('input.dbg98-edit');
+    return 'continue';
+  };
+  await prog.runEvent('Module1', 'Main');
+  expect(left).toBe(false);
+  expect(host.lines()).toEqual([' 0 ']);
+});
+
 test('watches are saved with the project; a project without them loads as before', () => {
   const p = newProject();
   expect(parseProject(serializeProject(p)).watches).toBeUndefined();

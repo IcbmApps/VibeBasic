@@ -147,7 +147,8 @@ class TreeList {
     let done = false;
     input.addEventListener('keydown', e => {
       e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); done = true; this.o.onEdit(n, input.value); }
+      // the edit box goes now: out of break mode the assignment does nothing and no refresh would remove it
+      if (e.key === 'Enter') { e.preventDefault(); done = true; const text = input.value; this.render(); this.o.onEdit(n, text); }
       else if (e.key === 'Escape') { e.preventDefault(); done = true; this.render(); }
     });
     input.addEventListener('blur', () => { if (!done) { done = true; this.render(); } });

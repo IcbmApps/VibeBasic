@@ -811,6 +811,9 @@ export function mountFormWindow(root: HTMLElement, s: FormSnapshot, post: (m: Fr
       dnd.dispose();
       observer?.disconnect();
       mdi?.dispose();
+      // menus waiting for their Click to finish open no more, but whoever awaits them must not hang
+      for (const w of menuWaits.values()) w();
+      menuWaits.clear();
       // an open combo list holds a document listener until it is closed. The form leaves the page first: an IDE dialog
       // listens for Escape on the document (capture), and would take this one as Cancel (the AI Wizard's progress dialog did).
       surface.el.remove();

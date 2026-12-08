@@ -9,6 +9,8 @@ import type { FileAccess, FileMode, FileStat } from '../lang/fileio/fsApi';
 
 const AI_CONNECT_ERROR = (baseUrl: string) =>
   `Could not connect to ${redactUrl(baseUrl)}. Check the network, server address and browser CORS permissions. The browser cannot distinguish these connection failures.`;
+/** The abort reason of Inet.Cancel (and the end of the program), told apart from the timeout's abort. */
+const INET_CANCEL = 'cancel';
 const AI_UNREADABLE = 'The AI server sent an answer VibeBasic could not read.';
 
 function aiEndpoint(baseUrl: string, path: string): string {
@@ -313,6 +315,7 @@ export class BrowserBackend implements Backend {
 
   async inetRequest(r: InetRequest): Promise<InetResponse> {
     const ac = new AbortController();
+    this.inetAborts.get(r.id)?.abort(INET_CANCEL);   // a request still in flight with this id is replaced (as inet.rs)
     this.inetAborts.set(r.id, ac);
     const timer = r.timeoutSecs > 0 ? setTimeout(() => ac.abort(), r.timeoutSecs * 1000) : undefined;
     const headers = new Headers();
@@ -321,13 +324,15 @@ export class BrowserBackend implements Backend {
       const res = await fetch(r.url, { method: r.method, headers, body: r.body.length ? r.body.slice() : undefined, signal: ac.signal });
       return { status: res.status, statusText: res.statusText, version: 'HTTP/1.1', headers: [...res.headers.entries()], body: new Uint8Array(await res.arrayBuffer()) };
     } catch {
-      throw new Error(ac.signal.aborted ? '35761|Request timed out' : '35754|Unable to connect to remote host');
+      if (!ac.signal.aborted) throw new Error('35754|Unable to connect to remote host');
+      // Cancel reports as the desktop app does (inet.rs); only the timer's abort is a timeout
+      throw new Error(ac.signal.reason === INET_CANCEL ? '35764|Operation cancelled' : '35761|Request timed out');
     } finally {
       clearTimeout(timer);
-      this.inetAborts.delete(r.id);
+      if (this.inetAborts.get(r.id) === ac) this.inetAborts.delete(r.id);
     }
   }
-  async inetCancel(id: string): Promise<void> { this.inetAborts.get(id)?.abort(); }
+  async inetCancel(id: string): Promise<void> { this.inetAborts.get(id)?.abort(INET_CANCEL); }
   private noSockets(): never { throw new Error('10050|Winsock needs the VibeBasic desktop app'); }
   async sockConnect(): Promise<SocketInfo> { this.noSockets(); }
   async sockListen(): Promise<SocketInfo> { this.noSockets(); }
@@ -335,7 +340,7 @@ export class BrowserBackend implements Backend {
   async sockBind(): Promise<SocketInfo> { this.noSockets(); }
   async sockSend(): Promise<void> { this.noSockets(); }
   async sockClose(): Promise<void> { /* nothing is open */ }
-  async netReset(): Promise<void> { for (const ac of this.inetAborts.values()) ac.abort(); this.inetAborts.clear(); }
+  async netReset(): Promise<void> { for (const ac of this.inetAborts.values()) ac.abort(INET_CANCEL); this.inetAborts.clear(); }
   async netLocalIp(): Promise<string> { return '127.0.0.1'; }
   async onSocketEvent(_handler: (e: SocketEvent) => void): Promise<() => void> { return () => {}; }
 
