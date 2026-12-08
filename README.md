@@ -69,7 +69,7 @@ Worlds are generated too: terrain of six kinds and trees, houses, rocks, plants,
 
 <img src="docs/images/sound-designer.png" width="522" alt="The sound designer: a list of named sounds, a preset and wave, the recipe, sliders for pitch, length and more, a waveform, and Describe with AI">
 
-The **sound designer** opens from the Sounds property of a SoundFX. Every sound is a one-line recipe that the AI can write too.
+The **sound designer** (Tools > Sound Designer) makes the project's own sounds and music: they show in the Project Explorer under Sounds and Music and play in code as `Sfx1.Play "@boom"`, and the AI is told about them and uses them. It also opens from the Sounds property of a SoundFX. Every sound is a one-line recipe that the AI can write too.
 
 <img src="docs/images/sprite-designer.png" width="594" alt="The sprite designer: a large animated preview of a purple alien, the preset, colours, seed, size, detail and shade, a grid of variants, the look text, Copy look, Export PNG and Describe with AI">
 

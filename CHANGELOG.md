@@ -9,10 +9,12 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 - When an AI command finds no AI set up, it offers Get Started with AI (No opens AI Settings as before).
 - **Real instruments and drums in music.** `I` picks an instrument for a voice of the notes: piano, epiano, organ, guitar, distortion (a rock power chord), bass, synthbass, strings, pad, brass, lead, bell and flute, all synthesized (no sound files). `Idrums` makes a drum voice with K kick, S snare, H hi-hat, X open hi-hat, C crash, Y ride, Q clap and U and J toms, and `+` plays hits together: `"Idrums L8 K+H H S+H H"`. Music with instruments gets a light room reverb, up to 8 voices play together, and notes ring out naturally.
 - **Two new songs**, `song:rock` and `song:adventure`, and the five songs play real instruments and drums.
+- **Project sounds and music, like project sprites.** Tools > Sound Designer now makes the project's own sounds and music. They show in the Project Explorer under Sounds and Music (double-click to edit; right-click to Play, Use in Ask AI or Remove), and code plays them as `Sfx1.Play "@boom"` or `Sfx1.PlayNotes "@theme", 40, True`, from any form. Changing one in the designer changes it everywhere. Sounds and sprites share their names, so `@name` always means one thing. The designer of a SoundFX's Sounds can copy a sound to the project.
 
 ### Changed
 - Looped music (PlayLoop, PlayNotes with loop) is exactly the music's length, with the ringing of its last notes carried over to its start, so a loop neither stops short nor clicks. Music without `I` sounds as before.
 - The AI composes with the instruments and drums when it writes music.
+- **The AI uses what you made.** Every AI request gets the project's sounds and music (music as a short summary, not its notes) with the rule to use them where they fit before making new ones, and a wrong `@name` is caught and fixed in the repair round. Sprites get the same rule. A SoundFX's Sounds now reach the AI one line each, so names and recipes no longer run together.
 
 ## [0.23.0] - 2026-12-07
 
