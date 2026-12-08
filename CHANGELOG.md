@@ -7,6 +7,12 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 ### Added
 - **Get Started with AI** (Help menu, and by itself at the first start without an AI model). It asks whether you have a local AI server, none yet, or want a cloud service. With a local server it looks on this computer, then searches your network and Tailscale devices with one button, tests the connection and picks Qwen 4 when the server has it. For a server on your home network it can also find the same server over Tailscale and save both as presets, so the AI works away from home. Without local AI it points to LM Studio and Ollama with a model to start with, and it explains what to change when a server is not found. It ends with what each AI command does and **Try it now**, which opens the AI Wizard with a Pong game described.
 - When an AI command finds no AI set up, it offers Get Started with AI (No opens AI Settings as before).
+- **Real instruments and drums in music.** `I` picks an instrument for a voice of the notes: piano, epiano, organ, guitar, distortion (a rock power chord), bass, synthbass, strings, pad, brass, lead, bell and flute, all synthesized (no sound files). `Idrums` makes a drum voice with K kick, S snare, H hi-hat, X open hi-hat, C crash, Y ride, Q clap and U and J toms, and `+` plays hits together: `"Idrums L8 K+H H S+H H"`. Music with instruments gets a light room reverb, up to 8 voices play together, and notes ring out naturally.
+- **Two new songs**, `song:rock` and `song:adventure`, and the five songs play real instruments and drums.
+
+### Changed
+- Looped music (PlayLoop, PlayNotes with loop) is exactly the music's length, with the ringing of its last notes carried over to its start, so a loop neither stops short nor clicks. Music without `I` sounds as before.
+- The AI composes with the instruments and drums when it writes music.
 
 ## [0.23.0] - 2026-12-07
 
