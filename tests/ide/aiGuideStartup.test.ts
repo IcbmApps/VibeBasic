@@ -64,4 +64,7 @@ test('Try it now opens the AI Wizard with the Pong description', async () => {
   press(/Try it now/);
   await vi.waitFor(() => expect(document.querySelector<HTMLTextAreaElement>('.aiw-desc')?.value).toBe(TRY_IT_DESCRIPTION));
   expect(titles()).not.toContain('New Project');
+  // the AI Wizard cancelled: the New Project dialog the start would have shown
+  press('Cancel');
+  await vi.waitFor(() => expect(titles()).toContain('New Project'));
 });

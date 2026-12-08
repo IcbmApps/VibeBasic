@@ -102,6 +102,24 @@ test('Connect asks before replacing a working setup', async () => {
   await done;
 });
 
+test('Connect asks before replacing a setup whose only change is a new API key', async () => {
+  const { b } = backend([{ id: 'deepseek-chat' }], { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'old-key', thinking: 'medium' });
+  const done = runAiGuide(document, b);
+  await choose(/cloud AI service/);
+  await press('Next >');
+  type('.aig-service', 'DeepSeek');
+  type('.aig-key', 'new-key');
+  await press('Next >');
+  await press('Next >');
+  expect(document.body.textContent).toMatch(/Replace your current AI setup\?/);
+  await press('Yes');
+  const s = await loadAiSettings(b);
+  expect(s.apiKey).toBe('new-key');
+  expect(s.presets?.map(p => [p.name, p.apiKey])).toEqual([['deepseek-chat (previous)', 'old-key']]);
+  await press('Finish');
+  await done;
+});
+
 test('no-local page opens the download links in the browser', async () => {
   const { b, open } = backend();
   const done = runAiGuide(document, b);
@@ -284,6 +302,19 @@ test('Connect says it is checking pictures while the probe runs', async () => {
   type('.aig-url', 'http://box:8000/v1');
   await press('Next >');
   expect(document.querySelector('.aig-found')?.textContent).toMatch(/Checking whether m can see pictures/);
+  await press('Cancel');
+  await done;
+});
+
+test('Search pressed before the networks are read waits for them', async () => {
+  const { b, networks, scan } = desktop();
+  let release!: () => void;
+  networks.mockImplementationOnce(() => new Promise(r => { release = () => r([LAN, PEER]); }));
+  const { done } = await startLocal(b);
+  await press('Search');
+  expect(document.querySelector('.aig')?.textContent).not.toMatch(/Tick the LAN/);
+  release(); await flush();
+  expect(scan.mock.calls[1][0]).toMatchObject({ networks: ['192.168.1.0/24', '100.106.183.31/32'] });
   await press('Cancel');
   await done;
 });

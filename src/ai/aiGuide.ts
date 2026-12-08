@@ -12,7 +12,7 @@ import type { AiSettings } from './types';
 import type { IdeOptions } from '../ide/ideState';
 import { GUIDE_MODELS, recommendedModel } from './aiGuideModels';
 import { findTwin, hostOf, isLanHost, twinPresets } from './aiGuideAway';
-import { saveGuideSetup } from './aiGuideSave';
+import { sameSetup, saveGuideSetup } from './aiGuideSave';
 import { settingsFromTest, testServer, type ServerTest } from './connectionTest';
 import { loadAiSettings } from './settings';
 import './aiGuide.css';
@@ -162,6 +162,7 @@ function searchPage(ctx: GuideContext, local: LanServer[]): void {
   const notFound = h('button', { type: 'button', hidden: true }, 'My server is not found');
   let lanNets: LanNetwork[] = [], peers: LanNetwork[] = [], selected: LanServer | undefined, key = '', searching = false;
   let signal = ctx.pageSignal();   // this page's own, once it is shown below
+  let networksRead: Promise<void> = Promise.resolve();
   const list = (servers: LanServer[]) => {
     selected = undefined;
     results.replaceChildren(...servers.map(s => {
@@ -178,6 +179,11 @@ function searchPage(ctx: GuideContext, local: LanServer[]): void {
   };
   search.addEventListener('click', () => { void (async () => {
     if (searching) return;
+    searching = true; search.disabled = true;
+    status.textContent = 'Reading your networks ...';
+    await networksRead;   // Search pressed at once: the networks and Tailscale devices first
+    searching = false; search.disabled = false;
+    if (signal.aborted) return;
     const networks = [...(lan.input.checked ? lanNets : []), ...(tailscale.input.checked ? peers : [])].map(n => n.network);
     if (!networks.length) { status.textContent = 'Tick the LAN, Tailscale devices or both.'; return; }
     searching = true; search.disabled = true; notFound.hidden = true;
@@ -210,7 +216,7 @@ function searchPage(ctx: GuideContext, local: LanServer[]): void {
   ], { run: next });
   signal = ctx.pageSignal();
   // what may be searched: this computer's private networks and, when Tailscale runs, its devices (reading them sends nothing)
-  void ctx.backend.aiLanNetworks(false, true).then(all => all, async e => {
+  networksRead = ctx.backend.aiLanNetworks(false, true).then(all => all, async e => {
     tsNote.textContent = `Tailscale: ${e instanceof Error ? e.message : String(e)}`;
     tailscale.el.title = tsNote.textContent;
     return ctx.backend.aiLanNetworks(false, false);
@@ -284,7 +290,7 @@ export function connectPage(ctx: GuideContext, target: GuideTarget): void {
     if (testing) return;
     if (!chosen) { modelInput.focus(); return; }
     const cur = await loadAiSettings(ctx.backend);
-    if (cur.model.trim() && (cur.model !== chosen || cur.baseUrl !== target.baseUrl)
+    if (cur.model.trim() && !sameSetup(cur, { baseUrl: target.baseUrl, apiKey: target.apiKey, model: chosen })
       && await messageBox98(ctx.doc, { prompt: 'Replace your current AI setup? It is kept as a preset.', title: 'Get Started with AI', buttons: 4 + 32 }) !== vbYes) return;
     const t: ServerTest = test && chosen.toLowerCase() === test.model.toLowerCase() ? test : { models: test?.models ?? [], model: chosen };
     await saveGuideSetup(ctx.backend, settingsFromTest(t, cur, target.baseUrl, target.apiKey));

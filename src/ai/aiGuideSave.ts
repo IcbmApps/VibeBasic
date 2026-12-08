@@ -10,15 +10,18 @@ export function keepPrevious(cur: AiSettings): AiPreset[] | undefined {
   return withPreset(cur.presets, presetFrom(`${cur.model.trim()} (previous)`.slice(0, MAX_PRESET_NAME), cur));
 }
 
+/** The same server, key and model (the model's case ignored, as servers do). */
+export const sameSetup = (a: Pick<AiSettings, 'baseUrl' | 'apiKey' | 'model'>, b: Pick<AiSettings, 'baseUrl' | 'apiKey' | 'model'>): boolean =>
+  a.baseUrl.trim() === b.baseUrl.trim() && a.apiKey.trim() === b.apiKey.trim() && a.model.trim().toLowerCase() === b.model.trim().toLowerCase();
+
 /**
  * Stores the server, key and model of `next` and what its test found (context size, server kind, vision). The user's own choices
  * (Thinking, output budget, sampling, fast follow-up) stay; the harder-problems model belonged to the old server and is cleared.
  */
 export function saveGuideSetup(backend: Pick<Backend, 'loadSettings' | 'saveSettings'>, next: AiSettings, extra: readonly AiPreset[] = []): Promise<void> {
   return updateAiSettings(backend, cur => {
-    // the same server and model again (the away page adding its twins) is no "previous" setup
-    const same = cur.baseUrl.trim() === next.baseUrl.trim() && cur.model.trim().toLowerCase() === next.model.trim().toLowerCase();
-    let presets = same ? cur.presets : keepPrevious(cur);
+    // the same setup again (the away page adding its twins) is no "previous" setup
+    let presets = sameSetup(cur, next) ? cur.presets : keepPrevious(cur);
     for (const p of extra) presets = withPreset(presets, p);
     return {
       ...cur, baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model,
