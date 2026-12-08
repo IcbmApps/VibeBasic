@@ -19,7 +19,7 @@ const press = async (label: string | RegExp) => {
 const title = () => document.querySelector('.aig-title')?.textContent ?? '';
 const choose = async (text: RegExp) => {
   const label = [...document.querySelectorAll('.aig label')].find(l => text.test(l.textContent ?? ''))!;
-  label.querySelector<HTMLInputElement>('input')!.click();
+  label.parentElement!.querySelector<HTMLInputElement>('input')!.click();
 };
 const type = (selector: string, value: string) => {
   const el = document.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;

@@ -59,9 +59,11 @@ const link = (ctx: GuideContext, url: string, text = url.replace(/^https:\/\//, 
 }, text);
 
 function choicePage(ctx: GuideContext): void {
+  // input then label (98.css draws the radio on the label)
   const radio = (value: string, text: string, on = false) => {
-    const input = h('input', { type: 'radio', name: 'aig-choice', value, checked: on });
-    return { input, el: h('label', { class: 'aig-choice' }, input, ` ${text}`) };
+    const id = `aig-choice-${value}`;
+    const input = h('input', { type: 'radio', id, name: 'aig-choice', value, checked: on });
+    return { input, el: h('div', { class: 'aig-choice' }, input, h('label', { for: id }, text)) };
   };
   const local = radio('local', 'I have a local AI server (Ollama, LM Studio, vLLM ...) on this computer or my network', true);
   const none = radio('none', "I don't have local AI yet");
@@ -74,8 +76,8 @@ function choicePage(ctx: GuideContext): void {
 
 function noLocalPage(ctx: GuideContext): void {
   const table = h('table', { class: 'aig-models' },
-    h('tr', {}, h('th', {}, 'Memory'), h('th', {}, 'Model'), h('th', {}, '')),
-    ...GUIDE_MODELS.map(m => h('tr', {}, h('td', {}, m.memory), h('td', {}, m.model), h('td', {}, m.note))));
+    h('tr', {}, h('th', {}, 'Memory'), h('th', {}, 'Model')),
+    ...GUIDE_MODELS.map(m => h('tr', {}, h('td', {}, m.memory), h('td', {}, h('div', {}, m.model), h('div', { class: 'aig-note' }, m.note)))));
   const cloud = h('button', { type: 'button', onclick: () => ctx.goTo(() => cloudPage(ctx)) }, 'Use cloud AI >');
   const notFound = h('a', { href: '#', onclick: (e: Event) => { e.preventDefault(); ctx.goTo(() => notFoundPage(ctx)); } }, 'My server is not found');
   ctx.show('No local AI yet', [
