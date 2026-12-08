@@ -9,6 +9,7 @@ pub const APP_COMMANDS: &[&str] = &[
   "ai_server_load",
   "ai_lan_networks",
   "ai_lan_scan",
+  "open_url",
   "ai_chat",
   "ai_cancel",
   "ai_settings_get",

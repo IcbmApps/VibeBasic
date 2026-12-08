@@ -200,6 +200,8 @@ export interface Backend extends NetApi, FileSystemApi, DatabaseApi, SerialApi, 
   canMakeApp(): Promise<void>;
   /** Models from `GET {baseUrl}/models` (id, and the context size when the server reports one). Rejects with a readable error text. */
   aiListModels(baseUrl: string, apiKey: string): Promise<AiModel[]>;
+  /** Opens an https link in the user's web browser (Get Started with AI); rejects any other link. */
+  openUrl(url: string): Promise<void>;
   /** How many requests the server works on at once, when it says (llama.cpp `GET /props` total_slots); null otherwise or on any error. */
   aiServerSlots?(baseUrl: string, apiKey: string): Promise<number | null>;
   /** The server's queue and KV cache now (vLLM's or llama.cpp's GET /metrics); null when it does not say or on any error. */

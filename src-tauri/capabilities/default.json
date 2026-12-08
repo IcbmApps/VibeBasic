@@ -23,6 +23,7 @@
     "allow-ai-server-load",
     "allow-ai-lan-networks",
     "allow-ai-lan-scan",
+    "allow-open-url",
     "allow-ai-chat",
     "allow-ai-cancel",
     "allow-ai-settings-get",

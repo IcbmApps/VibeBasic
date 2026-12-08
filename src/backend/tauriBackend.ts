@@ -309,6 +309,10 @@ export class TauriBackend implements Backend {
     return call<ServerLoad | null>('ai_server_load', { baseUrl, apiKey }).catch(() => null);
   }
 
+  openUrl(url: string): Promise<void> {
+    return call<void>('open_url', { url });
+  }
+
   aiLanNetworks(linkLocal: boolean, tailscale = false): Promise<LanNetwork[]> {
     return call<LanNetwork[]>('ai_lan_networks', { linkLocal, tailscale });
   }

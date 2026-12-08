@@ -1,5 +1,6 @@
 mod ai;
 mod ai_lan;
+mod open_url;
 mod tailscale;
 mod appinfo;
 mod ai_settings;
@@ -59,6 +60,7 @@ pub fn run() {
       ai::ai_server_load,
       ai_lan::ai_lan_networks,
       ai_lan::ai_lan_scan,
+      open_url::open_url,
       ai::ai_chat,
       ai::ai_cancel,
       ai_settings::ai_settings_get,

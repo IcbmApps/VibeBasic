@@ -176,6 +176,10 @@ const FS_PREFIX = 'vibebasic.fs:';
 
 /** Development only: files live in localStorage under `vibebasic.fs:<path>`, dialogs are window.prompt. */
 export class BrowserBackend implements Backend {
+  async openUrl(url: string): Promise<void> {
+    if (!/^https:\/\/[^\s"'<>]+$/.test(url)) throw new Error(`Not a web link: ${url}`);
+    window.open(url, '_blank', 'noopener');
+  }
   aiLanNetworks(_linkLocal: boolean, _tailscale = false): Promise<LanNetwork[]> { return Promise.reject(new Error('LAN search is available in the VibeBasic desktop app.')); }
   aiLanScan(_request: LanScanRequest, _options?: LanScanOptions): Promise<LanServer[]> { return Promise.reject(new Error('LAN search is available in the VibeBasic desktop app.')); }
   readonly kind = 'browser' as const;
