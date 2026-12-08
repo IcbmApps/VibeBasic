@@ -3,6 +3,7 @@
 // "low": 8192 tokens of thinking for "a fire-breathing dragon", where Server default answered in a second without thinking).
 // Such a cut-off is asked once more at the server's own default level, before the designer gives up.
 import { samplingOf } from './sampling';
+import { effortFor, retryEffort } from './effort';
 import type { Backend } from '../backend/backend';
 import type { AiSettings } from './settings';
 import { AI_CUT_OFF, AI_EMPTY_ANSWER } from './sse';
@@ -38,8 +39,19 @@ export async function askSmall(backend: Backend, settings: AiSettings, messages:
   const level = tune?.thinking === undefined ? smallLevel(settings) : tune.thinking === 'server' ? undefined : tune.thinking;
   const opts: AiChatOptions = { maxTokens: smallBudget(settings, tune), signal, sampling: samplingOf(settings, level ?? 'server'),
     ...(tune?.onDelta ? { onDelta: tune.onDelta } : {}), ...(tune?.onUsage ? { onUsage: tune.onUsage } : {}) };
+  // a level the server does not take goes as the nearest one it does (learnt from its 400, kept for the session)
+  let sent = effortFor(settings.baseUrl, level);
+  const send = async () => {
+    try { return await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, messages, sent, opts); }
+    catch (e) {
+      const next = signal.aborted ? undefined : retryEffort(settings.baseUrl, sent, e instanceof Error ? e.message : String(e));
+      if (next === undefined) throw e;
+      sent = next;
+      return backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, messages, sent, opts);
+    }
+  };
   try {
-    return await backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, messages, level, opts);
+    return await send();
   } catch (e) {
     if (!isCutOff(e) || signal.aborted) throw e;
     if (level === undefined) throw new Error(THOUGHT_TOO_LONG);

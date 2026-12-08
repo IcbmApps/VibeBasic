@@ -176,3 +176,21 @@ test('"Can you ..." with a code answer is a proposal; with a prose answer an ans
   click('OK');
   await p2;
 });
+
+test('effort: a template that words it "It takes ..." is read too, and askSmall retries with the nearest level', async () => {
+  const msg = "The AI server answered 400 Bad Request: reasoning_effort: 'medium' is not a level this model's chat template takes. It takes 'low', 'high' and 'xhigh'; 'none' and 'minimal' turn thinking off";
+  expect(supportedEfforts(msg)).toEqual(['low', 'high', 'xhigh', 'none', 'minimal']);
+  const { askSmall } = await import('../../src/ai/smallRequest');
+  const sent: (string | undefined)[] = [];
+  const backend = { aiChat: async (_u: string, _k: string, _m: string, _x: unknown, effort?: string) => {
+    sent.push(effort);
+    if (effort === 'medium') throw new Error(msg);
+    return 'OK';
+  } } as any;
+  const settings = { baseUrl: 'http://t/v1', apiKey: '', model: 'm', thinking: 'medium', maxTokens: 8192 } as any;
+  expect(await askSmall(backend, settings, [{ role: 'user', content: 'hi' }], new AbortController().signal, undefined, { thinking: 'medium' })).toBe('OK');
+  expect(sent).toEqual(['medium', 'low']);
+  // remembered: the next request goes as low straight away
+  await askSmall(backend, settings, [{ role: 'user', content: 'hi' }], new AbortController().signal, undefined, { thinking: 'medium' });
+  expect(sent.slice(2)).toEqual(['low']);
+});

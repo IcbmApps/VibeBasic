@@ -1,6 +1,7 @@
 // Thinking levels a server accepts. vLLM with a Qwen chat template answers an unknown reasoning_effort with HTTP 400 and the
 // list it supports ("Unexpected reasoning effort high. Supported types are xhigh (default), medium, and low."). Such a 400 is
-// retried once with the nearest level it lists, and the mapping is kept per base URL for the rest of the session. Test
+// retried once with the nearest level it lists (other templates word it "It takes 'low', 'high' and 'xhigh'; ..."), and the
+// mapping is kept per base URL for the rest of the session. Test
 // Connection asks for the list on purpose (probeEfforts) and shows it. Works the same with both backends: they report an HTTP
 // error alike ("The AI server answered 400 ...: <message>").
 import type { Backend } from '../backend/backend';
@@ -11,9 +12,11 @@ const ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 /** The levels a reasoning-effort error lists (lower case, in its order, "(default)" dropped), or null when it is no such error. */
 export function supportedEfforts(message: string): string[] | null {
   if (!/\b(400|422)\b/.test(message) || !/reasoning[ _-]?effort/i.test(message)) return null;
-  const m = /supported (?:types|values|levels|options)?\s*(?:are|is|:)\s*([^.\n]+)/i.exec(message);
+  // "Supported types are xhigh (default), medium, and low." or "It takes 'low', 'high' and 'xhigh'; 'none' and 'minimal' turn thinking off"
+  const m = /(?:supported (?:types|values|levels|options)?\s*(?:are|is|:)|\b(?:takes|accepts)(?: only)?:?(?=\s*["'`])|\bone of:?)\s*([^.\n]+)/i.exec(message);
   if (!m) return null;
-  const levels = m[1].replace(/\(default\)/gi, '').split(/,|\bor\b|\band\b/i).map(s => s.trim().replace(/^["'`]|["'`]$/g, '').toLowerCase()).filter(s => /^[a-z]+$/.test(s));
+  const quoted = [...m[1].matchAll(/["'`]([a-z]+)["'`]/gi)].map(q => q[1].toLowerCase());
+  const levels = quoted.length ? quoted : m[1].replace(/\(default\)/gi, '').split(/,|\bor\b|\band\b/i).map(s => s.trim().replace(/^["'`]|["'`]$/g, '').toLowerCase()).filter(s => /^[a-z]+$/.test(s));
   return levels.length ? [...new Set(levels)] : null;
 }
 
