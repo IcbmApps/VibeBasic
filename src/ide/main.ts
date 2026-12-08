@@ -33,6 +33,9 @@ import { showComponents, showProjectProperties } from './projectDialogs';
 import { showOptions } from './optionsDialog';
 import { showMenuEditor } from './menuEditor';
 import { editProjectSounds } from './projectSounds';
+import { previewSound } from './soundDesigner';
+import { namedSound } from '../audio/library';
+import { isMusic } from '../audio/sound';
 import { editProjectSprite, spriteDesignerAction } from './spriteDesigner';
 import { makeAppFlow } from '../build/makeApp';
 import { FileController } from './fileController';
@@ -109,6 +112,20 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   };
   actions.soundDesigner = () => { void editProjectSounds(state, backend, doc); };
   actions.editSound = (name?: string) => { void editProjectSounds(state, backend, doc, name); };
+  actions.playSound = (name?: string) => { const t = name ? namedSound(state.project.sounds, name) : undefined; if (t) previewSound(t); };
+  // Use in Ask AI... of a project sound: Ask AI on the form open (else the startup form), the request started with the sound
+  actions.askAboutSound = (name?: string) => {
+    const text = name ? namedSound(state.project.sounds, name) : undefined;
+    if (state.mode !== 'design' || text === undefined) return;
+    const v = state.activeView;
+    if (v.kind !== 'designer' && v.kind !== 'code') {
+      const p = state.project;
+      const f = p.forms.find(x => x.name === p.startupForm) ?? p.forms[0];
+      if (f) openDesigner(state, f.id, env);
+    }
+    void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc,
+      { initialText: isMusic(text) ? `Play @${name} as background music ` : `Play @${name} when ` });
+  };
   actions.spriteDesigner = () => { if (state.mode === 'design') void spriteDesignerAction(state, backend, doc, { askAi: askAboutSprite }); };
   actions.editSprite = (name?: string) => { if (name) void editProjectSprite(state, backend, doc, name, { askAi: askAboutSprite }); };
   actions.askAi = () => { void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc); };

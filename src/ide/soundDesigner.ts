@@ -155,6 +155,15 @@ class Preview {
   }
 }
 
+let explorerPreview: Preview | null = null;
+/** Plays a sound text in the IDE (Play in the Project Explorer), one at a time; false when it cannot be played. */
+export function previewSound(text: string): boolean {
+  const s = renderSound(text).samples;
+  if (!s) return false;
+  (explorerPreview ??= new Preview()).play(s);
+  return true;
+}
+
 /** Draws `samples` as a waveform (the loudest point of each column). */
 function drawWave(canvas: HTMLCanvasElement, samples: Float32Array | null): void {
   const g = canvas.getContext?.('2d');

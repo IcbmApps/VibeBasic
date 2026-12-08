@@ -8,7 +8,7 @@ import { createPropertiesWindow } from '../../src/ide/properties';
 import { showProjectProperties } from '../../src/ide/projectDialogs';
 import { showOptions } from '../../src/ide/optionsDialog';
 import { BrowserBackend } from '../../src/backend/browserBackend';
-import { setSpriteCmd } from '../../src/model/commands';
+import { setSoundCmd, setSpriteCmd } from '../../src/model/commands';
 import { messageBox98 } from '../../src/ui98/dialogs';
 import { createMenubar } from '../../src/ui98/menubar';
 
@@ -130,6 +130,40 @@ test('Project > Remove targets the selected sprite and Undo restores it', () => 
   ide.stack.undo();
   expect(ide.project.sprites).toEqual({ player: 'sprite:hero', coin: 'sprite:coin' });
   expect(labels()).toContain('@player');
+});
+
+test('project sounds show under Sounds and Music; double-click opens the designer; Remove and Undo', () => {
+  const actions: IdeActions = { editSound: vi.fn() };
+  registerProjectActions(ide, actions, { mdiHost: host, actions });
+  createProjectExplorer(host, ide, { mdiHost: host, actions });
+  ide.stack.execute(setSoundCmd('boom', 'explosion'));
+  ide.stack.execute(setSoundCmd('theme', 'song:rock'));
+  expect(labels()).toEqual(expect.arrayContaining(['Sounds', '@boom', 'Music', '@theme']));
+  expect(labels().indexOf('@boom')).toBeLessThan(labels().indexOf('Music'));
+  const theme = host.querySelector<HTMLElement>('.pe98-music')!;
+  expect(theme.title).toContain('Sfx1.PlayNotes "@theme", 40, True');
+  expect(host.querySelector<HTMLElement>('.pe98-sound')!.title).toContain('Sfx1.Play "@boom"');
+  theme.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  expect(actions.editSound).toHaveBeenCalledWith('theme');
+  removeItem(ide, 'sound:boom');
+  expect(labels()).not.toContain('@boom');
+  expect(labels()).not.toContain('Sounds');
+  ide.stack.undo();
+  expect(ide.project.sounds).toEqual({ boom: 'explosion', theme: 'song:rock' });
+});
+
+test('a project sound\'s menu: Play, Open in Sound Designer, Use in Ask AI, Copy, Remove', async () => {
+  const { explorerMenu } = await import('../../src/ide/contextMenus');
+  const actions: IdeActions = { playSound: vi.fn(), askAboutSound: vi.fn(), editSound: vi.fn(), removeItem: vi.fn() };
+  ide.stack.execute(setSoundCmd('boom', 'explosion'));
+  const copyText = vi.fn();
+  const items = explorerMenu({ menus: buildMenus(actions, ide), state: ide, actions, copyText } as never, 'sound:boom');
+  const labelsOf = items.map(i => ('label' in i ? i.label : '-'));
+  expect(labelsOf).toEqual(expect.arrayContaining(['Play', 'Open in Sound Designer...', 'Use in Ask AI...', 'Copy "@boom"', 'Remove @boom']));
+  for (const i of items) if ('label' in i && ['Play', 'Use in Ask AI...', 'Copy "@boom"'].includes(i.label)) (i as { action(): void }).action();
+  expect(actions.playSound).toHaveBeenCalledWith('boom');
+  expect(actions.askAboutSound).toHaveBeenCalledWith('boom');
+  expect(copyText).toHaveBeenCalledWith('"@boom"');
 });
 
 test('the Explorer tooltip follows a sprite look through save, Undo and Redo', () => {

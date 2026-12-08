@@ -8,8 +8,9 @@ import { popupMenu, type PopupItem } from '../ui98/popup';
 import type { IdeState } from './ideState';
 import type { PaneName } from './layout';
 import type { IdeActionName, IdeActions } from './menus';
-import { spriteOfItem } from './projectExplorer';
+import { soundOfItem, spriteOfItem } from './projectExplorer';
 import { namedLook } from '../sprite/library';
+import { namedSound } from '../audio/library';
 
 export interface ContextMenuEnv {
   menus: MenuDef[];
@@ -85,6 +86,19 @@ export function explorerMenu(env: ContextMenuEnv, itemId: string | null): PopupI
       { label: `Copy "@${sprite}"`, enabled: () => !!env.copyText, action: () => env.copyText?.(`"@${sprite}"`) },
       SEP, addSubmenu(menus),
       SEP, { label: `Remove @${sprite}`, enabled: () => state.mode === 'design' && !!actions.removeItem, action: () => actions.removeItem?.(id) },
+      SEP, hide,
+    ];
+  }
+  const sound = soundOfItem(itemId);
+  if (sound !== null && namedSound(state.project.sounds, sound) !== undefined) {
+    const id = itemId!;
+    return [
+      { label: 'Play', enabled: () => !!actions.playSound, action: () => actions.playSound?.(sound) },
+      { label: 'Open in Sound Designer...', enabled: () => state.mode === 'design' && !!actions.editSound, action: () => actions.editSound?.(sound) },
+      { label: 'Use in Ask AI...', enabled: () => state.mode === 'design' && !!actions.askAboutSound, action: () => actions.askAboutSound?.(sound) },
+      { label: `Copy "@${sound}"`, enabled: () => !!env.copyText, action: () => env.copyText?.(`"@${sound}"`) },
+      SEP, addSubmenu(menus),
+      SEP, { label: `Remove @${sound}`, enabled: () => state.mode === 'design' && !!actions.removeItem, action: () => actions.removeItem?.(id) },
       SEP, hide,
     ];
   }

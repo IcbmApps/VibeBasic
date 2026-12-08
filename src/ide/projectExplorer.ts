@@ -1,7 +1,8 @@
 // Project Explorer: tree of the project's forms and modules, plus Add / Remove commands.
 // Selection lives in `ide.explorerItemId` so the Project menu ("Remove <name>") can follow it.
-import { addFormCmd, addModuleCmd, removeItemCmd, setSpriteCmd } from '../model/commands';
+import { addFormCmd, addModuleCmd, removeItemCmd, setSoundCmd, setSpriteCmd } from '../model/commands';
 import { namedLook, projectSprites } from '../sprite/library';
+import { namedSound, projectEffects, projectMusic } from '../audio/library';
 import { newForm, newId } from '../model/controls';
 import { newMdiForm } from '../model/mdi';
 import type { ModuleDef } from '../model/types';
@@ -18,6 +19,10 @@ const VB_OK_EXCL = 48;
 export const spriteItemId = (name: string): string => `sprite:${name}`;
 /** The sprite name of a Project Explorer id, or null for a form or module. */
 export const spriteOfItem = (id: string | null | undefined): string | null => (id?.startsWith('sprite:') ? id.slice(7) : null);
+/** The Project Explorer's id of a project sound or music (its row under Sounds or Music): "sound:boom". */
+export const soundItemId = (name: string): string => `sound:${name}`;
+/** The sound name of a Project Explorer id, or null. */
+export const soundOfItem = (id: string | null | undefined): string | null => (id?.startsWith('sound:') ? id.slice(6) : null);
 
 export interface ProjectExplorer {
   el: HTMLElement;
@@ -71,6 +76,14 @@ export function removeItem(ide: IdeState, id: string): void {
     ide.emit('selection');
     return;
   }
+  const sound = soundOfItem(id);
+  if (sound !== null) {   // a project sound: code that plays "@name" gets error 5 until one has that name again
+    if (namedSound(p.sounds, sound) === undefined) return;
+    ide.stack.execute(setSoundCmd(sound, null));
+    if (ide.explorerItemId === id) ide.explorerItemId = null;
+    ide.emit('selection');
+    return;
+  }
   const form = p.forms.find(f => f.id === id);
   if (!form && !p.modules.some(m => m.id === id)) return;
   if (form && p.forms.length === 1) {
@@ -93,6 +106,8 @@ export function projectRemoveTarget(ide: IdeState): { id: string; name: string }
   if (selected && sprite !== null && namedLook(ide.project.sprites, sprite) !== undefined) {
     return { id: selected, name: `@${sprite}` };
   }
+  const sound = soundOfItem(selected);
+  if (selected && sound !== null && namedSound(ide.project.sounds, sound) !== undefined) return { id: selected, name: `@${sound}` };
   const id = ide.currentItemId();
   const item = ide.project.forms.find(f => f.id === id) ?? ide.project.modules.find(m => m.id === id);
   return item ? { id: item.id, name: item.name } : null;
@@ -115,12 +130,15 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
 
   const isForm = (id: string | null) => !!id && ide.project.forms.some(f => f.id === id);
   const exists = (id: string | null) => !!id && (ide.project.forms.some(f => f.id === id) || ide.project.modules.some(m => m.id === id)
-    || (spriteOfItem(id) !== null && namedLook(ide.project.sprites, spriteOfItem(id)!) !== undefined));
+    || (spriteOfItem(id) !== null && namedLook(ide.project.sprites, spriteOfItem(id)!) !== undefined)
+    || (soundOfItem(id) !== null && namedSound(ide.project.sounds, soundOfItem(id)!) !== undefined));
   const viewCode = (id: string | null) => { if (id && (isForm(id) || ide.project.modules.some(m => m.id === id))) openCodeWindow(ide, id, designerEnv); };
   const viewObject = (id: string | null) => { if (id && isForm(id)) openDesigner(ide, id, designerEnv); };
   const openItem = (id: string) => {
     const sprite = spriteOfItem(id);
+    const sound = soundOfItem(id);
     if (sprite !== null) designerEnv.actions?.editSprite?.(sprite);
+    else if (sound !== null) designerEnv.actions?.editSound?.(sound);
     else if (isForm(id)) viewObject(id); else viewCode(id);
   };
   const select = (id: string | null) => {
@@ -147,7 +165,7 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
     return `${ide.project.name} (${base || `${ide.project.name}.vbb`})`;
   };
 
-  function row(text: string, level: number, kind: 'project' | 'folder' | 'form' | 'module' | 'class' | 'sprite', id?: string): HTMLElement {
+  function row(text: string, level: number, kind: 'project' | 'folder' | 'form' | 'module' | 'class' | 'sprite' | 'sound' | 'music', id?: string): HTMLElement {
     const r = h('div', { class: `pe98-row pe98-${kind}${id && id === ide.explorerItemId ? ' selected' : ''}`, dataset: { kind, ...(id ? { id } : {}) }, style: `padding-left:${4 + level * 14}px` }, text);
     if (id) {
       r.id = `${treeId}-${id}`;
@@ -161,7 +179,7 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
 
   // what the tree shows: a command that changes none of it (most of them) keeps the rows
   const shownKey = () => JSON.stringify([fileLabel(), flat, ide.project.forms.map(f => [f.id, f.name]),
-    ide.project.modules.map(m => [m.id, m.name, m.kind]), projectSprites(ide.project)]);
+    ide.project.modules.map(m => [m.id, m.name, m.kind]), projectSprites(ide.project), ide.project.sounds ?? null]);
   let lastKey = '';
   function render(): void {
     lastKey = shownKey();
@@ -177,12 +195,23 @@ export function createProjectExplorer(host: HTMLElement, ide: IdeState, env?: De
 Use "@${n}" as the look in code (Game1.AddSprite("${n}", "@${n}", x, y)). Double-click to edit it.`;
       return r;
     });
-    if (flat) rows.push(...forms, ...mods, ...classes, ...sprites);
+    // the project's sounds and music: double-click edits one in the Sound Designer
+    const soundRow = (music: boolean) => ([n, text]: [string, string]) => {
+      const r = row(`@${n}`, flat ? 1 : 2, music ? 'music' : 'sound', soundItemId(n));
+      r.title = `${text.length > 120 ? `${text.slice(0, 117)}...` : text}
+${music ? `Play it with Sfx1.PlayNotes "@${n}", 40, True (a SoundFX on the form; True loops it).`
+    : `Play it with Sfx1.Play "@${n}" (a SoundFX on the form).`} Double-click to edit it.`;
+      return r;
+    };
+    const sounds = projectEffects(p).map(soundRow(false)), music = projectMusic(p).map(soundRow(true));
+    if (flat) rows.push(...forms, ...mods, ...classes, ...sprites, ...sounds, ...music);
     else {
       rows.push(row('Forms', 1, 'folder'), ...forms);
       if (mods.length) rows.push(row('Modules', 1, 'folder'), ...mods);
       if (classes.length) rows.push(row('Class Modules', 1, 'folder'), ...classes);
       if (sprites.length) rows.push(row('Sprites', 1, 'folder'), ...sprites);
+      if (sounds.length) rows.push(row('Sounds', 1, 'folder'), ...sounds);
+      if (music.length) rows.push(row('Music', 1, 'folder'), ...music);
     }
     tree.replaceChildren(...rows);
     markSelected();
