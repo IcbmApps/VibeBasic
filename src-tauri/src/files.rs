@@ -48,7 +48,10 @@ pub async fn read_binary_file(path: String) -> Result<tauri::ipc::Response, Stri
 
 /// Skriver via en midlertidig fil i samme mappe og `rename`, så en krasj ikke ødelegger filen.
 pub fn write_text(path: &str, text: &str) -> Result<(), String> {
-  let target = Path::new(path);
+  // A project saved through a symlink (into a synced folder, say) is written where the link points: the rename would
+  // otherwise put a plain file in the link's place and leave the real file behind, unchanged.
+  let real = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()).then(|| std::fs::canonicalize(path).ok()).flatten();
+  let target = real.as_deref().unwrap_or(Path::new(path));
   let file_name = target.file_name().ok_or_else(|| format!("{}: not a file path", path))?;
   // An independent name keeps the temporary file short even when the project name is near the filesystem limit.
   static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -65,6 +68,11 @@ pub fn write_text(path: &str, text: &str) -> Result<(), String> {
       Err(e) => return Err(err(path, e)),
     }
   };
+  // the saved file keeps its permissions (a file only its owner may read stays so)
+  #[cfg(unix)]
+  if let Ok(m) = std::fs::metadata(target) {
+    let _ = file.set_permissions(m.permissions());
+  }
   let result = file.write_all(text.as_bytes()).and_then(|_| file.sync_all());
   drop(file);
   let result = result.and_then(|_| std::fs::rename(&tmp, target));
@@ -311,6 +319,24 @@ mod tests {
 
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "updated project");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn saving_through_a_symlink_writes_the_real_file_and_keeps_its_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("synced").join("p.vbb");
+    std::fs::create_dir(real.parent().unwrap()).unwrap();
+    std::fs::write(&real, "old").unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let link = dir.path().join("p.vbb");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    write_text(link.to_str().unwrap(), "new").unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+    assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::read_dir(real.parent().unwrap()).unwrap().count(), 1);
   }
 
   #[test]

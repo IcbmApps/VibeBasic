@@ -245,8 +245,9 @@ function binaryGeneral(op: BinaryOp, a: VBValue, b: VBValue): VBValue {
   }
   if (a instanceof NullT || b instanceof NullT) return Null;
   const r = arith(op, a, b);
-  // a Double past its range is Overflow (6) where it happens, not an Infinity that fails later or never
-  if (typeof r === 'number' ? !Number.isFinite(r) : isDate(r) && !Number.isFinite(r.serial)) throw new VBRuntimeError(6);
+  // a Double past its range is Overflow (6) where it happens, not an Infinity that fails later or never; so is a Date
+  // past VB's dates (1 Jan 100 to 31 Dec 9999: `#12/31/9999# + 1`)
+  if (typeof r === 'number' ? !Number.isFinite(r) : isDate(r) && !(r.serial > -657435 && r.serial < 2958466)) throw new VBRuntimeError(6);
   return r;
 }
 

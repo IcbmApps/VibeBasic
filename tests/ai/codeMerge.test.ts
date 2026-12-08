@@ -94,3 +94,12 @@ test('a stub of a procedure with a continued header keeps the real procedure', (
     expect(apply(src, stub)).toEqual({ source: src, changes: [], skipped: ['Foo'] });
   }
 });
+
+test('the omitted-body marker kept next to added code never replaces the real body', () => {
+  const src = L('Private Sub Form_Load()', '    x = 1', 'End Sub');
+  // the model saw only the stub and added a line under it: the real body is not in the answer
+  expect(apply(src, L('Private Sub Form_Load()', "' ... (body omitted)", '    Timer1.Enabled = True', 'End Sub'))).toEqual({ source: src, changes: [], skipped: ['Form_Load'] });
+  // the same as a bare body, or the marker alone: nothing to merge
+  expect(apply(src, L('    Timer1.Enabled = True', "' ... (body omitted)"), 'Form_Load')).toBeNull();
+  expect(apply(src, "' ... (body omitted)", 'Form_Load')).toBeNull();
+});

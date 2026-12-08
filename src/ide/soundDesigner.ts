@@ -314,7 +314,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
   };
 
   list.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(items.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!items.length) return; sel = Math.max(0, Math.min(items.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(); }
     else if (e.key === ' ') { e.preventDefault(); playCurrent(); }
   });
   addMusic.addEventListener('click', () => {

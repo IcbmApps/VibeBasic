@@ -149,6 +149,7 @@ async function aiStream(baseUrl: string, apiKey: string, body: string, opts: AiC
       if (eof) break;
       for (const p of parser.push(decoder.decode(value, { stream: true }))) { handle(p); if (done) break; }
     }
+    if (!done) for (const p of parser.push(decoder.decode())) { handle(p); if (done) break; }   // a split last character
     if (!done) for (const p of parser.finish()) handle(p);
     return answerText(content, reasoning, finish, tools);
   } catch (e) {

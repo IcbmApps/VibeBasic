@@ -1325,7 +1325,7 @@ export class ControlObject implements VBObject, DataConsumer {
       }
       case 'int': {
         const n = num(v);
-        if (this.def.type === 'TextBox' && (pd.name === 'SelStart' || pd.name === 'SelLength')) {   // 380 below 0; at most the text
+        if ((this.def.type === 'TextBox' || this.def.type === 'RichTextBox') && (pd.name === 'SelStart' || pd.name === 'SelLength')) {   // 380 below 0; at most the text
           if (n < 0) throw new VBRuntimeError(380);
           const len = String(this.props.Text ?? '').length;
           return pd.name === 'SelStart' ? Math.min(n, len) : Math.min(n, len - Math.min(Number(this.props.SelStart) || 0, len));
@@ -1372,13 +1372,13 @@ export class ControlObject implements VBObject, DataConsumer {
         if (name === 'Path') { Object.assign(patch, { List: [], ListIndex: -1 }); Object.assign(this.props, { List: [], ListIndex: -1 }); this.reload(); }
         else if (this.def.type === 'FileListBox' && (name === 'Pattern' || name === 'Hidden' || name === 'Normal' || name === 'Archive')) Object.assign(patch, this.listProps());
       }
-      if (this.def.type === 'TextBox' && (name === 'SelStart' || name === 'Text')) {
+      if ((this.def.type === 'TextBox' || this.def.type === 'RichTextBox') && (name === 'SelStart' || name === 'Text')) {
         // VB6: a new SelStart is an insertion point; a new Text puts it at the start. The window gets both, so it selects
         // without a SelStart / SelLength of its own (the user's selection reaches the mirror as state)
         if (name === 'Text') this.props.SelStart = 0;
         this.props.SelLength = 0;
         Object.assign(patch, { SelStart: this.props.SelStart, SelLength: 0 });
-      } else if (this.def.type === 'TextBox' && name === 'SelLength') patch.SelStart = this.props.SelStart;
+      } else if ((this.def.type === 'TextBox' || this.def.type === 'RichTextBox') && name === 'SelLength') patch.SelStart = this.props.SelStart;
       if (name === 'ListIndex') {
         const i = v as number;
         if (this.def.type === 'ComboBox') { this.props.Text = i >= 0 ? this.list()[i] : ''; patch.Text = this.props.Text; }
@@ -1487,6 +1487,8 @@ export class ControlObject implements VBObject, DataConsumer {
       this.runs = v === '' ? [] : [{ text: String(v), fmt: {} }];
       this.paras = [];   // a new Text is plain: no paragraph formats
       this.pendingFmt = null;
+      p.SelStart = 0; p.SelLength = 0;   // VB6: a new Text puts the insertion point at the start
+      Object.assign(patch, { SelStart: 0, SelLength: 0 });
     } else if (PARA_PROPS[name]) {   // SelAlignment ...: the paragraphs of the selection
       if (name === 'SelAlignment' && (v as number < 0 || v as number > 2)) throw new VBRuntimeError(380);
       p[name] = v;

@@ -513,3 +513,15 @@ test('setting TabIndex shifts the others so the values stay unique (review08 #9)
   ide.stack.undo();
   expect(form().controls.map(c => c.props.TabIndex)).toEqual([1, 2, 0]);
 });
+
+test('picture: a file that cannot be read shows a message and changes nothing', async () => {
+  const c = add('CommandButton');
+  ide.setSelection({ formId: form().id, ids: [c.id] });
+  vi.mocked(backend.openFileDialog).mockResolvedValue('/x/gone.png');
+  vi.mocked(backend.readBinaryFile).mockRejectedValue(new Error('File not found'));
+  rowEl('Picture').click();
+  (rowEl('Picture').querySelector('.pw98-btn') as HTMLElement).click();
+  await flush();
+  expect(box).toHaveBeenCalledWith(document, expect.objectContaining({ prompt: 'File not found', buttons: 16 }));
+  expect(form().controls[0].props.Picture ?? null).toBeNull();
+});

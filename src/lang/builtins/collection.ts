@@ -14,7 +14,7 @@
 import { VBRuntimeError } from '../errors';
 import type { VBObject } from '../host';
 import type { BuiltinCtx } from './util';
-import { Empty, EmptyT, RefContainer, VBArray, VBRecord, isObject, toNumber, type VBValue } from '../values';
+import { Empty, EmptyT, RefContainer, VBArray, VBRecord, bankers, isObject, toNumber, type VBValue } from '../values';
 
 interface Entry { value: VBValue; key: string | null }
 
@@ -49,7 +49,7 @@ export class VBCollection extends RefContainer implements VBObject {
   /** 0-based position of an index or key argument. */
   private position(at: VBValue): number {
     if (typeof at === 'string') return this.list.indexOf(this.keyedEntry(at));
-    const n = Math.round(toNumber(isObject(at) && at.defaultMember !== undefined ? at.getMember(at.defaultMember, []) : at));
+    const n = bankers(toNumber(isObject(at) && at.defaultMember !== undefined ? at.getMember(at.defaultMember, []) : at));
     if (!(n >= 1 && n <= this.list.length)) throw new VBRuntimeError(9);
     return n - 1;
   }

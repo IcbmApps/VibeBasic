@@ -295,3 +295,9 @@ test('in a game a number in a time control is dropped for a repair round (the ti
   const watch = { ...game, controls: game.controls.filter(c => c.type !== 'Game3DView') };
   expect(parsePlan(JSON.stringify(watch)).plan?.tests).toHaveLength(2);
 });
+
+test('jsonOf finds the ```json fence after another code block', async () => {
+  const { jsonOf } = await import('../../src/ai/wizardPlan');
+  expect(jsonOf('Plan:\n```vb\nx = 1\n```\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
+  expect(jsonOf('```vb\nx = 1\n```\nThen {"b":2}')).toEqual({ b: 2 });
+});

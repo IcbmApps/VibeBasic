@@ -329,6 +329,8 @@ p MousePointer > Long: The shape of the mouse pointer over all of the program's 
 p MouseIcon > Picture: The picture used when MousePointer is 99.
 p ActiveForm: The form that was activated last.
 p ActiveControl: The control that has the focus.
+p TwipsPerPixelX > Long: How many twips one pixel is across (15).
+p TwipsPerPixelY > Long: How many twips one pixel is down (15).
 `);
 
 const CLIPBOARD = type('Clipboard', 'The system clipboard; it holds text only.', `

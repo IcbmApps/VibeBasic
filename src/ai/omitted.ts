@@ -12,6 +12,11 @@ export function hasNoCode(inner: readonly string[]): boolean {
   return inner.every(l => COMMENT_OR_BLANK.test(l));
 }
 
+/** Some line is the omitted-body marker (kept by the model next to code it added: the real body is not in the answer). */
+export function hasOmittedMarker(lines: readonly string[]): boolean {
+  return lines.some(l => COMMENT_OR_BLANK.test(l) && OMITTED_TEXT.test(l));
+}
+
 /** The inner lines are the omitted-body stub (the marker, perhaps with other comments and blank lines). */
 export function isOmittedStub(inner: readonly string[]): boolean {
   return hasNoCode(inner) && inner.some(l => OMITTED_TEXT.test(l));

@@ -60,9 +60,10 @@ fn made_desktop_file(p: &Path) -> bool {
   fs::read_to_string(p).is_ok_and(|t| t.lines().any(|l| l.trim() == DESKTOP_MARK))
 }
 
-/// A desktop entry string value: backslashes doubled (`\s`, `\n`... are escapes there).
+/// A desktop entry string value: backslashes doubled (`\s`, `\n`... are escapes there), and a line break as its escape (a
+/// raw one would end the value and start a new key).
 fn desktop_value(s: &str) -> String {
-  s.replace('\\', "\\\\")
+  s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r")
 }
 
 /// The Exec value that runs `exe` with an opened file (`%f`): the path quoted as the spec asks, then escaped as a value.
@@ -430,6 +431,10 @@ mod tests {
     assert!(e.contains("Name=Kalk\n"));
     assert!(e.lines().any(|l| l == DESKTOP_MARK));
     assert!(!desktop_entry("K", Path::new("/k"), None).contains("Icon="));
+    // a line break in the name cannot add a key of its own
+    let e = desktop_entry("Kalk\nExec=/bin/evil", Path::new("/k"), None);
+    assert!(e.contains("Name=Kalk\\nExec=/bin/evil\n"), "{e}");
+    assert!(!e.lines().any(|l| l.starts_with("Exec=/bin/evil")));
   }
 
   fn source(dir: &Path) -> PathBuf {

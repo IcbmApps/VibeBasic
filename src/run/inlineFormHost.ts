@@ -154,7 +154,11 @@ export class InlineFormHost implements FormHost {
     this.doc.head.appendChild(style);
     this.doc.body.appendChild(overlay);
     const print = () => { try { this.doc.defaultView?.print(); } catch { /* no printing here */ } };
-    const view = await mountPrintPreview(overlay, job, { onPrint: print, onClose: () => { view.dispose(); overlay.remove(); style.remove(); } });
+    // Close works while the pages are still being drawn too (the frame is there before them)
+    let view: { dispose(): void } | null = null, closed = false;
+    const close = () => { closed = true; view?.dispose(); overlay.remove(); style.remove(); };
+    view = await mountPrintPreview(overlay, job, { onPrint: print, onClose: close });
+    if (closed) { view.dispose(); return; }
     print();
   }
 

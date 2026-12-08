@@ -32,7 +32,7 @@ export const PICTURE_MEMBERS: readonly string[] = ['handle'];
 export const APP_MEMBERS: readonly string[] = ['title', 'path', 'exename', 'previnstance', 'major', 'minor', 'revision', 'comments', 'companyname',
   'filedescription', 'legalcopyright', 'legaltrademarks', 'productname', 'logevent'];
 /** Every member Screen answers (lower case). */
-export const SCREEN_MEMBERS: readonly string[] = ['width', 'height', 'mousepointer', 'mouseicon', 'activeform', 'activecontrol'];
+export const SCREEN_MEMBERS: readonly string[] = ['width', 'height', 'mousepointer', 'mouseicon', 'activeform', 'activecontrol', 'twipsperpixelx', 'twipsperpixely'];
 
 /** A tiny read/write property bag; names are case-insensitive, `readOnly` ones give 383. */
 abstract class PropObject implements VBObject {
@@ -132,6 +132,8 @@ export class ScreenObject extends PropObject {
       width: () => (scr.width || 1024) * 15, height: () => (scr.height || 768) * 15, mousepointer: () => this.mousePointer,
       mouseicon: () => this.mouseIcon ?? Nothing,
       activeform: () => this.active.form(), activecontrol: () => this.active.control(),
+      // a CSS px is 15 twips everywhere the run time converts (forms, drawing, Printer.TwipsPerPixelX)
+      twipsperpixelx: () => 15, twipsperpixely: () => 15,
     };
   }
 }

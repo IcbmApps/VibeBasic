@@ -102,3 +102,17 @@ test('removing a picture keeps its asset while a pasted copy of the ImageList st
   expect(ide.project.assets['asset-shared']).toBeDefined();
   expect(ide.project.assets['asset-own']).toBeUndefined();
 });
+
+test('ImageList (Custom)...: a picture that cannot be read shows a message and adds nothing', async () => {
+  const il = add('ImageList');
+  ide.setSelection({ formId: form().id, ids: [il.id] });
+  rowEl('ListImages').click();
+  (rowEl('ListImages').querySelector('button') as HTMLElement).click();
+  const btn = (t: string) => [...document.querySelectorAll<HTMLButtonElement>('.dlg98 button')].find(b => b.textContent === t)!;
+  vi.mocked(backend.openFileDialog).mockResolvedValue('/x/gone.png');
+  vi.mocked(backend.readBinaryFile).mockRejectedValue(new Error('File not found'));
+  btn('Insert Picture...').click(); await flush();
+  const msg = [...document.querySelectorAll('.dlg98')].find(d => d.textContent?.includes('File not found'));
+  expect(msg).toBeTruthy();
+  expect(document.querySelectorAll('.il98-item').length).toBe(0);
+});

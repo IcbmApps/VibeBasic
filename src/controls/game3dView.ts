@@ -12,6 +12,9 @@ import type { Ctx, Renderer } from './render';
 
 interface PaintState { sample: Sample<Game3DFrame> | null; width: number; height: number; dpr: number; aim?: string }
 
+/** The fields of a frame object that move smoothly between frames: position and size, then the angles (yaw, pitch, roll). */
+const LERPED = [2, 3, 4, 8, 9, 10] as const, TURNED = [5, 6, 7] as const;
+
 /** The objects of a moment between frames a and b (k: 0 at a, 1 at b). */
 export function between(a: Game3DFrame, b: Game3DFrame, k: number): { cam: number[]; objects: FrameObject[] } {
   if (a === b || k >= 1) return { cam: b.cam, objects: b.o };
@@ -21,8 +24,8 @@ export function between(a: Game3DFrame, b: Game3DFrame, k: number): { cam: numbe
     const p = before.get(o[0]);
     if (!p) return o;
     const m = o.slice() as FrameObject;
-    for (const i of [2, 3, 4, 8, 9, 10]) m[i] = lerp(p[i] as number, o[i] as number, k);
-    for (const i of [5, 6, 7]) m[i] = lerpAngle(p[i] as number, o[i] as number, k);
+    for (const i of LERPED) m[i] = lerp(p[i] as number, o[i] as number, k);
+    for (const i of TURNED) m[i] = lerpAngle(p[i] as number, o[i] as number, k);
     return m;
   });
   const cam = [lerp(a.cam[0], b.cam[0], k), lerp(a.cam[1], b.cam[1], k), lerp(a.cam[2], b.cam[2], k),

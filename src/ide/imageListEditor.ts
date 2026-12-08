@@ -125,7 +125,13 @@ async function editListImages(env: CustomEditorEnv): Promise<void> {
   insert.addEventListener('click', async () => {
     const path = await env.backend.openFileDialog([{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp'] }]);
     if (!path) return;
-    const asset: Asset = { mime: mimeFromPath(path), dataBase64: bytesToBase64(await env.backend.readBinaryFile(path)) };
+    let asset: Asset;
+    try {
+      asset = { mime: mimeFromPath(path), dataBase64: bytesToBase64(await env.backend.readBinaryFile(path)) };
+    } catch (e) {   // a file that cannot be read: say so (it was an unhandled rejection, nothing shown)
+      await messageBox98(doc, { prompt: e instanceof Error ? e.message : String(e), title: 'VibeBasic', buttons: 16 });
+      return;
+    }
     items.splice(sel + 1, 0, { key: '', tag: '', asset: `asset-${newId()}`, url: dataUrl(asset), pending: asset });
     sel++;
     mode();

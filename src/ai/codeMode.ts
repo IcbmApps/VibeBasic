@@ -1,7 +1,7 @@
 // Code mode: pull code out of the model's reply and merge it into a module's source.
 import { findProcedureRange, listProcedures } from '../model/procedures';
 import { stripThinking } from './clean';
-import { hasNoCode, isOmittedStub } from './omitted';
+import { hasNoCode, hasOmittedMarker, isOmittedStub } from './omitted';
 import { CONTINUED, declaredNames, isDeclaration, type Unit, type UnitKind, units } from './codeUnits';
 import { parseModuleLenient } from '../lang/parser';
 
@@ -235,6 +235,8 @@ function merge(src: string, code: string, currentProc: string | null, selection?
   const codeLines = trimBlankEdges(code.replace(/\r\n?/g, '\n')).split('\n');
   if (codeLines.length === 1 && codeLines[0].trim() === '') return null;
   const procs = listProcedures(codeLines.join('\n'));
+  // a bare body or declarations with the omitted-body marker: the rest of the real body is not in the answer
+  if (!procs.length && hasOmittedMarker(codeLines)) return null;
   if (!procs.length && selection && selection.to > selection.from && selection.to <= src.length) return replaceSelection(src, codeLines, selection);
   const changes: CodeApplyResult['changes'] = [];
   let lines = src.split('\n');
@@ -288,7 +290,9 @@ function merge(src: string, code: string, currentProc: string | null, selection?
     const body = innerOf(text);
     const naive = text.slice(1, TAIL.test(text[text.length - 1] ?? '') ? -1 : undefined);   // a stub under a continued header
     const commentsOnly = body.some(l => l.trim() !== '') && hasNoCode(body);
-    if (text.length > 1 && (isOmittedStub(body) || isOmittedStub(naive) || (r && commentsOnly && !hasNoCode(innerOf(lines.slice(r.line - 1, r.endLine)))))) {
+    const realHasCode = !!r && !hasNoCode(innerOf(lines.slice(r.line - 1, r.endLine)));
+    // the marker kept next to added code (the model saw only the stub): replacing would drop the real body
+    if (text.length > 1 && (isOmittedStub(body) || isOmittedStub(naive) || (realHasCode && (commentsOnly || hasOmittedMarker(body))))) {
       skipped.push(p.name);
       return;
     }

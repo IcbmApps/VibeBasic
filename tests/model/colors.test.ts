@@ -31,6 +31,11 @@ test('every system colour in the table maps to its documented value', () => {
   }
 });
 
+test('vbMenuText (&H80000007) is black, not the unknown-colour grey', () => {
+  expect(vbColorToCss(0x80000007)).toBe('#000000');
+  expect(vbColorToCss(0x80000007 | 0)).toBe('#000000');
+});
+
 test('unknown system colour index falls back to button face grey', () => {
   expect(vbColorToCss(0x800000ff)).toBe('#c0c0c0');
   expect(vbColorToCss(0x800000ff | 0)).toBe('#c0c0c0');

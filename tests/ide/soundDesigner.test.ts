@@ -232,3 +232,15 @@ test('Tools > Sound Designer adds Sfx1 with the sounds in one undo step', async 
   ide.stack.undo();
   expect(form.controls.some(c => c.type === 'SoundFX')).toBe(false);
 });
+
+test('an arrow key in the empty list selects nothing, so Add selects the new sound', async () => {
+  const { e, apply } = env([]);
+  const done = editSounds(e);
+  document.querySelector('.sd98-list')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  button('Add')[0].click();
+  expect(input('Name').disabled).toBe(false);
+  expect(input('Name').value).not.toBe('');
+  button('OK')[0].click();
+  await done;
+  expect(apply).toHaveBeenCalledTimes(1);
+});

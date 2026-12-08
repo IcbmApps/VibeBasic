@@ -283,8 +283,8 @@ export function meshOf(kind: number, w: number, h: number, d: number): Mesh | nu
  *  its water. `aspect` is its height over its width (the steepness of its slopes). */
 export function terrainMesh(key: string, aspect: number): Mesh {
   const id = `t${key}|${q(aspect, 64)}`;
-  let mesh = meshes.get(id);
-  if (mesh) return mesh;
+  let mesh = terrains.get(id);
+  if (mesh) { terrains.delete(id); terrains.set(id, mesh); return mesh; }   // most recently used last
   const hm = heightmap(key), c = hm.cells, row = c + 1, kind = key.split(',')[0], water = Number(key.split(',')[2]) || 0;
   const m = new MeshBuilder(), col: number[] = [];
   const at = (i: number, j: number): number => hm.h[Math.max(0, Math.min(c, j)) * row + Math.max(0, Math.min(c, i))];
@@ -305,9 +305,14 @@ export function terrainMesh(key: string, aspect: number): Mesh {
     m.quad(k, k + 1, k + 2, k + 3, 0, 2);
   }
   mesh = { ...m.done(), col: new Float32Array(col) };
-  meshes.set(id, mesh);
+  terrains.set(id, mesh);
+  // a terrain whose height or key changes as it runs makes a mesh per step: keep the latest few, not all of them
+  if (terrains.size > MAX_TERRAINS) terrains.delete(terrains.keys().next().value!);
   return mesh;
 }
+/** Terrain meshes (big: a grid each), least recently used first. */
+const terrains = new Map<string, Mesh>();
+const MAX_TERRAINS = 32;
 
 // --- drawing -------------------------------------------------------------------------------------------------------------------
 //

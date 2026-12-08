@@ -224,7 +224,15 @@ export function createPropertiesWindow(host: HTMLElement, ide: IdeState, opts: {
     const backend = opts.backend ?? getBackend();
     const path = await backend.openFileDialog([{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp'] }]);
     if (!path) return;
-    const bytes = await backend.readBinaryFile(path);
+    let bytes: Uint8Array;
+    try {
+      bytes = await backend.readBinaryFile(path);
+    } catch (e) {   // a file that cannot be read: say so (it was an unhandled rejection, nothing shown)
+      await messageBox98(doc, { prompt: e instanceof Error ? e.message : String(e), title: 'VibeBasic', buttons: 16 });
+      return;
+    }
+    // the project may have been replaced or a program started while the dialog was open
+    if (ide.mode !== 'design' || !ide.project.forms.includes(form)) return;
     const id = `asset-${newId()}`;
     setValue(form, ts, def, { asset: id }, [addAssetCmd(id, { mime: mimeFromPath(path), dataBase64: bytesToBase64(bytes) }), ...dropPictures(ts, def)]);
   }

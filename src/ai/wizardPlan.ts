@@ -84,8 +84,9 @@ export function parseTestCase(t: unknown, i: number): { test: PlanTest; bad: str
 /** The JSON object in a reply (a ```json fence, or the outermost braces), or null. */
 export function jsonOf(reply: string): unknown {
   const text = stripThinking(reply);
-  const fence = /```(?:json)?\s*\n([\s\S]*?)```/i.exec(text);
-  const body = fence ? fence[1] : text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
+  // a ```json fence first: a bare ``` may be the closing fence of another block (```vb ... ``` before the JSON)
+  const fence = /```json\s*\n([\s\S]*?)```/i.exec(text) ?? /```\s*\n([\s\S]*?)```/.exec(text);
+  const body = fence && fence[1].includes('{') ? fence[1] : text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
   if (!body.trim()) throw new Error('no JSON object');
   return JSON.parse(body);
 }

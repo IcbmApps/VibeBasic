@@ -60,8 +60,13 @@ pub fn append(file: &Path, text: &str) -> Result<(), String> {
   }
   let mut f = std::fs::OpenOptions::new().create(true).append(true).open(file).map_err(|e| format!("{}: {e}", file.display()))?;
   if size + text.len() as u64 >= MAX_BYTES {
-    return writeln!(f, "[the log is full ({} MB); nothing more is written this session]", MAX_BYTES / 1024 / 1024)
-      .map_err(|e| format!("{}: {e}", file.display()));
+    // what fits, then the marker: the file ends at or past MAX_BYTES, so nothing is ever written after the marker
+    let mut cut = (MAX_BYTES - size) as usize;
+    while !text.is_char_boundary(cut) {
+      cut -= 1;
+    }
+    let full = format!("{}\n[the log is full ({} MB); nothing more is written this session]\n", &text[..cut], MAX_BYTES / 1024 / 1024);
+    return f.write_all(full.as_bytes()).map_err(|e| format!("{}: {e}", file.display()));
   }
   f.write_all(text.as_bytes()).map_err(|e| format!("{}: {e}", file.display()))
 }
@@ -130,5 +135,19 @@ mod tests {
     let text = std::fs::read_to_string(&f).unwrap();
     assert!(text.ends_with("nothing more is written this session]\n"));
     assert!(!text.contains("another"));
+  }
+
+  /// A batch that crosses the cap well below it must not leave room for later lines after the "full" marker.
+  #[test]
+  fn nothing_follows_the_full_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("session-2.log");
+    std::fs::write(&f, vec![b'x'; (MAX_BYTES - 1000) as usize]).unwrap();
+    append(&f, &"ø".repeat(1000)).unwrap();
+    append(&f, "later\n").unwrap();
+    let text = std::fs::read_to_string(&f).unwrap();
+    assert!(text.ends_with("nothing more is written this session]\n"));
+    assert!(!text.contains("later"));
+    assert!(std::fs::metadata(&f).unwrap().len() >= MAX_BYTES);
   }
 }

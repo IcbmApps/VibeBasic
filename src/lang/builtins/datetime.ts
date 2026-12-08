@@ -93,7 +93,17 @@ function addMonths(serial: number, months: number): VBDate {
   return dateFrom(y, m, Math.min(p.d, daysInMonth(y, m)), p.h, p.n, p.s);
 }
 
-def('DateAdd', 3, 3, a => {
+/** A DateAdd result: error 5 outside VB's dates (1/1/100 to 12/31/9999). */
+function inRange(d: VBDate | typeof Null): VBDate | typeof Null {
+  if (!('serial' in d)) return d;
+  const y = dateParts(d.serial).y;
+  if (!(y >= 100 && y <= 9999)) throw new VBRuntimeError(5);
+  return d;
+}
+
+def('DateAdd', 3, 3, a => inRange(dateAdd(a)));
+
+function dateAdd(a: VBValue[]): VBDate | typeof Null {
   const iv = interval(a[0]);
   if (isNullV(plain(a[2]))) return Null;
   const n = intArg(plain(a[1])); // VB rounds the number argument
@@ -109,7 +119,7 @@ def('DateAdd', 3, 3, a => {
     case 'n': return dateFromDays(days + n / 1440);
     case 's': return dateFromDays(days + n / 86400);
   }
-});
+}
 
 /** Whole seconds since the epoch day, so boundary counts are exact. */
 const secondsOf = (serial: number): number => Math.round(dateToDays(serial) * 86400);

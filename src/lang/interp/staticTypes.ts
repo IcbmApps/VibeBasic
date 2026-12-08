@@ -136,6 +136,8 @@ function binaryType(f: Frame, e: BinaryExpr): StaticType {
     case '&': return 'String';
     case '=': case '<>': case '<': case '>': case '<=': case '>=': case 'like': case 'is': return 'Boolean';
   }
+  // `^` is a Double whatever its operands are (a Variant or a Decimal too)
+  if (op === '^') return 'Double';
   const a = staticType(f, e.left);
   const b = staticType(f, e.right);
   if (op === '-' && a === 'Date' && b === 'Date') return 'Double';
@@ -143,7 +145,6 @@ function binaryType(f: Frame, e: BinaryExpr): StaticType {
   switch (op) {
     case '+': case '-': case '*': return wider(a, b);
     case '/': return (a === 'Single' || b === 'Single') && (a === 'Single' || isWhole(a)) && (b === 'Single' || isWhole(b)) ? 'Single' : 'Double';
-    case '^': return 'Double';
     case '\\': case 'mod': return isWhole(a) && isWhole(b) ? (a === 'Byte' && b === 'Byte' ? 'Byte' : 'Integer') : 'Long';
     default:   // And Or Xor Eqv Imp
       if (a === 'Boolean' && b === 'Boolean') return 'Boolean';
