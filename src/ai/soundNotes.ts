@@ -1,6 +1,7 @@
 // What the AI is told about SoundFX (VBSOUND.OCX, the sound generator): sent with the project context when a form has one, with
 // the wizard build when its plan has one, and with an Ask AI request that asks for sound effects. Not in the system prompt (its
 // budget): that only says SoundFX exists. The preset and setting lists come from audio/recipe.ts, so they cannot drift from it.
+import { INSTRUMENT_NAMES, INSTRUMENTS } from '../audio/instruments';
 import { SONGS } from '../audio/notes';
 import { KEYS, PRESETS } from '../audio/recipe';
 import type { Project } from '../model/types';
@@ -24,7 +25,10 @@ export const SOUND_NOTES = (
   + ` Music: use a ready-made song: Sfx1.PlayNotes "song:arcade", 40, True (volume 30-50 for background music, loop) plays it as "music" (Sfx1.Stop "music"). Songs: ${songs}.`
   + ' Or write notes: Sfx1.PlayNotes "T140 O4 L8 CDEC EFG4", 60;'
   + ' a Sounds line or Play can hold music too: "theme|song:calm", "jingle|notes:T120 L8 CEGE". Notes A-G, # or -, a length (C4, C8, C. dotted), R rest,'
-  + ' T tempo 32-255, O octave 0-7, < > octave down/up, L default length 1-64, V volume 0-100, W wave (Wsine), MS/ML staccato/legato. & adds a voice playing at the same time (up to 4; own W, O, L, V; same number of bars): "notes:T120 L8 CEGE & Wtriangle O2 L2 CG".'
+  + ' T tempo 32-255, O octave 0-7, < > octave down/up, L default length 1-64, V volume 0-100, MS/ML staccato/legato. & adds a voice playing at the same time (up to 8; own I, O, L, V; same number of bars).'
+  + ` I picks a real instrument for a voice: ${INSTRUMENT_NAMES.map(n => `${n} (${INSTRUMENTS[n].about})`).join(', ')}; give distortion one low note (O2) per chord. W wave instead is chiptune (Wsquare, Wsine).`
+  + ' Idrums makes a drum voice: K kick, S snare, H hi-hat, X open hi-hat, C crash, Y ride, Q clap, U J toms, R rest, each with a length; + plays hits together.'
+  + ' Example: "notes:T120 Ipiano L8 CEGE CEGE & Ibass O2 L2 CG & Idrums L8 K+H H S+H H K+H K+H S+H H".'
   + ' A wrong preset or setting name is run-time error 5 that names the right one.'
 ).trim();
 

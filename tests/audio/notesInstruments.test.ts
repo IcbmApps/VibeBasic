@@ -2,6 +2,8 @@
 import { expect, test } from 'vitest';
 import { MAX_VOICES, parseNotes, renderNotes, SONGS } from '../../src/audio/notes';
 import { renderSound } from '../../src/audio/sound';
+import { SOUND_NOTES } from '../../src/ai/soundNotes';
+import { buildMusicRequest } from '../../src/ai/soundPrompt';
 
 const RATE = 22050;
 const energy = (s: Float32Array, from: number, to: number) => { let e = 0; for (let i = from; i < to; i++) e += s[i] * s[i]; return e; };
@@ -77,4 +79,16 @@ test.each(Object.keys(SONGS))('the song %s plays its instruments without a probl
   expect(r.errors).toEqual([]);
   expect(r.warnings).toEqual([]);
   expect(r.song!.notes.some(n => n.instrument)).toBe(true);
+});
+
+test('the AI is taught the instruments and the drum letters, with examples that parse', () => {
+  const system = buildMusicRequest('rock for a boss fight')[0].content;
+  for (const text of [system, SOUND_NOTES]) {
+    for (const w of ['piano', 'distortion', 'strings', 'Idrums', 'K kick', 'up to 8']) expect(text).toContain(w);
+  }
+  const examples = [...system.matchAll(/: "(T\d+[^"]*)"/g)].map(m => m[1]);
+  expect(examples.length).toBeGreaterThan(2);
+  for (const e of examples) expect(parseNotes(e).errors).toEqual([]);
+  const example = /"(notes:[^"]*)"/.exec(SOUND_NOTES.slice(SOUND_NOTES.indexOf('Example:')))![1];
+  expect(parseNotes(example).errors).toEqual([]);
 });

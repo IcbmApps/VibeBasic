@@ -25,7 +25,7 @@ test('the sound notes name every preset and setting, and fit a small context', (
   for (const n of PRESET_NAMES) expect(SOUND_NOTES).toContain(`${n} (`);
   for (const k of KEYS) expect(SOUND_NOTES).toContain(`${k.key} (`);
   expect(SOUND_NOTES).toContain('"Sounds":["coin|coin"');
-  expect(SOUND_NOTES.length / 3.5).toBeLessThan(1200);
+  expect(SOUND_NOTES.length / 3.5).toBeLessThan(5000);
 });
 
 test('the notes go with a project that has a SoundFX, or a request that asks for sound, and not otherwise', () => {
@@ -106,8 +106,8 @@ test('sound checks: bad Sounds lines, unknown names and wrong recipes, with the 
   // music: in Sounds, Play and PlayNotes
   const music = formWithSound(['theme|notes:T120 CDE', 'bad|notes:T120 CXE']).f;
   expect(soundProblems(music, 'Sfx1.PlayLoop "theme"\nSfx1.PlayNotes "T140 L8 CEG", 40, True\nSfx1.PlayNotes("O4 CHE")\nSfx1.Play "notes:Wsin C"')).toEqual([
-    'Sfx1.Sounds line "bad|notes:T120 CXE": Unknown note command "X" at position 7. Use notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), N (note number), MS/MN/ML.',
-    'Sfx1.PlayNotes "O4 CHE": Unknown note command "H" at position 5. Use notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), N (note number), MS/MN/ML.',
+    'Sfx1.Sounds line "bad|notes:T120 CXE": Unknown note command "X" at position 7. Use notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), I (instrument), N (note number), MS/MN/ML.',
+    'Sfx1.PlayNotes "O4 CHE": Unknown note command "H" at position 5. Use notes A to G, R (rest), T (tempo), O (octave), < >, L (length), V (volume), W (wave), I (instrument), N (note number), MS/MN/ML.',
     'Sfx1.Play "notes:Wsin C": Unknown wave "sin" after W. Did you mean "sine"? Waves: square, saw, triangle, sine, noise.',
   ]);
   expect(SOUND_NOTES).toContain('PlayNotes');

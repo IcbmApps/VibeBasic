@@ -2,6 +2,7 @@
 // recipes to listen to. Short enough for a local model with a 4k context: the system prompt is the recipe language only, and the
 // answer is a little JSON array. A wrong recipe gets one repair round with the parser's messages (repairSoundRequest).
 // Music ("Compose music") is the same kind of request in the note language of audio/notes.ts: [{name, notes}].
+import { INSTRUMENT_NAMES, INSTRUMENTS } from '../audio/instruments';
 import { KEYS, PRESETS } from '../audio/recipe';
 import { parseNotes, SONGS } from '../audio/notes';
 import { checkSound } from '../audio/sound';
@@ -17,14 +18,14 @@ export interface SoundEffort { thinking?: Thinking; maxTokens: number; variants:
   musicThinking?: Thinking }
 export const SOUND_EFFORT: Record<EffortLevel, SoundEffort> = {
   quick: { maxTokens: 8192, variants: 3, sound: 'Be quick: change only a setting or two of a preset.',
-    music: 'Be quick: a short tune of 4 to 8 bars, one voice.' },
-  normal: { maxTokens: 16384, variants: 3, sound: '', music: 'Write 8 to 16 bars: a melody & a bass voice.' },
+    music: 'Be quick: a short tune of 4 to 8 bars: a melody on an instrument & drums.' },
+  normal: { maxTokens: 16384, variants: 3, sound: '', music: 'Write 8 to 16 bars on instruments: a melody & a bass & drums.' },
   thorough: { thinking: 'medium', maxTokens: 32768, variants: 4, sound: 'Take care: shape each variant with several settings so it really fits.',
-    music: 'Take care with the melody: 16 to 24 bars with a clear theme that comes back, a contrasting middle part, and a fitting tempo and wave;'
-      + ' three voices: melody & bass & drums.' },
+    music: 'Take care with the melody: 16 to 24 bars with a clear theme that comes back, a contrasting middle part, and a fitting tempo and instruments;'
+      + ' four or five voices on instruments: melody & chord voices & bass & drums.' },
   max: { thinking: 'high', musicThinking: 'medium', maxTokens: 65536, variants: 4, sound: 'Make each variant as good as you can, with every setting that helps.',
     music: 'Make it as good as you can: 16 to 32 bars with a theme, a variation and a contrasting part, changes of octave and length for'
-      + ' movement, and an ending that leads back to the start when it loops; three or four voices (melody, a harmony or counter-melody, bass, drums).'
+      + ' movement, and an ending that leads back to the start when it loops; five to eight voices on instruments (melody, a counter-melody, chord voices, bass, drums).'
       + ' Keep every bar of every voice the same length.' },
 };
 /** The thinking a request of this kind asks for. */
@@ -57,17 +58,23 @@ export function buildSoundRequest(description: string, count = SOUND_VARIANTS, n
 
 const MUSIC_SYSTEM = [
   'You compose short game music in a note language like QBasic PLAY. Each voice plays one note at a time; & starts another voice'
-    + ' that plays at the same time (up to 4), such as "melody & bass & drums".',
+    + ' that plays at the same time (up to 8), such as "melody & chords & bass & drums".',
   'Commands: A to G a note, then # or + for sharp or - for flat, then an optional length and dots (C, C#8, E-4., G2). R rest (R4, R8.).',
   'T tempo in quarter notes a minute (32 to 255). O octave 0 to 7 (O4 holds middle C); < and > go down and up one octave.',
-  'L default length: 1 whole, 2 half, 4 quarter, 8 eighth, 16 sixteenth. V volume 0 to 100. W wave: Wsquare, Wsaw, Wtriangle, Wsine, Wnoise.',
+  'L default length: 1 whole, 2 half, 4 quarter, 8 eighth, 16 sixteenth. V volume 0 to 100.',
+  `I picks a real instrument for the voice: ${INSTRUMENT_NAMES.map(n => `I${n} (${INSTRUMENTS[n].about})`).join(', ')}.`
+    + ' Use instruments: they sound full and real. Idistortion plays a power chord by itself, so give it one low note (O2) per chord.',
+  'Idrums makes the voice a drum kit: K kick, S snare, H closed hi-hat, X open hi-hat, C crash, Y ride, Q clap, U high tom, J low tom, R rest,'
+    + ' each with a length and dots like a note (K4, H8); + plays hits at the same time (K+H8). A rock bar in L8: "K+H H S+H H K+H K+H S+H H".',
+  'W wave instead of an instrument, for chiptune: Wsquare, Wsaw, Wtriangle, Wsine, Wnoise.',
   'MS staccato, MN normal, ML legato. Spaces and | (bar lines) are ignored; use | between bars so they are easy to check.',
-  `At most 60 seconds. Examples: ${Object.entries(SONGS).map(([n, s]) => `${n} (${s.about}): "${s.notes}"`).join('; ')}.`,
-  'Pick a tempo, wave and key that fit the mood: sine and triangle are soft, square is classic arcade, saw is harsh. Keep every bar the same',
-  'length (in 4/4 with L8, eight eighths a bar). Music that loops must end on a full bar that leads back to the start.',
-  'Voices: every voice after & starts fresh (O4, L4, V80, Wsquare) at the first voice\'s tempo, so give each its own W, O, L and V. Every voice must',
-  'have the same number of bars. A bass: Wtriangle or Wsine, O2, longer notes on the chord roots. Drums: Wnoise, MS, O7, short notes and rests',
-  '(V15 to V30). Keep the melody loudest (V60 to V70) and the others softer.',
+  `At most 60 seconds. Examples: ${['arcade', 'calm', 'rock', 'adventure'].map(n => `${n} (${SONGS[n].about}): "${SONGS[n].notes}"`).join('; ')}.`,
+  'Pick a tempo, instruments and key that fit the mood: piano, epiano, flute, strings, pad and bell are soft; brass is bold and heroic;',
+  'distortion, synthbass, lead and drums drive action. Keep every bar the same length (in 4/4 with L8, eight eighths a bar).',
+  'Music that loops must end on a full bar that leads back to the start.',
+  'Voices: every voice after & starts fresh (O4, L4, V80, Wsquare) at the first voice\'s tempo, so give each its own I, O, L and V. Every voice',
+  'must have the same number of bars. A chord is several voices on the same instrument, one chord tone each. A bass: Ibass or Isynthbass,',
+  'O1 or O2, on the chord roots. Drums: Idrums, V60 to V80. Keep the melody loudest (V50 to V70) and chords softer (V30 to V40).',
   'Answer with ONLY a JSON array, no prose: [{"name": "theme", "notes": "T120 L8 O4 CEGE CEGE | FAO5CO4A GBO5DO4B | O4C2.R4"}].',
   'name: one short lower-case word (letters and digits). Make each variant clearly different in melody, rhythm or tone.',
 ].join('\n');
