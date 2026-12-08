@@ -30,6 +30,7 @@ import { exclusive, formPictures, onAiAbort, picturesOn, runFormConversation, ru
 import { stripThinking } from './clean';
 import { buildFormRequest } from './context';
 import { liveContextTokens } from './detect';
+import { effortFor } from './effort';
 import { EFFORT_HINTS, EFFORT_LABELS, EFFORT_LEVELS, withEffort, type EffortLevel } from './effortLevels';
 import { describeOps, formOpsToCommand } from './formMode';
 import { readObjects3d, zFightPairs } from './zFight';
@@ -915,7 +916,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
         }
         if (deadlineReached()) return 'cancel';
         const reply = await Promise.race([
-          backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, [{ role: 'user', content: parts }], settings.thinking === 'server' ? undefined : settings.thinking,
+          backend.aiChat(settings.baseUrl, settings.apiKey, settings.model, [{ role: 'user', content: parts }], effortFor(settings.baseUrl, settings.thinking === 'server' ? undefined : settings.thinking),
             { maxTokens: Math.min(settings.maxTokens ?? 8192, 16384), signal: stop.signal, sampling: samplingOf(settings) }),
           cancelled,
         ]);
