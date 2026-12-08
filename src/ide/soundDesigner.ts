@@ -2,8 +2,8 @@
 // sounds ("name|recipe" lines) and edits the selected one with a preset, sliders and the recipe text, kept in step both ways; Play
 // renders it (audio/synth.ts) and plays it here, the waveform shows it, Randomize and Mutate make variations, Export WAV writes
 // it. "Describe with AI" asks the configured AI for a few recipes (ai/soundPrompt.ts) to listen to and use. OK applies every
-// change as one undo step. Tools > Sound Designer opens it as a studio for the active form's SoundFX (adding Sfx1 when there is
-// none): sound effects and music side by side, music edited as notes (audio/notes.ts) or picked from the ready-made songs, and
+// change as one undo step. Tools > Sound Designer opens it as a studio for the project's sounds and music (projectSounds.ts;
+// "@name" in code): sound effects and music side by side, music edited as notes (audio/notes.ts) or picked from the ready-made songs, and
 // the AI asked for either, with an Effort choice and live numbers while it works, as in the sprite designer.
 import type { Backend } from '../backend/backend';
 import type { FileSystemApi } from '../lang/fileio/fsApi';
@@ -23,7 +23,8 @@ import { buildMusicRequest, buildSoundRequest, parseSoundReply, repairSoundReque
 import { StreamLog } from '../ai/streamLog';
 import type { EffortLevel } from '../ai/types';
 import { pingOnce, statsPanel, StreamStats } from '../ai/waitStats';
-import { addControlsCmd, compositeCmd, setPropertyCmd } from '../model/commands';
+import { addControlsCmd, compositeCmd, setPropertyCmd, type Command } from '../model/commands';
+import { projectCopier } from './projectSounds';
 import { CONTROL_TYPES, newControl } from '../model/controls';
 import type { IdeState } from './ideState';
 import { sessionLog } from './sessionLog';
@@ -82,7 +83,7 @@ export function withSlider(d: SliderDef, spec: SoundSpec, preset: string, v: num
   return d.key === 'pitch' ? { ...spec, freq: presetSpec(preset).freq * v } : { ...spec, [fieldOf(d.key)]: v };
 }
 
-interface Item { name: string; recipe: string }
+export interface Item { name: string; recipe: string }
 
 /** The problem with the list when OK is pressed, or null. */
 export function listProblem(items: readonly Item[]): string | null {
@@ -120,7 +121,7 @@ const freeName = (items: readonly Item[], base: string): string => {
 /** The Properties window row of Sounds: "(Custom)..." opens the designer. */
 export function soundsEditor(env: CustomEditorEnv): CustomEditor | null {
   if (env.type !== 'SoundFX' || env.def.name !== 'Sounds') return null;
-  const open = () => { void editSounds(env); };
+  const open = () => { void editSounds(env, projectCopier(env.project)); };
   const n = Array.isArray(env.value) ? env.value.filter(l => typeof l === 'string' && l.trim()).length : 0;
   const btn = h('button', { type: 'button', class: 'pw98-btn pw98-wide', title: '(Custom)...' }, '(Custom)...');
   btn.addEventListener('mousedown', e => e.preventDefault());   // the row keeps the focus
@@ -182,11 +183,25 @@ async function writeFile(backend: Backend, path: string, bytes: Uint8Array): Pro
   try { await fs.fioWrite(id, 0, bytes); } finally { await fs.fioClose(id); }
 }
 
-export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {}): Promise<void> {
+/** What the designer edits, when it is not a Sounds property: the project's sounds open on `select`, with their own name rule. */
+export interface SoundsDesignerOptions {
+  title?: string;
+  /** The sound to start on (its name). */
+  select?: string;
+  /** A further problem with the names when OK is pressed (the project's rule: names shared with sprites). */
+  nameProblem?: (items: readonly Item[]) => string | null;
+  /** Copy to project: copies the selected sound to the project's sounds; returns what to say. */
+  copyToProject?: (item: Item) => string;
+  /** Commands that go with OK in the same undo step (the copies to the project). */
+  extra?: () => Command[];
+}
+
+export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 'value' | 'apply'>, o: SoundsDesignerOptions = {}): Promise<void> {
   const { doc, backend } = env;
   const oldLines = Array.isArray(env.value) ? env.value.map(String) : [];
   const items: Item[] = itemsOf(oldLines);
-  let sel = items.length ? 0 : -1;
+  const start = o.select ? items.findIndex(i => i.name.toLowerCase() === o.select!.toLowerCase()) : -1;
+  let sel = start >= 0 ? start : items.length ? 0 : -1;
   const preview = new Preview();
 
   // the list
@@ -468,12 +483,22 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
   })(); });
   describe.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); ask.click(); } });
 
+  // a SoundFX's sounds: the selected one can go to the project's sounds (Project Explorer, "@name")
+  const copyToProject = o.copyToProject;
+  const copyBtn = copyToProject ? h('button', { type: 'button', title: 'Copy the sound to the project\'s sounds, to play as "@name" from any form' }, 'Copy to project') : null;
+  copyBtn?.addEventListener('click', () => {
+    const it = current();
+    if (!it) return;
+    const r = checkSound(it.recipe);
+    message.textContent = r.ok ? copyToProject!(it) : `Fix the sound first: ${r.errors[0]}`;
+  });
+
   show();
   // three columns: the sounds, the selected one, and the AI
   const content = h('div', { class: 'sd98' },
     h('div', { class: 'sd98-left' }, list, h('div', { class: 'sd98-btns' }, add, addMusic, remove), h('label', { class: 'sd98-row' }, 'Name:', name)),
     h('div', { class: 'sd98-right' }, soundPanel, musicPanel, message, canvas,
-      h('div', { class: 'sd98-btns sd98-wrap' }, play, stop, randomize, mutate, exportWav)),
+      h('div', { class: 'sd98-btns sd98-wrap' }, play, stop, randomize, mutate, exportWav, ...(copyBtn ? [copyBtn] : []))),
     h('fieldset', { class: 'sd98-ai' }, h('legend', {}, 'Describe with AI'),
       h('div', { class: 'sd98-row' }, h('label', { title: 'What the AI makes' }, 'Make: ', kindSel), h('label', { title: 'How hard the AI works on it' }, 'Effort: ', effortSel)),
       describe, h('div', { class: 'sd98-row sd98-end' }, ask), askNote, aiStatus, ideas, live));
@@ -487,7 +512,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
       const r = await showDialog98(doc, { title: o.title ?? 'Property Pages - Sounds', content, placeKey: 'soundDesigner', buttons: [
         { label: 'OK', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
       if (r !== 'ok') return;
-      const problem = listProblem(items);
+      const problem = listProblem(items) ?? o.nameProblem?.(items) ?? null;
       if (problem) { await messageBox98(doc, { prompt: problem, title: 'VibeBasic', buttons: VB_OK_EXCL }); continue; }
       break;
     }
@@ -496,27 +521,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
     preview.close();
   }
   const lines = items.map(i => `${i.name.trim()}|${i.recipe.trim()}`);
-  if (JSON.stringify(lines) !== JSON.stringify(oldLines)) env.apply(lines);
-}
-
-/** Tools > Sound Designer: the designer for the active form's first SoundFX; with none, OK adds Sfx1 with the sounds (one undo step). */
-export async function soundDesignerAction(state: IdeState, backend: Backend, doc: Document): Promise<void> {
-  if (state.mode !== 'design') return;
-  const v = state.activeView, forms = state.project.forms;
-  const formId = v.kind === 'designer' ? v.formId : v.kind === 'code' && forms.some(f => f.id === v.itemId) ? v.itemId
-    : (forms.find(f => f.name === state.project.startupForm) ?? forms[0])?.id;
-  const form = forms.find(f => f.id === formId);
-  if (!form) { await messageBox98(doc, { prompt: 'Add a form first: the sounds belong to a SoundFX control on a form.', title: 'VibeBasic', buttons: VB_OK_EXCL }); return; }
-  const found = form.controls.find(c => c.type === 'SoundFX');
-  const fresh = found ? null : newControl(form, 'SoundFX', { left: 120, top: 120 }, null);
-  const target = found ?? fresh!;
-  const def = CONTROL_TYPES.SoundFX.props.find(p => p.name === 'Sounds')!;
-  await editSounds({
-    doc, backend, project: state.project, form, type: 'SoundFX', def, value: target.props.Sounds, cell: doc.createElement('div'),
-    apply: value => {
-      if (state.mode !== 'design') return;
-      const set = setPropertyCmd(form.id, target.id, 'Sounds', value);
-      state.stack.execute(fresh ? compositeCmd(`Add ${fresh.name} with sounds`, [addControlsCmd(form.id, [fresh]), set]) : set);
-    },
-  }, { title: `Sound Designer - ${form.name}.${target.name}${fresh ? ' (new)' : ''}` });
+  const extra = o.extra?.() ?? [];
+  if (extra.length) env.apply(lines, extra);
+  else if (JSON.stringify(lines) !== JSON.stringify(oldLines)) env.apply(lines);
 }

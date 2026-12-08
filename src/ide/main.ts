@@ -32,7 +32,7 @@ import { createProjectExplorer, registerProjectActions, type ProjectExplorer } f
 import { showComponents, showProjectProperties } from './projectDialogs';
 import { showOptions } from './optionsDialog';
 import { showMenuEditor } from './menuEditor';
-import { soundDesignerAction } from './soundDesigner';
+import { editProjectSounds } from './projectSounds';
 import { editProjectSprite, spriteDesignerAction } from './spriteDesigner';
 import { makeAppFlow } from '../build/makeApp';
 import { FileController } from './fileController';
@@ -107,7 +107,8 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     }
     void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc, { initialText: `Use @${name} as the look of ` });
   };
-  actions.soundDesigner = () => { void soundDesignerAction(state, backend, doc); };
+  actions.soundDesigner = () => { void editProjectSounds(state, backend, doc); };
+  actions.editSound = (name?: string) => { void editProjectSounds(state, backend, doc, name); };
   actions.spriteDesigner = () => { if (state.mode === 'design') void spriteDesignerAction(state, backend, doc, { askAi: askAboutSprite }); };
   actions.editSprite = (name?: string) => { if (name) void editProjectSprite(state, backend, doc, name, { askAi: askAboutSprite }); };
   actions.askAi = () => { void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc); };

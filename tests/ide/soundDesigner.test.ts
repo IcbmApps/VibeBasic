@@ -216,21 +216,57 @@ test('Music button adds a song; (own notes) turns it into its notes to change', 
   expect((apply.mock.calls[0][0] as string[])[0]).toMatch(/^music\|notes:T150/);
 });
 
-test('Tools > Sound Designer adds Sfx1 with the sounds in one undo step', async () => {
+test('Tools > Sound Designer edits the project\'s sounds, adding Sfx1 when no form has one, in one undo step', async () => {
   const { IdeState } = await import('../../src/ide/ideState');
-  const { soundDesignerAction } = await import('../../src/ide/soundDesigner');
+  const { editProjectSounds } = await import('../../src/ide/projectSounds');
   const ide = new IdeState();
   const form = ide.project.forms[0];
-  const done = soundDesignerAction(ide, {} as never, document);
+  ide.project.sprites = { hero: 'hero' };
+  const done = editProjectSounds(ide, {} as never, document);
   await flush();
-  expect(document.querySelector('.dlg98')!.textContent).toContain(`Sound Designer - ${form.name}.Sfx1 (new)`);
+  expect(document.querySelector('.dlg98')!.textContent).toContain('Sound Designer - project sounds and music');
   button('Add')[0].click();
+  typeIn(input('Name'), 'hero');
+  button('OK')[0].click();
+  await flush();
+  expect(document.querySelector('.dlg98')!.textContent).toContain('sprite named @hero');   // one name space with sprites
+  button('OK').at(-1)!.click();
+  await flush();
+  typeIn(input('Name'), 'boom');
   button('OK')[0].click();
   await done;
-  const sfx = form.controls.find(c => c.type === 'SoundFX')!;
-  expect(sfx.props.Sounds).toEqual(['sound|coin']);
+  expect(ide.project.sounds).toEqual({ boom: 'coin' });
+  expect(form.controls.some(c => c.type === 'SoundFX')).toBe(true);
   ide.stack.undo();
+  expect(ide.project.sounds).toBeUndefined();
   expect(form.controls.some(c => c.type === 'SoundFX')).toBe(false);
+});
+
+test('a double-click on a project sound opens the designer on it; Copy to project goes with OK', async () => {
+  const { IdeState } = await import('../../src/ide/ideState');
+  const { editProjectSounds } = await import('../../src/ide/projectSounds');
+  const ide = new IdeState();
+  ide.project.sounds = { a: 'coin', b: 'laser' };
+  const done = editProjectSounds(ide, {} as never, document, 'B');
+  await flush();
+  expect(input('Name').value).toBe('b');
+  button('Cancel')[0].click();
+  await done;
+  // the designer of a SoundFX's Sounds
+  const { e, apply } = env(['shot|laser', 'zap|laser:pitch=2']);
+  const { soundsEditor } = await import('../../src/ide/soundDesigner');
+  soundsEditor({ ...e, project: ide.project })!.open();
+  await flush();
+  button('Copy to project')[0].click();
+  expect(document.querySelector('.sd98-message')!.textContent).toContain('already, as @b');
+  (document.querySelectorAll('.sd98-item')[1] as HTMLElement).click();
+  button('Copy to project')[0].click();
+  expect(document.querySelector('.sd98-message')!.textContent).toContain('Copied as @zap');
+  button('OK')[0].click();
+  await flush();
+  const [, extra] = apply.mock.calls[0] as [unknown, { do(p: unknown): void }[]];
+  extra[0].do(ide.project);
+  expect(ide.project.sounds).toEqual({ a: 'coin', b: 'laser', zap: 'laser:pitch=2' });
 });
 
 test('an arrow key in the empty list selects nothing, so Add selects the new sound', async () => {
