@@ -242,6 +242,26 @@ test('Tools > Sound Designer edits the project\'s sounds, adding Sfx1 when no fo
   expect(form.controls.some(c => c.type === 'SoundFX')).toBe(false);
 });
 
+test('a SoundFX\'s Sounds line may play a project sound ("hit|@boom"); an unknown one is refused', async () => {
+  const { soundsEditor } = await import('../../src/ide/soundDesigner');
+  const { e, apply } = env(['hit|@boom']);
+  e.project.sounds = { boom: 'explosion' };
+  soundsEditor(e)!.open();
+  await flush();
+  expect(document.querySelector('.sd98-message')!.textContent).not.toMatch(/Unknown/);
+  typeIn(input('Name'), 'hit2');
+  button('OK')[0].click();
+  await flush();
+  expect(apply).toHaveBeenCalledWith(['hit2|@boom']);
+  const second = env(['hit|@bom']);
+  second.e.project.sounds = { boom: 'explosion' };
+  soundsEditor(second.e)!.open();
+  await flush();
+  button('OK').at(-1)!.click();
+  await flush();
+  expect(document.querySelector('.dlg98')!.textContent).toContain('no sound named @bom');
+});
+
 test('a double-click on a project sound opens the designer on it; Copy to project goes with OK', async () => {
   const { IdeState } = await import('../../src/ide/ideState');
   const { editProjectSounds } = await import('../../src/ide/projectSounds');

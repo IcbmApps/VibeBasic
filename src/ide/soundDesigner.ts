@@ -12,7 +12,8 @@ import {
   KEYS, mutateSpec, parseRecipe, presetSpec, PRESET_NAMES, PRESETS, randomRecipe, recipePreset, specRecipe, WAVES, type SoundSpec, type Wave,
 } from '../audio/recipe';
 import { isSong, SONG_NAMES, SONGS, songNotes } from '../audio/notes';
-import { checkSound, isMusic, renderSound } from '../audio/sound';
+import { checkSound, isMusic, renderSound, type SoundCheck } from '../audio/sound';
+import { namedSound, soundRef, unknownSoundText } from '../audio/library';
 import { renderSpec, SAMPLE_RATE } from '../audio/synth';
 import { encodeWav } from '../audio/wav';
 import { loadAiSettings } from '../ai/settings';
@@ -86,7 +87,7 @@ export function withSlider(d: SliderDef, spec: SoundSpec, preset: string, v: num
 export interface Item { name: string; recipe: string }
 
 /** The problem with the list when OK is pressed, or null. */
-export function listProblem(items: readonly Item[]): string | null {
+export function listProblem(items: readonly Item[], check: (text: string) => SoundCheck = checkSound): string | null {
   const seen = new Set<string>();
   for (const it of items) {
     const n = it.name.trim();
@@ -94,7 +95,7 @@ export function listProblem(items: readonly Item[]): string | null {
     if (/[|:]/.test(n)) return `The name "${n}" cannot contain | or :.`;
     if (seen.has(n.toLowerCase())) return `There are two sounds named "${n}".`;
     seen.add(n.toLowerCase());
-    const r = checkSound(it.recipe);
+    const r = check(it.recipe);
     if (!r.ok) return `${n}: ${r.errors[0]}`;
   }
   return null;
@@ -121,7 +122,7 @@ const freeName = (items: readonly Item[], base: string): string => {
 /** The Properties window row of Sounds: "(Custom)..." opens the designer. */
 export function soundsEditor(env: CustomEditorEnv): CustomEditor | null {
   if (env.type !== 'SoundFX' || env.def.name !== 'Sounds') return null;
-  const open = () => { void editSounds(env, projectCopier(env.project)); };
+  const open = () => { void editSounds(env, { ...projectCopier(env.project), projectSounds: env.project.sounds ?? {} }); };
   const n = Array.isArray(env.value) ? env.value.filter(l => typeof l === 'string' && l.trim()).length : 0;
   const btn = h('button', { type: 'button', class: 'pw98-btn pw98-wide', title: '(Custom)...' }, '(Custom)...');
   btn.addEventListener('mousedown', e => e.preventDefault());   // the row keeps the focus
@@ -201,6 +202,8 @@ export interface SoundsDesignerOptions {
   nameProblem?: (items: readonly Item[]) => string | null;
   /** Copy to project: copies the selected sound to the project's sounds; returns what to say. */
   copyToProject?: (item: Item) => string;
+  /** The project's sounds, which a SoundFX's Sounds line may play ("hit|@boom"); none: "@name" is refused (the project's own list). */
+  projectSounds?: Readonly<Record<string, string>>;
   /** Commands that go with OK in the same undo step (the copies to the project). */
   extra?: () => Command[];
 }
@@ -211,6 +214,14 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
   const items: Item[] = itemsOf(oldLines);
   const start = o.select ? items.findIndex(i => i.name.toLowerCase() === o.select!.toLowerCase()) : -1;
   let sel = start >= 0 ? start : items.length ? 0 : -1;
+  /** The sound a recipe plays: a project sound ("@boom") put in for its name. */
+  const textOf = (recipe: string): string => { const n = soundRef(recipe); return n === null ? recipe : namedSound(o.projectSounds, n) ?? recipe; };
+  /** checkSound, with "@name" right when the project has that sound. */
+  const check = (recipe: string): SoundCheck => {
+    const n = soundRef(recipe);
+    if (n === null || !o.projectSounds) return checkSound(recipe);
+    return namedSound(o.projectSounds, n) === undefined ? { ok: false, errors: [unknownSoundText(o.projectSounds, n)], warnings: [] } : { ok: true, errors: [], warnings: [] };
+  };
   const preview = new Preview();
 
   // the list
@@ -295,14 +306,24 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
     if (!it) { name.value = ''; recipe.value = ''; message.textContent = 'Add a sound or music to start.'; drawWave(canvas, null); return; }
     name.value = it.name;
     if (!keepText) { recipe.value = it.recipe; notesBox.value = it.recipe; }
+    // a line that plays a project sound ("hit|@boom"): it is changed in Tools > Sound Designer, not here
+    const ref = o.projectSounds ? soundRef(it.recipe) : null;
+    if (ref !== null) {
+      for (const el of [preset, wave, randomize, mutate, ...sliders.map(s => s.input)]) (el as HTMLInputElement).disabled = true;
+      const c = check(it.recipe);
+      message.textContent = c.ok ? `Plays the project's ${isMusic(textOf(it.recipe)) ? 'music' : 'sound'} @${ref}: change it in Tools > Sound Designer.` : c.errors[0];
+      message.classList.toggle('sd98-error', !c.ok);
+      drawWave(canvas, c.ok ? renderSound(textOf(it.recipe), 8000).samples : null);
+      return;
+    }
     if (music) {
-      const c = checkSound(it.recipe);
+      const c = check(it.recipe);
       const song = isSong(it.recipe) ? it.recipe.replace(/^\s*song\s*:\s*/i, '').trim().toLowerCase() : '';
       songSel.value = SONGS[song] ? song : '';
       // a ready-made song shows its notes, read-only: (own notes) makes them the item's own to change
       notesBox.readOnly = !!SONGS[song];
       if (SONGS[song] && !keepText) notesBox.value = `notes:${SONGS[song].notes}`;
-      const r = c.ok ? renderSound(it.recipe, 8000).samples : null;
+      const r = c.ok ? renderSound(textOf(it.recipe), 8000).samples : null;
       const secs = r ? ` ${(r.length / 8000).toFixed(1)} s.` : '';
       message.textContent = c.ok ? (c.warnings.join(' ') || (song ? `The song "${song}": pick (own notes) to change its notes.` : 'Music: edit the notes below.')) + secs : c.errors[0];
       message.classList.toggle('sd98-error', !c.ok);
@@ -322,7 +343,7 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
       s.input.value = String(toPos(s.d, v));
       s.value.textContent = String(Number(v.toPrecision(3)));
     }
-    drawWave(canvas, renderSound(it.recipe, 8000).samples);
+    drawWave(canvas, renderSound(textOf(it.recipe), 8000).samples);
   };
   /** Sets the selected sound's recipe from a spec (the sliders, Wave, Mutate). */
   const setSpec = (spec: SoundSpec) => {
@@ -333,7 +354,7 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
   };
   const playCurrent = () => {
     const it = current();
-    const s = it ? renderSound(it.recipe, SAMPLE_RATE).samples : null;
+    const s = it ? renderSound(textOf(it.recipe), SAMPLE_RATE).samples : null;
     if (s) preview.play(s);
   };
 
@@ -385,7 +406,7 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
   mutate.addEventListener('click', () => { const s = specOf(); if (s) { setSpec(mutateSpec(s)); playCurrent(); } });
   exportWav.addEventListener('click', () => { void (async () => {
     const it = current();
-    const samples = it ? renderSound(it.recipe).samples : null;
+    const samples = it ? renderSound(textOf(it.recipe)).samples : null;
     if (!it || !samples) return;
     try {
       const path = await backend.showSaveDialog([{ name: 'WAV sound', extensions: ['wav'] }], 'Export WAV', '', `${it.name || 'sound'}.wav`);
@@ -498,8 +519,8 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
   copyBtn?.addEventListener('click', () => {
     const it = current();
     if (!it) return;
-    const r = checkSound(it.recipe);
-    message.textContent = r.ok ? copyToProject!(it) : `Fix the sound first: ${r.errors[0]}`;
+    const r = check(it.recipe);
+    message.textContent = r.ok ? copyToProject!({ name: it.name, recipe: textOf(it.recipe) }) : `Fix the sound first: ${r.errors[0]}`;
   });
 
   show();
@@ -521,7 +542,7 @@ export async function editSounds(env: Pick<CustomEditorEnv, 'doc' | 'backend' | 
       const r = await showDialog98(doc, { title: o.title ?? 'Property Pages - Sounds', content, placeKey: 'soundDesigner', buttons: [
         { label: 'OK', value: 'ok', default: true }, { label: 'Cancel', value: 'cancel', cancel: true }] });
       if (r !== 'ok') return;
-      const problem = listProblem(items) ?? o.nameProblem?.(items) ?? null;
+      const problem = listProblem(items, check) ?? o.nameProblem?.(items) ?? null;
       if (problem) { await messageBox98(doc, { prompt: problem, title: 'VibeBasic', buttons: VB_OK_EXCL }); continue; }
       break;
     }

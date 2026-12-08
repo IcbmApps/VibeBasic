@@ -57,4 +57,5 @@ test('an unknown "@name" in an answer is a problem that names the nearest projec
   expect(problems[0]).toMatch(/^Sfx1\.Sounds line "miss\|@bom": There is no sound named @bom.*Did you mean "@boom"/);
   expect(problems.some(x => x.startsWith('Sfx1.Play "@boon"') && x.includes('"@boom"'))).toBe(true);
   expect(problems.some(x => x.startsWith('Sfx1.PlayNotes "@them"') && x.includes('"@theme"'))).toBe(true);
+  expect(soundProblems(f, 'Sfx1.Play "@" & n', undefined, sounds).filter(x => x.includes('Play'))).toEqual([]);   // named at run time
 });

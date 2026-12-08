@@ -69,6 +69,7 @@ export function soundProblems(form: FormDef | null, code: string, allCode = code
       // rounds were asked to fix a pitch that was there)
       const joined = /^\s*&/.test(line.slice((m.index ?? 0) + m[0].length));
       const s = joined ? m[3].trim().replace(/[,:]?[A-Za-z]+=$/, '') : m[3].trim();
+      if (joined && /^@\w*$/.test(s)) continue;   // "@" & name: a project sound named at run time
       if (!names || !s || names.has(s.toLowerCase())) continue;
       // PlayNotes plays under the name "music" (soundControl.ts): Stop "music" and IsPlaying("music") are right (live
       // 2026-12-07: a round of Improve went to adding a "music" sound to the bank so the check would let Stop "music" pass)
