@@ -112,7 +112,7 @@ test('sound checks: bad Sounds lines, unknown names and wrong recipes, with the 
   ]);
   expect(SOUND_NOTES).toContain('PlayNotes');
   expect(soundProblems(music, 'Sfx1.Play "gameover"\nSfx1.PlayNotes "song:calm"\nSfx1.PlayNotes "chase", 40, True\nSfx1.PlayNotes "song:jaz"').filter(p => !p.includes('Sounds line'))).toEqual([
-    'Sfx1.PlayNotes "song:jaz": Unknown song "jaz". Songs: arcade, calm, chase, spooky, victory.']);
+    'Sfx1.PlayNotes "song:jaz": Unknown song "jaz". Songs: arcade, calm, chase, spooky, victory, rock, adventure.']);
   expect(SOUND_NOTES).toContain('song:arcade');
   expect(soundProblems(newProject().forms[0], 'Sfx1.Play "nothing"')).toEqual([]);   // no SoundFX: other checks report it
   // Define in the rest of the module counts (a code-mode answer with one procedure)

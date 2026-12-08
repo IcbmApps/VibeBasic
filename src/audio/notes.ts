@@ -35,14 +35,36 @@ export const isNotes = (text: string): boolean => PREFIX.test(String(text ?? '')
  * or Play. The loops end on a full bar, so they loop without a stumble.
  */
 export const SONGS: Readonly<Record<string, { about: string; notes: string }>> = {
-  arcade: { about: 'cheerful, bouncy game music (loop)', notes: 'T150 L8 V60 O4 CEGECEGO5C | O3AO4CECO3AO4CEC | O3FAO4CO3A GBO4DO3B | O4CEGO5C4.R4'
-    + ' & Wtriangle V70 O2 L4 CGCG | AEAE | FCGD | CGC2'
-    + ' & Wnoise V18 MS L8 O7 CRCRCRCR | CRCRCRCR | CRCRCRCR | CRCRCCCR' },
-  calm: { about: 'slow, peaceful (menus, puzzles; loop)', notes: 'T90 L4 V60 Wsine O4 EGAG | EDC2 | DEGE | D2.R4 & Wsine V45 O2 C2G2 | A2F2 | C2G2 | G1' },
-  chase: { about: 'fast and tense (danger, a timer running out; loop)', notes: 'T170 L16 V50 O3 EEO4EO3E EEO4EO3E GGO4GO3G F#F#O4F#O3F# | EEO4EO3E EEO4EO3E AAO4AO3A GGO4GO3G'
-    + ' & Wnoise V25 MS L8 O7 CRCRCRCR | CRCRCCCC' },
-  spooky: { about: 'slow and eerie (night, a haunted house; loop)', notes: 'T70 L4 V60 Wtriangle O3 AO4CED# | DCO3BG# | A2E2 | A1 & Wsine V55 O1 A1 | E1 | A1 | A1' },
-  victory: { about: 'a short fanfare when the game is won (not a loop)', notes: 'T140 L8 V70 O4 GGGO5C2 O4AB O5C2. & Wtriangle V60 O3 L8 CCCC2 FGC2.' },
+  arcade: { about: 'cheerful, bouncy game music (loop)', notes: 'T150 Ilead V55 L8 O4 CEGECEGO5C | O3AO4CECO3AO4CEC | O3FAO4CO3A GBO4DO3B | O4CEGO5C4.R4'
+    + ' & Iepiano V35 O4 L1 C | C | C2 D2 | C'
+    + ' & Iepiano V35 O4 L1 E | E | F2 G2 | E'
+    + ' & Ibass V75 O2 L4 CGCG | AEAE | FCGD | CGC2'
+    + ' & Idrums V70 L8 K+H H S+H H K+H K+H S+H H | K+H H S+H H K+H K+H S+H H | K+H H S+H H K+H K+H S+H H | K+H H S+H H K S U J' },
+  calm: { about: 'slow, peaceful (menus, puzzles; loop)', notes: 'T90 L4 Iflute V50 O5 EGAG | EDC2 | DEGE | D2.R4'
+    + ' & Ipad V35 O4 L2 ED | EF | ED | D1'
+    + ' & Ipad V35 O3 L2 GB | AA | GB | B1'
+    + ' & Ibass V55 O2 C2G2 | A2F2 | C2G2 | G1' },
+  chase: { about: 'fast and tense (danger, a timer running out; loop)', notes: 'T170 Isynthbass V60 L16 O2 EEO3EO2E EEO3EO2E GGO3GO2G F#F#O3F#O2F# | EEO3EO2E EEO3EO2E AAO3AO2A GGO3GO2G'
+    + ' & Idistortion V40 MS O2 L8 EEREG4F#4 | EEREA4G4'
+    + ' & Istrings V35 O4 B1 | O5 C1'
+    + ' & Idrums V75 L8 K+H H S+H K+H K+H H S+H H | K+H H S+H K+H K+H H S S16 S16' },
+  spooky: { about: 'slow and eerie (night, a haunted house; loop)', notes: 'T70 L4 Ibell V45 O4 AO5CED# | DCO4BG# | A2E2 | A1'
+    + ' & Ipad V35 O3 E1 | E1 | C1 | E1'
+    + ' & Istrings V40 O2 A1 | E1 | A1 | A1'
+    + ' & Idrums V45 L2 J R | J R | J U | J R' },
+  victory: { about: 'a short fanfare when the game is won (not a loop)', notes: 'T140 Ibrass V65 O4 L8 GGGO5C2 O4AB O5C2.'
+    + ' & Ibrass V50 O4 L8 EEEG2 FG G2.'
+    + ' & Ibass V70 O2 L8 CCCC2 FGC2.'
+    + ' & Idrums V70 L8 S S S K+C2 S S K+C2.' },
+  rock: { about: 'driving rock with distorted guitar (action, a boss fight; loop)', notes: 'T140 Idistortion V50 MS O2 L8 EEREGRA4 | EEREB-AR4 | EEREGRA4 | GGAAB4B4'
+    + ' & Ilead V40 O4 L4 R1 | R1 | E8G8A8B8 O5 D4 O4 B4 | A8G8E8D8 E2'
+    + ' & Ibass V70 O1 L8 EEEEGGAA | EEEEB-B-AA | EEEEGGAA | GGAABBBB'
+    + ' & Idrums V75 L8 K+C H S+H H K+H K+H S+H H | K+H H S+H H K+H K+H S+H H | K+H H S+H H K+H K+H S+H H | K+H H S+H H K S U J' },
+  adventure: { about: 'bold and heroic (exploring, a quest; loop)', notes: 'T110 Ibrass V50 O4 L4 C8E8G4 O5 C4. O4 B8 | B4G4D2 | C8D8E4A4G8E8 | F4A4G2'
+    + ' & Istrings V35 O4 L1 E | D | C | C'
+    + ' & Istrings V35 O3 L1 G | B | A | A'
+    + ' & Ibass V65 L8 O2 CCCCCCCC | O1 GGGGGGGG | AAAAAAAA | O2 FFFFFFFF'
+    + ' & Idrums V65 L8 K+Y Y S+Y Y K+Y K+Y S+Y Y | K+Y Y S+Y Y K+Y K+Y S+Y Y | K+Y Y S+Y Y K+Y K+Y S+Y Y | K+Y Y S+Y Y U U J J' },
 };
 export const SONG_NAMES: readonly string[] = Object.keys(SONGS);
 

@@ -71,3 +71,10 @@ test('renderSound loops a song to its exact length', () => {
   const r = renderSound('song:calm', RATE, { loop: true });
   expect(r.samples!.length).toBe(Math.round(parseNotes(SONGS.calm.notes).song!.length * RATE));
 });
+
+test.each(Object.keys(SONGS))('the song %s plays its instruments without a problem', name => {
+  const r = parseNotes(SONGS[name].notes);
+  expect(r.errors).toEqual([]);
+  expect(r.warnings).toEqual([]);
+  expect(r.song!.notes.some(n => n.instrument)).toBe(true);
+});

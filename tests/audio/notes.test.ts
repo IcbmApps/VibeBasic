@@ -94,7 +94,7 @@ test('ready-made songs: each parses cleanly, loops fill whole bars, and they pla
   }
   expect(isSong('Song: Arcade') && isMusic('song:calm') && isMusic('notes:C')).toBe(true);
   expect(songNotes('song:Spooky').notes).toBe(SONGS.spooky.notes);
-  expect(checkSound('song:arcde').errors[0]).toBe('Unknown song "arcde". Did you mean "arcade"? Songs: arcade, calm, chase, spooky, victory.');
+  expect(checkSound('song:arcde').errors[0]).toBe('Unknown song "arcde". Did you mean "arcade"? Songs: arcade, calm, chase, spooky, victory, rock, adventure.');
   expect(renderSound('song:victory', 8000).samples!.length).toBe(renderNotes(SONGS.victory.notes, 8000).length);
   // PlayNotes takes a song name bare or with song:, and anything else as notes
   expect(['arcade', 'Song:calm', 'notes:CDE', 'T120 CDE'].map(playNotesText)).toEqual(['song:arcade', 'Song:calm', 'notes:CDE', 'notes:T120 CDE']);
