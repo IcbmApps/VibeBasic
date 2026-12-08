@@ -198,7 +198,22 @@ export class WaitWindow {
   /** What the owner of a kept window shows above the steps (Improve's goal, round and log). */
   private top: HTMLElement | null = null;
 
+  /** Signals that end the request or work in flight without closing the window (a time limit of a run in a borrowed window). */
+  private stops: AbortSignal[] = [];
+
   constructor(readonly doc: Document, private info?: WaitInfo, private readonly signal?: AbortSignal) {}
+
+  /** Until the returned function is called, `signal` aborting ends the request or work in flight (it answers 'cancel'); the window stays. */
+  stopOn(signal: AbortSignal | undefined): () => void {
+    if (!signal) return () => {};
+    this.stops.push(signal);
+    return () => { this.stops = this.stops.filter(x => x !== signal); };
+  }
+  private stopped(): boolean { return this.stops.some(x => x.aborted); }
+  private onStop(cancel: () => void): () => void {
+    const detach = this.stops.map(x => onAiAbort(x, cancel));
+    return () => detach.forEach(d => d());
+  }
 
   /** A window made before the server was known (the AI Wizard's) learns it from the first conversation. */
   useInfo(info: WaitInfo): void { this.info ??= info; }
@@ -244,7 +259,7 @@ export class WaitWindow {
 
   /** One request to the server, shown in the dialog (opened now if it is not up yet). */
   async wait(model: string, start: Start, log: StreamLog, label = `Waiting for ${model}...`, hold?: Hold | null): Promise<Waited> {
-    if (this.signal?.aborted) return { kind: 'cancel' };
+    if (this.signal?.aborted || this.stopped()) return { kind: 'cancel' };
     const ui = this.open(log, label, hold);
     this.waits++;
     const t0 = Date.now();
@@ -268,12 +283,14 @@ export class WaitWindow {
     catch (e) { request = Promise.reject(e); }
     const answered = request.then<Waited, Waited>(text => ({ kind: 'reply', text, metrics: formatMetrics(usage, Date.now() - t0) }), e => ({ kind: 'error', message: e instanceof Error ? e.message : String(e) }));
     const detach = onAiAbort(this.signal, () => { ctrl.abort(); this.close(true); });
+    let detachStop = (): void => {};
+    const stopped = new Promise<Waited>(resolve => { detachStop = this.onStop(() => resolve({ kind: 'cancel' })); });
     try {
-      const res = await Promise.race([answered, ui.gone.then<Waited>(() => ({ kind: 'cancel' }))]);
-      if (res.kind === 'cancel' || this.signal?.aborted) { ctrl.abort(); return { kind: 'cancel' }; }
+      const res = await Promise.race([answered, ui.gone.then<Waited>(() => ({ kind: 'cancel' })), stopped]);
+      if (res.kind === 'cancel' || this.signal?.aborted || this.stopped()) { ctrl.abort(); return { kind: 'cancel' }; }
       return res;
     } finally {
-      detach();
+      detach(); detachStop();
       this.spent += usage?.completionTokens ?? this.stats.thinking + this.stats.answer;
       this.wrapUp = null;
       if (this.ui === ui) this.wrapButton(true);
@@ -285,18 +302,20 @@ export class WaitWindow {
    * label; Cancel aborts `signal` and answers 'cancel'.
    */
   async task<T>(label: string, work: (signal: AbortSignal, say: (text: string) => void) => Promise<T>, log: StreamLog): Promise<T | 'cancel'> {
-    if (this.signal?.aborted) return 'cancel';
+    if (this.signal?.aborted || this.stopped()) return 'cancel';
     const ui = this.open(log, label);
     ui.panel.update([['Now:', 'VibeBasic is working'], ...(this.info ? [['Server:', `${hostLabel(this.info.baseUrl)} (${hostKind(this.info.baseUrl)})`] as [string, string]] : [])]);
     this.wrapButton(true);
     const stop = new AbortController();
     const done = work(stop.signal, t => { setText(ui.labelEl, t); }).then(v => ({ v }));
     const detach = onAiAbort(this.signal, () => { stop.abort(); this.close(true); });
+    let detachStop = (): void => {};
+    const stopped = new Promise<null>(resolve => { detachStop = this.onStop(() => resolve(null)); });
     try {
-      const res = await Promise.race([done, ui.gone.then(() => null)]);
-      if (res === null || this.signal?.aborted) { stop.abort(); return 'cancel'; }
+      const res = await Promise.race([done, ui.gone.then(() => null), stopped]);
+      if (res === null || this.signal?.aborted || this.stopped()) { stop.abort(); return 'cancel'; }
       return res.v;
-    } finally { detach(); }
+    } finally { detach(); detachStop(); }
   }
 
   /**

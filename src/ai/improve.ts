@@ -761,6 +761,8 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   const win = o.window ?? new WaitWindow(doc, waitInfoFor(backend, settings), signal);
   win.useInfo(waitInfoFor(backend, settings));
   win.keep(panel.el);
+  // a borrowed window was made without the time limit: it still ends the request in flight at the deadline
+  const unstop = o.window ? win.stopOn(signal) : () => {};
   /** The end of the run: its own window goes, a borrowed one stays up without the run's part. */
   const done = () => { if (o.window) win.keep(null); else win.release(); };
   /** Runs `task` in the run's window; 'cancel' when its Cancel was pressed. */
@@ -958,7 +960,7 @@ export async function runImprove(ide: IdeState, backend: Backend, settings: AiSe
   let r: ImproveResult;
   try { r = await improveLoop(ide, c, steps, { log: say, suite: o.suite, deadlineReached }); }
   catch (e) { done(); panel.dispose(); throw e; }
-  finally { clearTimeout(timer); }
+  finally { clearTimeout(timer); unstop(); }
   lastNotes = r.notes;
   await writeReport().catch(e => saveFailed('Could not save report.html', e));
   await write('log.txt', `${settingsText}\nGoal: ${c.goal.trim()}\n\n${log.join('\n')}\n`).catch(e => saveFailed('Could not save log.txt', e));
