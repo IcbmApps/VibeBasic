@@ -365,5 +365,7 @@ ${e.error.stack}` : ''}`));
   });
 
   openDesigner(state, state.project.forms[0].id, { mdiHost: layout.mdiHost, actions });
+  // development only: the menu commands, for screenshots and checks driven from outside
+  if (import.meta.env?.DEV) (globalThis as Record<string, unknown>).__vbActions = actions;
   return { state, layout, actions, menus, run: rc, refresh };
 }
