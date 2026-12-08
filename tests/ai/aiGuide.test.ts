@@ -115,7 +115,7 @@ test('no-local page opens the download links in the browser', async () => {
 });
 
 test("It's running now leads to the local branch", async () => {
-  const { b } = backend();
+  const { b } = backend(new Error('Failed to fetch'));   // nothing on this computer: the address page
   const done = runAiGuide(document, b);
   await choose(/don't have local AI/);
   await press('Next >');
@@ -137,4 +137,89 @@ test('Try it now resolves tryIt, and the Pong description is ready', async () =>
   await press(/Try it now/);
   expect(await done).toBe('tryIt');
   expect(TRY_IT_DESCRIPTION).toMatch(/^A Pong game/);
+});
+
+// ---- The local branch: this computer, the LAN and Tailscale (desktop), an address (browser) ----
+
+const LAN = { interface: 'en0', address: '192.168.1.20', network: '192.168.1.0/24', prefix: 24, hostCount: 254, note: '' };
+const PEER = { interface: 'Tailscale: r9700', address: '100.106.183.31', network: '100.106.183.31/32', prefix: 32, hostCount: 1, note: 'known peer' };
+const server = (host: string, port = 11434, models = ['qwen4:35b-a3b']) =>
+  ({ host, port, baseUrl: `http://${host}:${port}/v1`, kind: 'Ollama', models, latencyMs: 3, requiresKey: false });
+
+function desktop(o: { local?: ReturnType<typeof server>[]; search?: ReturnType<typeof server>[]; tailscale?: boolean } = {}) {
+  const t = backend([{ id: 'qwen4:35b-a3b' }]);
+  Object.defineProperty(t.b, 'kind', { value: 'tauri' });
+  const networks = vi.spyOn(t.b, 'aiLanNetworks').mockImplementation(async (_l, ts) => {
+    if (ts && o.tailscale === false) throw new Error('Could not read Tailscale status. Open Tailscale and connect, then try again.');
+    return ts ? [LAN, PEER] : [LAN];
+  });
+  const scan = vi.spyOn(t.b, 'aiLanScan').mockImplementation(async r => (r.networks.length ? o.search ?? [] : o.local ?? []));
+  return { ...t, networks, scan };
+}
+const startLocal = async (b: BrowserBackend) => {
+  const done = runAiGuide(document, b);
+  await choose(/I have a local AI server/);
+  await press('Next >');
+  await flush();
+  return { done };   // wrapped: an async function returning the promise would wait for it
+};
+
+test('local branch connects to a server on this computer', async () => {
+  const { b, scan } = desktop({ local: [server('127.0.0.1')] });
+  const { done } = await startLocal(b);
+  expect(scan.mock.calls[0][0]).toMatchObject({ networks: [], ports: [11434, 1234, 8000, 8080], linkLocal: false });
+  expect(title()).toMatch(/Connect/);
+  expect(document.querySelector<HTMLInputElement>('.aig-model input')!.value).toBe('qwen4:35b-a3b');
+  await press('Cancel');
+  await done;
+});
+
+test('Search sends one scan with the LAN networks and Tailscale peers', async () => {
+  const { b, scan } = desktop({ search: [server('192.168.1.184', 8000)] });
+  const { done } = await startLocal(b);
+  expect(title()).toMatch(/Find your AI server/);
+  await press('Search');
+  const request = scan.mock.calls[1][0];
+  expect(request).toMatchObject({ networks: ['192.168.1.0/24', '100.106.183.31/32'], ports: [11434, 1234, 8000, 8080], tailscale: true });
+  expect(request.apiKey).toBeUndefined();
+  document.querySelector<HTMLButtonElement>('.aig-result')!.click();
+  await press('Next >');
+  expect(title()).toMatch(/Connect/);
+  expect(document.querySelector('.aig-found')?.textContent).toMatch(/Connected/);
+  await press('Cancel');
+  await done;
+});
+
+test('Tailscale tick is disabled when Tailscale is not running', async () => {
+  const { b, scan } = desktop({ tailscale: false });
+  const { done } = await startLocal(b);
+  const ts = [...document.querySelectorAll('.aig label')].find(l => /Tailscale devices/.test(l.textContent ?? ''))!.parentElement!.querySelector('input')!;
+  expect(ts.disabled).toBe(true);
+  expect(document.querySelector('.aig')?.textContent).toMatch(/Open Tailscale and connect/);
+  await press('Search');
+  expect(scan.mock.calls[1][0]).toMatchObject({ networks: ['192.168.1.0/24'] });
+  expect(scan.mock.calls[1][0].tailscale).toBeFalsy();
+  await press('Cancel');
+  await done;
+});
+
+test('the browser build shows only the address field', async () => {
+  const { b } = backend(new Error('Failed to fetch'));
+  const { done } = await startLocal(b);
+  expect(title()).toMatch(/Find your AI server/);
+  expect(document.querySelector('.aig-url')).not.toBeNull();
+  expect(buttons().some(x => x.textContent === 'Search')).toBe(false);
+  await press('Cancel');
+  await done;
+});
+
+test('nothing found offers the not-found page', async () => {
+  const { b } = desktop();
+  const { done } = await startLocal(b);
+  await press('Search');
+  await press('My server is not found');
+  expect(title()).toMatch(/not found/);
+  expect(document.querySelector('.aig')?.textContent).toMatch(/OLLAMA_HOST/);
+  await press('Cancel');
+  await done;
 });

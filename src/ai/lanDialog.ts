@@ -4,7 +4,7 @@ import { showDialog98 } from '../ui98/dialogs';
 import { check, field } from '../ide/projectDialogs';
 import './lanDialog.css';
 
-const DEFAULT_PORTS = '11434, 1234, 8000, 8080';
+export const DEFAULT_PORTS = '11434, 1234, 8000, 8080';
 interface LanPreferences { ports: string; recent: string[] }
 
 export function parseLanPorts(value: string): number[] {

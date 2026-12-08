@@ -5,7 +5,9 @@ import type { Backend } from '../backend/backend';
 import { createCombo } from '../ui98/combo';
 import { messageBox98, showDialog98, vbYes } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
-import { field } from '../ide/projectDialogs';
+import { check, field } from '../ide/projectDialogs';
+import { DEFAULT_PORTS, parseLanPorts } from './lanDialog';
+import type { LanNetwork, LanServer } from './lanTypes';
 import { GUIDE_MODELS, recommendedModel } from './aiGuideModels';
 import { saveGuideSetup } from './aiGuideSave';
 import { settingsFromTest, testServer, type ServerTest } from './connectionTest';
@@ -38,6 +40,8 @@ export interface GuideContext {
   show(title: string, content: (Node | string)[], next?: { label?: string; run: () => void | Promise<void> }): void;
   /** Ends the guide with `result`. */
   close(result: GuideResult): void;
+  /** Aborted when the page shown now is left (another page, Back, or the guide closes): stops its searches. */
+  pageSignal(): AbortSignal;
   /** Whether the guide is still open. */
   alive(): boolean;
 }
@@ -105,9 +109,111 @@ export function notFoundPage(ctx: GuideContext): void {
   ]);
 }
 
-/** The local branch's first page. Task 5 adds this computer, the LAN and Tailscale; until then, an address. */
+const LOCAL_PORTS = parseLanPorts(DEFAULT_PORTS);
+
+/**
+ * The local branch: first this computer (the scan always checks localhost; nothing beyond it until Search), then the LAN and
+ * Tailscale. The browser build cannot scan: it tries localhost's usual ports with a model listing, then asks for an address.
+ */
 export function localPage(ctx: GuideContext): void {
-  addressPage(ctx);
+  const status = h('div', { class: 'aig-found', role: 'status' }, 'Looking for an AI server on this computer ...');
+  ctx.show('Find your AI server', [status]);
+  const signal = ctx.pageSignal();
+  const found = (s: { baseUrl: string }) => { if (!signal.aborted) ctx.goTo(() => connectPage(ctx, { baseUrl: s.baseUrl, apiKey: '' })); };
+  if (ctx.backend.kind !== 'tauri') {
+    void Promise.any(LOCAL_PORTS.map(async port => {
+      const baseUrl = `http://localhost:${port}/v1`;
+      await ctx.backend.aiListModels(baseUrl, '');
+      return { baseUrl };
+    })).then(found, () => { if (!signal.aborted) addressPage(ctx); });
+    return;
+  }
+  void ctx.backend.aiLanScan({ networks: [], ports: LOCAL_PORTS, linkLocal: false }, { signal }).then(servers => {
+    if (signal.aborted) return;
+    if (servers.length === 1) found(servers[0]);
+    else searchPage(ctx, servers);
+  }, () => { if (!signal.aborted) searchPage(ctx, []); });
+}
+
+/** LAN and Tailscale search, with what this computer had (`local`, when more than one) already listed. */
+function searchPage(ctx: GuideContext, local: LanServer[]): void {
+  const lan = check('This network (LAN)', true);
+  const tailscale = check('Tailscale devices', false);
+  tailscale.input.disabled = true;
+  const useKey = check('Use my API key', false);
+  useKey.input.disabled = true;
+  const tsNote = h('div', { class: 'aig-note' });
+  const status = h('div', { class: 'aig-found', role: 'status' },
+    local.length ? 'Found on this computer: choose one and press Next.' : 'No AI server answers on this computer. Search your network?');
+  const results = h('div', { class: 'aig-results', role: 'listbox', 'aria-label': 'Servers found' });
+  const search = h('button', { type: 'button' }, 'Search');
+  const advanced = h('button', { type: 'button' }, 'Advanced...');
+  const address = h('button', { type: 'button' }, 'Enter address...');
+  const notFound = h('button', { type: 'button', hidden: true }, 'My server is not found');
+  let lanNets: LanNetwork[] = [], peers: LanNetwork[] = [], selected: LanServer | undefined, key = '', searching = false;
+  let signal = ctx.pageSignal();   // this page's own, once it is shown below
+  const list = (servers: LanServer[]) => {
+    selected = undefined;
+    results.replaceChildren(...servers.map(s => {
+      const row = h('button', { type: 'button', class: 'aig-result', role: 'option', 'aria-selected': 'false' },
+        h('span', {}, `${s.host}:${s.port}`), h('span', {}, s.kind), h('span', {}, s.models.slice(0, 3).join(', ') || '(no models listed)'));
+      row.addEventListener('click', () => { selected = s; for (const r of results.children) r.setAttribute('aria-selected', String(r === row)); });
+      row.addEventListener('dblclick', () => { selected = s; next(); });
+      return row;
+    }));
+  };
+  const next = () => {
+    if (!selected || searching) return;
+    ctx.goTo(() => connectPage(ctx, { baseUrl: selected!.baseUrl, apiKey: useKey.input.checked ? key : '' }));
+  };
+  search.addEventListener('click', () => { void (async () => {
+    if (searching) return;
+    const networks = [...(lan.input.checked ? lanNets : []), ...(tailscale.input.checked ? peers : [])].map(n => n.network);
+    if (!networks.length) { status.textContent = 'Tick the LAN, Tailscale devices or both.'; return; }
+    searching = true; search.disabled = true; notFound.hidden = true;
+    status.textContent = 'Searching ...';
+    try {
+      const servers = await ctx.backend.aiLanScan({
+        networks, ports: LOCAL_PORTS, linkLocal: false,
+        ...(tailscale.input.checked && peers.length ? { tailscale: true } : {}), ...(useKey.input.checked && key ? { apiKey: key } : {}),
+      }, { signal, onProgress: p => { if (!signal.aborted) status.textContent = `Searching ... ${p.completed} of ${p.total} checked, ${p.found} found.`; } });
+      if (signal.aborted) return;
+      list(servers);
+      status.textContent = servers.length ? `${servers.length} ${servers.length === 1 ? 'server' : 'servers'} found: choose one and press Next.` : 'No AI server found.';
+      notFound.hidden = servers.length > 0;
+    } catch (e) {
+      if (!signal.aborted) { status.textContent = `Search failed: ${e instanceof Error ? e.message : String(e)}`; notFound.hidden = false; }
+    } finally { searching = false; search.disabled = false; }
+  })(); });
+  advanced.addEventListener('click', () => { void (async () => {
+    const { searchLanDialog } = await import('./lanDialog');
+    const s = await searchLanDialog(ctx.doc, ctx.backend, key);
+    if (s && !signal.aborted) ctx.goTo(() => connectPage(ctx, { baseUrl: s.baseUrl, apiKey: '' }));
+  })(); });
+  address.addEventListener('click', () => ctx.goTo(() => addressPage(ctx)));
+  notFound.addEventListener('click', () => ctx.goTo(() => notFoundPage(ctx)));
+  list(local);
+  ctx.show('Find your AI server', [
+    para('Search for AI servers (Ollama, LM Studio, vLLM, llama.cpp) on the usual ports:'),
+    lan.el, tailscale.el, tsNote, useKey.el,
+    h('div', { class: 'aig-actions' }, search, advanced, address), status, results, h('div', { class: 'aig-actions' }, notFound),
+  ], { run: next });
+  signal = ctx.pageSignal();
+  // what may be searched: this computer's private networks and, when Tailscale runs, its devices (reading them sends nothing)
+  void ctx.backend.aiLanNetworks(false, true).then(all => all, async e => {
+    tsNote.textContent = `Tailscale: ${e instanceof Error ? e.message : String(e)}`;
+    tailscale.el.title = tsNote.textContent;
+    return ctx.backend.aiLanNetworks(false, false);
+  }).then(all => {
+    if (signal.aborted) return;
+    peers = all.filter(n => n.interface.startsWith('Tailscale'));
+    lanNets = all.filter(n => !peers.includes(n));
+    tailscale.input.disabled = !peers.length;
+    tailscale.input.checked = peers.length > 0;
+    lan.input.disabled = !lanNets.length;
+    if (!peers.length && !tsNote.textContent) tsNote.textContent = 'Tailscale: no other devices in your tailnet.';
+  }, e => { if (!signal.aborted) status.textContent = `Could not list your networks: ${e instanceof Error ? e.message : String(e)}`; });
+  void loadAiSettings(ctx.backend).then(s => { key = s.apiKey.trim(); useKey.input.disabled = !key; }, () => {});
 }
 
 /** A typed base URL, then Connect. */
@@ -182,11 +288,14 @@ export async function runAiGuide(doc: Document, backend: Backend): Promise<Guide
     busy = true;
     try { await nextRun(); } finally { busy = false; }
   };
+  let page = new AbortController();
   const ctx: GuideContext = {
     doc, backend,
     alive: () => open,
-    goTo(page) { if (current) history.push(current); current = page; page(); },
+    pageSignal: () => page.signal,
+    goTo(next) { if (current) history.push(current); current = next; next(); },
     show(title, kids, next) {
+      page.abort(); page = new AbortController();
       titleEl.textContent = title;
       body.replaceChildren(...kids);
       nextRun = next?.run;
@@ -208,5 +317,6 @@ export async function runAiGuide(doc: Document, backend: Backend): Promise<Guide
   ctx.goTo(() => choicePage(ctx));
   await dialog;
   open = false;
+  page.abort();
   return result;
 }
