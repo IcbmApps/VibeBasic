@@ -8,6 +8,8 @@ import { h } from '../ui98/dom';
 import { check, field } from '../ide/projectDialogs';
 import { DEFAULT_PORTS, parseLanPorts } from './lanDialog';
 import type { LanNetwork, LanServer } from './lanTypes';
+import type { AiSettings } from './types';
+import type { IdeOptions } from '../ide/ideState';
 import { GUIDE_MODELS, recommendedModel } from './aiGuideModels';
 import { findTwin, hostOf, isLanHost, twinPresets } from './aiGuideAway';
 import { saveGuideSetup } from './aiGuideSave';
@@ -35,6 +37,8 @@ export interface GuideTarget { baseUrl: string; apiKey: string }
 /** What the page builders share (the local branch and the away page use it too). */
 export interface GuideContext {
   doc: Document; backend: Backend;
+  /** Whether the last page offers "Try it now" (not when the guide was opened in the middle of an AI request). */
+  tryIt: boolean;
   /** Shows `page`; the page shown now goes on the Back history. */
   goTo(page: () => void): void;
   /** Fills the page: its title, its content, and what Back / Next do (Next hidden when undefined). */
@@ -295,7 +299,7 @@ export function connectPage(ctx: GuideContext, target: GuideTarget): void {
 }
 
 export function readyPage(ctx: GuideContext): void {
-  const tryIt = h('button', { type: 'button', class: 'aig-try', onclick: () => ctx.close('tryIt') }, 'Try it now: make a Pong game');
+  const tryIt = h('button', { type: 'button', class: 'aig-try', hidden: !ctx.tryIt, onclick: () => ctx.close('tryIt') }, 'Try it now: make a Pong game');
   ctx.show("You're ready", [
     para('Your AI is set up. Here is what it can do:'),
     h('ul', {},
@@ -304,13 +308,17 @@ export function readyPage(ctx: GuideContext): void {
       h('li', {}, h('b', {}, 'Test and Fix'), ' and ', h('b', {}, 'Improve the Program'), ' (AI menu): the AI runs and improves your program.'),
       h('li', {}, h('b', {}, 'Describe with AI'), ' in the Sprite and Sound designers: sprites and sounds from a sentence.'),
       h('li', {}, h('b', {}, 'AI Settings'), ' and ', h('b', {}, 'Switch AI Model'), ' (AI menu): change the server or model later.')),
-    para('See it work: the AI Wizard opens with a Pong game described. Press Create, and the AI builds it.'),
+    ...(ctx.tryIt ? [para('See it work: the AI Wizard opens with a Pong game described. Press Create, and the AI builds it.')]
+      : [para('Press Finish to go on with what you were doing.')]),
     h('div', { class: 'aig-actions' }, tryIt),
   ], { label: 'Finish', run: () => ctx.close('done') });
 }
 
+/** Whether the guide opens by itself at start: no AI model set up, and it has not opened by itself before. */
+export const shouldOpenAiGuide = (o: Pick<IdeOptions, 'aiGuideShown'>, s: Pick<AiSettings, 'model'>): boolean => !o.aiGuideShown && !s.model.trim();
+
 /** Shows the guide; resolves with how it ended. */
-export async function runAiGuide(doc: Document, backend: Backend): Promise<GuideResult> {
+export async function runAiGuide(doc: Document, backend: Backend, o: { tryIt?: boolean } = {}): Promise<GuideResult> {
   let result: GuideResult = 'cancel', open = true, current: (() => void) | undefined, nextRun: (() => void | Promise<void>) | undefined, busy = false;
   const history: (() => void)[] = [];
   const titleEl = h('div', { class: 'aig-title' });
@@ -324,7 +332,7 @@ export async function runAiGuide(doc: Document, backend: Backend): Promise<Guide
   };
   let page = new AbortController();
   const ctx: GuideContext = {
-    doc, backend,
+    doc, backend, tryIt: o.tryIt !== false,
     alive: () => open,
     pageSignal: () => page.signal,
     goTo(next) { if (current) history.push(current); current = next; next(); },

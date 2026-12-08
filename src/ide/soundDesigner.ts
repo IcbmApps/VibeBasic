@@ -390,7 +390,7 @@ export async function editSounds(env: CustomEditorEnv, o: { title?: string } = {
     const music = kindSel.value === 'music';
     if (!text) { aiStatus.textContent = `Describe the ${music ? 'music' : 'sound'} first.`; describe.focus(); return; }
     const settings = await loadAiSettings(backend);
-    if (!settings.model.trim()) { aiStatus.textContent = 'Set up the AI server first in Tools > Options > AI.'; return; }
+    if (!settings.model.trim()) { aiStatus.textContent = 'Set up the AI first: Help > Get Started with AI.'; return; }
     const ctrl = new AbortController();
     asking = ctrl;
     ask.textContent = 'Stop';

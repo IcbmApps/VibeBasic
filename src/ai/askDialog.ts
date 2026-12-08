@@ -11,7 +11,7 @@ import type { CodeWindow } from '../ide/codeWindow';
 import type { IdeState } from '../ide/ideState';
 import type { ControlDef, FormDef, Project } from '../model/types';
 import { listProcedures } from '../model/procedures';
-import { type DialogButton, messageBox98, messageContent, showDialog98 } from '../ui98/dialogs';
+import { type DialogButton, messageBox98, messageContent, showDialog98, vbYes } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
 import { createAiAnimation } from './aiAnimation';
 import { thinkingOnly } from './clean';
@@ -834,8 +834,12 @@ async function planProgram(s: AiSession, wizardPrompt: string): Promise<WizardPl
 export async function settingsOrSetup(ide: IdeState, backend: Backend, doc: Document): Promise<AiSettings | null> {
   const settings = await loadAiSettings(backend);
   if (settings.model.trim()) return settings;
-  await warn(doc, 'Set up the AI server first in Tools > Options > AI.');
-  await showOptions(ide, backend, doc, 'AI');
+  // Yes: Get Started with AI walks through it (without "Try it now": this request goes on); No: AI Settings as before
+  const guide = await messageBox98(doc, { prompt: 'Set up the AI first. Open Get Started with AI?', title: TITLE, buttons: 4 + 32 });
+  if (guide === vbYes) {
+    const { runAiGuide } = await import('./aiGuide');
+    await runAiGuide(doc, backend, { tryIt: false });
+  } else await showOptions(ide, backend, doc, 'AI');
   const configured = await loadAiSettings(backend);
   return configured.model.trim() ? configured : null;
 }

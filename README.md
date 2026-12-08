@@ -126,6 +126,10 @@ APPLE_SIGNING_IDENTITY="Apple Development: Your Name (TEAMID)"
 
 ## AI setup
 
+The easiest way: **Help > Get Started with AI** walks you through it, and opens by itself the first time VibeBasic starts. It finds a local server on this computer, your network or Tailscale, tells you what to install if you have none (LM Studio or Ollama, and Qwen 4 when your computer has the memory for it), or sets up a cloud service.
+
+To set it up by hand:
+
 1. Open **AI > AI Settings** (the AI tab of Tools > Options).
 2. Enter the server's base URL, such as `http://<host>:11434/v1` for Ollama or `http://<host>:8000/v1` for vLLM. Or press **Search LAN...** to find servers on this computer, your network or Tailscale.
 3. Press **Test Connection**. It picks the model and finds out whether it can see pictures.

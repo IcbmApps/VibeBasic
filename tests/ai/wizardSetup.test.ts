@@ -28,8 +28,8 @@ test('the wizard continues after AI setup has finished saving the model', async 
   const box = document.querySelector<HTMLTextAreaElement>('.aiw-desc')!;
   box.value = 'A calculator';
   press('Create');
-  await vi.waitFor(() => expect(document.querySelector('.dlg98')!.textContent).toContain('Set up the AI server'));
-  press('OK');
+  await vi.waitFor(() => expect(document.querySelector('.dlg98')!.textContent).toContain('Open Get Started with AI?'));
+  press('No');   // AI Settings, as before the guide
   // the Model box (the Preset box comes first)
   const modelBox = () => [...document.querySelectorAll('.dlgform98-row')].find(r => r.firstElementChild?.textContent === 'Model:')?.querySelector<HTMLInputElement>('.cb98-input');
   await vi.waitFor(() => expect(modelBox()).toBeTruthy());

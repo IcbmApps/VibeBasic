@@ -4,6 +4,10 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **Get Started with AI** (Help menu, and by itself at the first start without an AI model). It asks whether you have a local AI server, none yet, or want a cloud service. With a local server it looks on this computer, then searches your network and Tailscale devices with one button, tests the connection and picks Qwen 4 when the server has it. For a server on your home network it can also find the same server over Tailscale and save both as presets, so the AI works away from home. Without local AI it points to LM Studio and Ollama with a model to start with, and it explains what to change when a server is not found. It ends with what each AI command does and **Try it now**, which opens the AI Wizard with a Pong game described.
+- When an AI command finds no AI set up, it offers Get Started with AI (No opens AI Settings as before).
+
 ## [0.23.0] - 2026-12-07
 
 **Faster 3D games.** Game3DView draws a busy scene three to four times as fast, and game code in Tick runs about twice as fast.

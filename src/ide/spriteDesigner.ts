@@ -536,7 +536,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
     const text = describe.value.trim();
     if (!text) { aiStatus.textContent = 'Describe the sprite first.'; describe.focus(); return; }
     const settings = await loadAiSettings(o.backend);
-    if (!settings.model.trim()) { aiStatus.textContent = 'Set up the AI server first in Tools > Options > AI.'; return; }
+    if (!settings.model.trim()) { aiStatus.textContent = 'Set up the AI first: Help > Get Started with AI.'; return; }
     const ctrl = new AbortController();
     asking = ctrl;
     ask.textContent = 'Stop';

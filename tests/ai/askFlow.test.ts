@@ -48,12 +48,21 @@ test('no view -> message', async () => {
   await p;
 });
 
-test('missing model -> setup message, then Options on the AI tab', async () => {
+test('missing model -> setup question; No opens Options on the AI tab', async () => {
   const p = askAi(ide('designer'), fakeBackend('', async () => ''), { codeWindowFor: () => null });
-  await shown('OK');
-  expect(text()).toContain('Set up the AI server first in Tools > Options > AI.');
-  click('OK');
+  await shown('No');
+  expect(text()).toContain('Set up the AI first. Open Get Started with AI?');
+  click('No');
   await vi.waitFor(() => expect(document.querySelector('.tabs98-tab.selected')?.textContent).toBe('AI'));
+  click('Cancel');
+  await p;
+});
+
+test('missing model -> Yes opens Get Started with AI, without Try it now', async () => {
+  const p = askAi(ide('designer'), fakeBackend('', async () => ''), { codeWindowFor: () => null });
+  await shown('Yes');
+  click('Yes');
+  await vi.waitFor(() => expect(document.querySelector('.aig-title')?.textContent).toBe('Get Started with AI'));
   click('Cancel');
   await p;
 });

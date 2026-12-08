@@ -21,7 +21,7 @@ export const ACTION_NAMES = [
   'stepInto', 'stepOver', 'stepOut', 'runToCursor', 'toggleBreakpoint', 'clearAllBreakpoints',
   'addWatch', 'editWatch', 'quickWatch', 'setNextStatement', 'showNextStatement',
   'start', 'startFullCompile', 'break', 'end', 'restart', 'askAiAboutRun',
-  'askAi', 'aiWizard', 'askAiAboutError', 'runTestFix', 'improveAi', 'aiLog', 'switchAi', 'aiSettings', 'menuEditor', 'spriteDesigner', 'soundDesigner', 'options', 'about',
+  'askAi', 'aiWizard', 'askAiAboutError', 'runTestFix', 'improveAi', 'aiLog', 'switchAi', 'aiSettings', 'menuEditor', 'spriteDesigner', 'soundDesigner', 'options', 'aiGuide', 'about',
 ] as const;
 export type IdeActionName = (typeof ACTION_NAMES)[number];
 
@@ -209,6 +209,6 @@ export function buildMenus(ide: IdeActions, state?: IdeState, o: { breakOnError?
       sep(),
       mk('Options...', 'options'),
     ] },
-    { label: 'Help', items: [mk('About VibeBasic...', 'about')] },
+    { label: 'Help', items: [mk('Get Started with AI...', 'aiGuide', undefined, () => design() && idle()), sep(), mk('About VibeBasic...', 'about')] },
   ];
 }

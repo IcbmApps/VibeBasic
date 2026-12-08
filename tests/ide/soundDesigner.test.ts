@@ -175,7 +175,7 @@ test('Describe with AI without a model says where to set it up', async () => {
   const done = editSounds(e);
   typeIn(input('Describe the sound'), 'a beep');
   button('Ask AI')[0].click();
-  await vi.waitFor(() => expect(document.querySelector('.sd98-ai-status')!.textContent).toMatch(/Tools > Options > AI/));
+  await vi.waitFor(() => expect(document.querySelector('.sd98-ai-status')!.textContent).toMatch(/Help > Get Started with AI/));
   expect(aiChat).not.toHaveBeenCalled();
   button('Cancel')[0].click();
   await done;

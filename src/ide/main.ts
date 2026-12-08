@@ -19,6 +19,8 @@ import { improveWithAi, runImprove, type PlanSize } from '../ai/improve';
 import { polishChoices, polishSuite, wizardDoneIn } from '../ai/wizardPolish';
 import type { PlanTest } from '../ai/wizardPlan';
 import { wizardDialog } from '../ai/wizardDialog';
+import { runAiGuide, shouldOpenAiGuide, TRY_IT_DESCRIPTION, type GuideResult } from '../ai/aiGuide';
+import { loadAiSettings } from '../ai/settings';
 import type { EffortLevel } from '../ai/effortLevels';
 import { showAiLog } from '../ai/aiLog';
 import { getCodeWindow, openCodeWindow, registerCodeActions, type CodeEnv } from './codeWindow';
@@ -110,7 +112,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
   actions.editSprite = (name?: string) => { if (name) void editProjectSprite(state, backend, doc, name, { askAi: askAboutSprite }); };
   actions.askAi = () => { void askAi(state, backend, { codeWindowFor: id => getCodeWindow(state, id) }, doc); };
   // the AI Wizard of the New Project dialog: Ask AI on the new Form1 with the wizard's own dialog (description and improvements)
-  const runWizard = () => {
+  const runWizard = (description?: string) => {
     let tryIt = false;
     let effort: EffortLevel = 'normal';
     let soundDesign = false, zfight = false;
@@ -127,7 +129,7 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
       window: win,
       prompt: async () => {
         start = state.stack.depth;
-        const text = await wizardDialog(doc, { copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; }, onSoundDesign: on => { soundDesign = on; }, onZFight: on => { zfight = on; },
+        const text = await wizardDialog(doc, { description, copy: t => backend.clipboardSetText(t), onRunAndFix: on => { tryIt = on; }, onEffort: e => { effort = e; }, onSoundDesign: on => { soundDesign = on; }, onZFight: on => { zfight = on; },
           onPolish: (rounds, minutes, plan) => { polish = { rounds, minutes, plan }; } });
         request = text ?? '';
         return text;
@@ -182,6 +184,13 @@ export function startIde(backend: Backend, root: HTMLElement = document.getEleme
     if (state.mode !== 'design' || state.busy || !await committed()) return;
     if (await fc.newProject('aiWizard')) runWizard();
   };
+  /** Get Started with AI (Help menu, at the first start, or when AI is not set up); "Try it now" opens the AI Wizard on Pong. */
+  const aiGuide = async (): Promise<GuideResult> => {
+    const r = await runAiGuide(doc, backend);
+    if (r === 'tryIt' && state.mode === 'design' && !state.busy && await committed() && await fc.newProject('aiWizard')) runWizard(TRY_IT_DESCRIPTION);
+    return r;
+  };
+  actions.aiGuide = () => { if (state.mode === 'design' && !state.busy) void aiGuide(); };
   /** The New Project dialog: a new project of a type (the AI Wizard then asks the AI), or (at start) an existing or recent one.
    *  `open`: File > Recent Projects, the same dialog as Open Project with the Existing and Recent tabs. */
   const chooseProject = async (startup: boolean, open = false): Promise<void> => {
@@ -316,8 +325,20 @@ ${e.error.stack}` : ''}`));
     if (o.requireVariableDeclaration && f && f.code === '' && !state.stack.isDirty) f.code = OPTION_EXPLICIT;
   }).catch(() => {}).finally(() => {
     void sessionLog.enable(backend, state.options.sessionLog);
-    // the New Project dialog at start: once the saved options are known, and only while the startup project is untouched
-    if (o.prompt && state.options.promptForProject && !state.stack.isDirty && state.mode === 'design') void chooseProject(true);
+    void (async () => {
+      // Get Started with AI, once, at the first start without an AI model; then the New Project dialog as always (unless the
+      // guide ended in "Try it now", which opens the AI Wizard)
+      if (o.prompt && state.mode === 'design' && !state.stack.isDirty) {
+        const ai = await loadAiSettings(backend).catch(() => null);
+        if (ai && shouldOpenAiGuide(state.options, ai)) {
+          state.setOptions({ aiGuideShown: true });
+          void backend.saveSettings('ide', state.options).catch(() => {});
+          if (await aiGuide() === 'tryIt') return;
+        }
+      }
+      // the New Project dialog at start: once the saved options are known, and only while the startup project is untouched
+      if (o.prompt && state.options.promptForProject && !state.stack.isDirty && state.mode === 'design') void chooseProject(true);
+    })();
   });
 
   openDesigner(state, state.project.forms[0].id, { mdiHost: layout.mdiHost, actions });

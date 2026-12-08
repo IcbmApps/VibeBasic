@@ -153,7 +153,9 @@ let radioSeq = 0;
  * `onEffort`: told on Create which Effort was chosen. `onPolish`: told on Create the Keep improving rounds and time limit.
  */
 export async function wizardDialog(doc: Document, o: { copy?: (text: string) => Promise<void>; onRunAndFix?: (on: boolean) => void;
-  onEffort?: (level: EffortLevel) => void; onSoundDesign?: (on: boolean) => void; onZFight?: (on: boolean) => void; onPolish?: (rounds: number, minutes: number, plan: PolishPlan) => void } = {}): Promise<string | null> {
+  onEffort?: (level: EffortLevel) => void; onSoundDesign?: (on: boolean) => void; onZFight?: (on: boolean) => void; onPolish?: (rounds: number, minutes: number, plan: PolishPlan) => void;
+  /** The description to start with (Get Started with AI's "Try it now"), instead of the last one. */
+  description?: string } = {}): Promise<string | null> {
   const c = last?.choices ?? defaultChoices();
   const manual = new Set(last?.manual);
   const checked = new Set(c.checked);
@@ -168,7 +170,7 @@ export async function wizardDialog(doc: Document, o: { copy?: (text: string) => 
   // the description, or an example to start from
   const example = h('select', {}, h('option', { value: '' }, '(none)'), ...EXAMPLES.map((e, i) => h('option', { value: String(i) }, e.label)));
   const box = h('textarea', { class: 'ai-prompt aiw-desc', rows: '4', 'data-autofocus': '', placeholder: EXAMPLES[0].text });
-  box.value = c.description;
+  box.value = o.description ?? c.description;
   example.addEventListener('change', () => { const e = example.value === '' ? undefined : EXAMPLES[Number(example.value)]; if (e) { box.value = e.text; box.dispatchEvent(new Event('input', { bubbles: true })); update(); box.focus(); } });   // input: a game example ticks Sound effects and Pixel-art sprites or 3D models
   // Enter inserts a line break (the dialog would otherwise press Create); Ctrl+Enter presses Create
   box.addEventListener('keydown', e => {
