@@ -1,6 +1,8 @@
 // Builds the text the AI sees: control type reference, form descriptions and chat messages.
 import { SPRITE_NOTES } from './spriteNotes';
 import { namedLook, projectSprites } from '../sprite/library';
+import { projectEffects, projectMusic } from '../audio/library';
+import { parseNotes } from '../audio/notes';
 import { projectHasSound, SOUND_NOTES, soundsLikeGame } from './soundNotes';
 import { MODEL_NOTE } from './modelNotes';
 import type { Expr, ModuleAst, Param, ProcDecl, VarDecl, VBTypeName } from '../lang/ast';
@@ -435,7 +437,9 @@ function propParts(type: ControlType, props: Record<string, PropValue>, skip: Se
     const v = props[pd.name];
     // An empty Text is still worth showing: it tells the model the box is blank on purpose.
     if (same(v, pd.default) && pd.name !== 'Text') continue;
-    out.push(`${pd.name}=${type === 'Menu' && pd.name === 'Shortcut' ? quote(shortcutText(v)) : fmtValue(v)}`);   // Shortcut="Ctrl+O"
+    // a SoundFX's Sounds one quoted line each, so its names and recipes do not run together: Sounds=["coin|coin", "boom|explosion"]
+    const sounds = type === 'SoundFX' && pd.name === 'Sounds' && Array.isArray(v) ? `[${v.map(l => quote(String(l))).join(', ')}]` : null;
+    out.push(`${pd.name}=${sounds ?? (type === 'Menu' && pd.name === 'Shortcut' ? quote(shortcutText(v)) : fmtValue(v))}`);   // Shortcut="Ctrl+O"
   }
   for (const [k, v] of Object.entries(props)) if (!defs.has(k) && !skip.has(k.toLowerCase())) out.push(`${k}=${fmtValue(v)}`);
   return out;
@@ -711,7 +715,7 @@ function projectContext(p: Project, itemId: string, form: FormDef | undefined, m
 Game3DView notes:
 ${GAME3D_NOTES}` : '';
   const notes = sound || projectHasSound(p) ? `\n\nSoundFX notes:\n${SOUND_NOTES}` : '';
-  return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + game3d + spritesText(p) + notes;
+  return (symbols ? `${head}\n\nProject symbols (other modules and forms):\n${symbols}` : head) + game + game3d + spritesText(p) + soundsText(p) + notes;
 }
 
 /** The project's named sprites for the request (none: nothing). */
@@ -722,6 +726,29 @@ export function spritesText(p: Project): string {
     + ` Game1.AddSprite("${list[0][0]}", "@${list[0][0]}", 400, 300). When the request names one (@name), use exactly that look. Never write out`
     + ' its look instead: the user edits it in the designer.\n'
     + list.map(([n, look]) => `- @${n}: ${look}`).join('\n');
+}
+
+/** A short account of a piece of music for the AI: the song, or its voices, length and instruments (not its notes). */
+function musicSummary(text: string): string {
+  const song = /^\s*song\s*:\s*(\w+)/i.exec(text);
+  if (song) return `the ready-made song ${song[1].toLowerCase()}`;
+  const s = parseNotes(text).song;
+  if (!s) return 'music (its notes have a mistake)';
+  const voices = new Set(s.notes.map(n => n.voice ?? 0)).size;
+  const ins = [...new Set(s.notes.map(n => n.instrument ?? (n.drum ? 'drums' : null)).filter(Boolean))];
+  return `music, ${voices} ${voices === 1 ? 'voice' : 'voices'}, ${s.length.toFixed(1)} s${ins.length ? ` (${ins.join(', ')})` : ''}`;
+}
+
+/** The project's named sounds and music for the request (none: nothing). */
+export function soundsText(p: Project): string {
+  const effects = projectEffects(p), music = projectMusic(p);
+  if (!effects.length && !music.length) return '';
+  const rule = 'Play one with "@name" on a SoundFX (add Sfx1 to the form if it has none): Sfx1.Play "@name" for a sound,'
+    + ' Sfx1.PlayNotes "@name", 40, True for background music (True loops it). Use these where they fit before making new sounds.'
+    + ' When the request names one (@name), use exactly that one. Never copy its recipe or notes: the user edits it in the Sound Designer.';
+  return `\n\nProject sounds and music (made in the Sound Designer and kept in the project). ${rule}`
+    + (effects.length ? `\nProject sounds:\n${effects.map(([n, t]) => `- @${n}: ${t.length > 80 ? `${t.slice(0, 77)}...` : t}`).join('\n')}` : '')
+    + (music.length ? `\nProject music:\n${music.map(([n, t]) => `- @${n}: ${musicSummary(t)}`).join('\n')}` : '');
 }
 
 /** Whether a request names one of the project's sprites ("use @player for the hero"). */

@@ -1889,7 +1889,7 @@ export async function runCodeConversation(s: AiSession, o: { first: ChatMessage[
     } };
     if (!applied) return none;
     const problems = validateCode(code, { moduleName, form, project });
-    problems.push(...soundProblems(form, code, applied.source), ...gameProblems(form, code, applied.source, project.sprites));
+    problems.push(...soundProblems(form, code, applied.source, project.sounds), ...gameProblems(form, code, applied.source, project.sprites));
     if (applied.skipped) problems.push(skippedProblem(applied.skipped));   // the retry asks for the changed procedures only
     return { result: { applied, notes, problems }, jsonReason: null };
   };
@@ -2015,7 +2015,7 @@ export async function runFormConversation(s: AiSession, o: { first: ChatMessage[
       try { proposed = applyFormOpsToClone(form, parsed); } catch { proposed = null; }
     }
     // sounds: the Sounds lines of the proposed form and the names and recipes the code plays; the GameView code
-    if (proposed) problems.push(...soundProblems(proposed, parsed.code ?? form.code), ...gameProblems(proposed, parsed.code ?? form.code, undefined, project.sprites));
+    if (proposed) problems.push(...soundProblems(proposed, parsed.code ?? form.code, undefined, project.sounds), ...gameProblems(proposed, parsed.code ?? form.code, undefined, project.sprites));
     const found = proposed ? layoutProblems(proposed, touchedNames(parsed.ops, proposed)).filter(p => !before.has(p.key)).slice(0, MAX_LAYOUT_PROBLEMS) : [];
     // uneven gaps alone are taste (a title or a section break makes them uneven on purpose): a note, unless a round runs anyway
     const taste = found.filter(p => p.key.startsWith('gaps-')).map(p => p.text);
