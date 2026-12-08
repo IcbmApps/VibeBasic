@@ -9,6 +9,7 @@ import { check, field } from '../ide/projectDialogs';
 import { DEFAULT_PORTS, parseLanPorts } from './lanDialog';
 import type { LanNetwork, LanServer } from './lanTypes';
 import { GUIDE_MODELS, recommendedModel } from './aiGuideModels';
+import { findTwin, hostOf, isLanHost, twinPresets } from './aiGuideAway';
 import { saveGuideSetup } from './aiGuideSave';
 import { settingsFromTest, testServer, type ServerTest } from './connectionTest';
 import { loadAiSettings } from './settings';
@@ -225,10 +226,43 @@ export function addressPage(ctx: GuideContext, title = 'Find your AI server'): v
   ], { run: () => { if (url.value.trim()) ctx.goTo(() => connectPage(ctx, { baseUrl: url.value.trim(), apiKey: '' })); else url.focus(); } });
 }
 
-/** Runs after Connect saved: the page to go to next (Task 6 puts the away page in between for a LAN server). */
-export let afterConnect = (ctx: GuideContext, _target: GuideTarget): void => readyPage(ctx);
-/** For Task 6 (and tests): replaces what follows Connect. */
-export const setAfterConnect = (f: typeof afterConnect): void => { afterConnect = f; };
+/** After Connect saved: Away from home for a server on the home network while Tailscale has devices, else You're ready. */
+function afterConnect(ctx: GuideContext, target: GuideTarget): void {
+  if (ctx.backend.kind !== 'tauri' || !isLanHost(hostOf(target.baseUrl))) { ctx.goTo(() => readyPage(ctx)); return; }
+  void ctx.backend.aiLanNetworks(false, true).then(all => all.filter(n => n.interface.startsWith('Tailscale')), () => [])
+    .then(peers => { if (ctx.alive()) ctx.goTo(peers.length ? () => awayPage(ctx, target, peers) : () => readyPage(ctx)); });
+}
+
+/** The same server over Tailscale: one scan of the Tailscale devices on its port, then the home and Tailscale presets. */
+function awayPage(ctx: GuideContext, target: GuideTarget, peers: LanNetwork[]): void {
+  const status = h('div', { class: 'aig-found', role: 'status' });
+  const find = h('button', { type: 'button' }, 'Find it on Tailscale');
+  let signal = ctx.pageSignal();
+  find.addEventListener('click', () => { void (async () => {
+    find.disabled = true;
+    status.textContent = 'Searching your Tailscale devices ...';
+    try {
+      const s = await loadAiSettings(ctx.backend);
+      const port = Number(new URL(target.baseUrl).port || 80);
+      const servers = await ctx.backend.aiLanScan({ networks: peers.map(p => p.network), ports: [port], linkLocal: false, tailscale: true,
+        ...(target.apiKey ? { apiKey: target.apiKey } : {}) }, { signal });
+      if (signal.aborted) return;
+      const twin = findTwin(servers, port, s.model);
+      if (!twin) { status.textContent = `No Tailscale device serves ${s.model} on port ${port}. See "My server is not found", or save a preset later in AI Settings > Save As Preset.`; return; }
+      const presets = twinPresets(s, twin.baseUrl);
+      await saveGuideSetup(ctx.backend, s, presets);
+      status.textContent = `Saved: "${presets[0].name}" and "${presets[1].name}". Away from home, VibeBasic uses ${twin.host} by itself.`;
+    } catch (e) {
+      if (!signal.aborted) status.textContent = `Search failed: ${e instanceof Error ? e.message : String(e)}`;
+    } finally { if (!signal.aborted) find.disabled = false; }
+  })(); });
+  ctx.show('Away from home', [
+    para('Your AI server is on your home network, so it cannot be reached when you are away.'),
+    para('If it also runs Tailscale, VibeBasic can use it over Tailscale then, by itself. It looks for the same model on your Tailscale devices.'),
+    h('div', { class: 'aig-actions' }, find), status,
+  ], { run: () => ctx.goTo(() => readyPage(ctx)) });
+  signal = ctx.pageSignal();
+}
 
 export function connectPage(ctx: GuideContext, target: GuideTarget): void {
   const found = h('div', { class: 'aig-found', role: 'status' }, `Connecting to ${target.baseUrl} ...`);

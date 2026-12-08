@@ -16,7 +16,9 @@ export function keepPrevious(cur: AiSettings): AiPreset[] | undefined {
  */
 export function saveGuideSetup(backend: Pick<Backend, 'loadSettings' | 'saveSettings'>, next: AiSettings, extra: readonly AiPreset[] = []): Promise<void> {
   return updateAiSettings(backend, cur => {
-    let presets = keepPrevious(cur);
+    // the same server and model again (the away page adding its twins) is no "previous" setup
+    const same = cur.baseUrl.trim() === next.baseUrl.trim() && cur.model.trim().toLowerCase() === next.model.trim().toLowerCase();
+    let presets = same ? cur.presets : keepPrevious(cur);
     for (const p of extra) presets = withPreset(presets, p);
     return {
       ...cur, baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model,

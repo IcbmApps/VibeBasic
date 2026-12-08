@@ -39,6 +39,12 @@ test('saveGuideSetup keeps Thinking and the output budget', async () => {
   expect(s.presets?.map(p => p.name)).toEqual(['qwen3:8b (previous)']);
 });
 
+test('saveGuideSetup keeps no "(previous)" of the setup it saves again', async () => {
+  const b = store(old);
+  await saveGuideSetup(b, { ...old }, [presetFrom('qwen3:8b (home)', old)]);
+  expect((await loadAiSettings(b)).presets?.map(p => p.name)).toEqual(['qwen3:8b (home)']);
+});
+
 test('saveGuideSetup adds the extra presets', async () => {
   const b = store();
   const next = { ...defaultAiSettings(), baseUrl: 'http://192.168.1.184:8000/v1', model: 'm' };

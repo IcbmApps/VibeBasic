@@ -213,6 +213,39 @@ test('the browser build shows only the address field', async () => {
   await done;
 });
 
+test('a LAN server leads to Away and saves both presets', async () => {
+  const { b, scan } = desktop({ search: [server('192.168.1.184', 8000)] });
+  const done = (await startLocal(b)).done;
+  await press('Search');
+  document.querySelector<HTMLButtonElement>('.aig-result')!.click();
+  await press('Next >');
+  await press('Next >');
+  expect(title()).toMatch(/Away from home/);
+  scan.mockResolvedValueOnce([server('100.106.183.31', 8000)]);
+  await press('Find it on Tailscale');
+  expect(scan.mock.lastCall![0]).toMatchObject({ networks: ['100.106.183.31/32'], ports: [8000], tailscale: true });
+  const s = await loadAiSettings(b);
+  expect(s.baseUrl).toBe('http://192.168.1.184:8000/v1');
+  expect(s.presets?.map(p => [p.name, p.baseUrl])).toEqual([
+    ['qwen4:35b-a3b (home)', 'http://192.168.1.184:8000/v1'], ['qwen4:35b-a3b (Tailscale)', 'http://100.106.183.31:8000/v1']]);
+  await press('Next >');
+  expect(title()).toMatch(/ready/i);
+  await press('Finish');
+  await done;
+});
+
+test('a Tailscale server skips Away', async () => {
+  const { b } = desktop({ search: [server('100.106.183.31', 8000)] });
+  const { done } = await startLocal(b);
+  await press('Search');
+  document.querySelector<HTMLButtonElement>('.aig-result')!.click();
+  await press('Next >');
+  await press('Next >');
+  expect(title()).toMatch(/ready/i);
+  await press('Finish');
+  await done;
+});
+
 test('nothing found offers the not-found page', async () => {
   const { b } = desktop();
   const { done } = await startLocal(b);
