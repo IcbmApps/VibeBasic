@@ -6,8 +6,7 @@ import { field } from '../ide/projectDialogs';
 import { createCombo } from '../ui98/combo';
 import { inputBox98, messageBox98 } from '../ui98/dialogs';
 import { h } from '../ui98/dom';
-import { addAiLogEntry, redactUrl } from './aiLog';
-import { probeVision } from './detect';
+import { testServer } from './connectionTest';
 import { nearestEffort, probeEfforts } from './effort';
 import { THINKING_LEVELS, THINKING_LABELS, MAX_OUTPUT_TOKENS, MAX_PRESET_NAME, validMaxTokens, defaultAiSettings, loadAiSettings, updateAiSettings,
   applyPreset, currentPreset, presetFrom, presetSummary, sameName, withPreset } from './settings';
@@ -162,33 +161,26 @@ export function buildAiTab(backend: AiBackend, doc: Document = document) {
   const testConnection = async (): Promise<void> => {
     if (probing) return;
     setProbing(true);
-    const t0 = Date.now();
     try {
       const url = baseUrl.value.trim();
-      const list = await backend.aiListModels(url, apiKey.value);
+      // the models, the one to use (the typed one when listed or not, else the first), and one tiny picture: can it see?
+      const t = await testServer(backend, url, apiKey.value, model.getValue());
       testedUrl = url;
       visionTested.clear();
-      const models = list.map(m => m.id);
-      tested = new Map(list.map(m => [m.id.toLowerCase(), m]));
+      const models = t.models.map(m => m.id);
+      tested = new Map(t.models.map(m => [m.id.toLowerCase(), m]));
       model.setItems(models);
       hardModel.setItems(['', ...models]);
-      const typed = model.getValue().trim();
-      const match = models.find(m => m.toLowerCase() === typed.toLowerCase());
-      if (match) { if (match !== typed) model.setValue(match); }
-      else if (!typed && models.length > 0) model.setValue(models[0]);
-      // one tiny picture: can the chosen model see?
-      const chosen = model.getValue().trim();
+      if (t.model !== model.getValue().trim()) model.setValue(t.model);
+      const chosen = t.model;
       let seeing = '';
       if (backend.aiChat && tested.has(chosen.toLowerCase())) {
-        const v = await probeVision(backend as Pick<Backend, 'aiChat'>, baseUrl.value.trim(), apiKey.value, chosen);
-        if (v !== undefined) { visionTested.set(chosen.toLowerCase(), v); seeing = v ? ` ${chosen} can see pictures.` : ` ${chosen} cannot see pictures.`; }
+        if (t.vision !== undefined) { visionTested.set(chosen.toLowerCase(), t.vision); seeing = t.vision ? ` ${chosen} can see pictures.` : ` ${chosen} cannot see pictures.`; }
         seeing += await thinkingLevels(chosen);
       }
       await messageBox98(doc, { prompt: `Connected. ${models.length} models found.${seeing}`, title: 'VibeBasic', buttons: 64 });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      addAiLogEntry({ mode: 'test', model: model.getValue().trim(), seconds: Math.round((Date.now() - t0) / 100) / 10, status: 'error',
-        sent: `GET ${redactUrl(baseUrl.value)}/models`, reply: '', reasoning: '', error: message }, apiKey.value);
       await messageBox98(doc, { prompt: message, title: 'VibeBasic', buttons: 48 });
     } finally { setProbing(false); }
   };
