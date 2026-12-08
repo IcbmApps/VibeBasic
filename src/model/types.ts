@@ -66,6 +66,8 @@ export function sameVersion(a: VersionInfo | undefined, b: VersionInfo | undefin
  * `watches`: the Watch window's watches (absent when there are none).
  * `aiNotes`: the Ask AI requests whose answers were applied, newest last (ai/askMemory.ts; absent when there are none).
  * `sprites`: the named sprites, name -> pixel-art look, used in code as "@name" (sprite/library.ts; absent when there are none).
+ * `sounds`: the named sounds and music, name -> sound text (a recipe, "notes:..." or "song:..."), played in code as "@name"
+ *   (audio/library.ts; absent when there are none). They share their names with the sprites.
  * The fields after `components` are optional: older projects have none.
  */
 export interface Project { name: string; title: string; startupForm: string; forms: FormDef[]; modules: ModuleDef[];
@@ -74,7 +76,8 @@ export interface Project { name: string; title: string; startupForm: string; for
   /** Project rules for the AI (ai/projectRules.ts): sent with every AI request about this project. */
   aiRules?: string;
   fileTypes?: string[]; watches?: WatchDef[]; aiNotes?: AiNote[];
-  sprites?: Record<string, string> }
+  sprites?: Record<string, string>
+  sounds?: Record<string, string> }
 
 /** One applied Ask AI answer: when, about which form or module, what was asked, and which procedures the answer changed. */
 export interface AiNote { time: string; itemId: string; request: string; changed: string[];

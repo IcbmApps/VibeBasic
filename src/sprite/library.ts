@@ -27,11 +27,13 @@ export function namedLook(sprites: Readonly<Record<string, string>> | undefined,
 }
 
 /** What is wrong with a name for a new sprite (null: it can be used). `except`: the sprite being renamed. */
-export function spriteNameProblem(sprites: Readonly<Record<string, string>> | undefined, name: string, except?: string): string | null {
+export function spriteNameProblem(sprites: Readonly<Record<string, string>> | undefined, name: string, except?: string, sounds?: Readonly<Record<string, string>>): string | null {
   if (!name.trim()) return 'Give the sprite a name.';
   if (!SPRITE_NAME_RE.test(name)) return 'A sprite name starts with a letter and has only letters, digits and _ (such as player or enemy_1).';
   const k = spriteKey(sprites, name);
   if (k !== undefined && k.toLowerCase() !== except?.toLowerCase()) return `The project already has a sprite named ${k}.`;
+  const s = spriteKey(sounds, name);
+  if (s !== undefined) return `The project has a sound named @${s}: a sprite needs another name.`;
   return null;
 }
 

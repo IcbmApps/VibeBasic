@@ -2,7 +2,9 @@
 // per line, plus what Define adds) or a recipe written in place ("laser:pitch=1.4"); audio/synth.ts renders it once and it is
 // cached. The session's AudioOut plays it (silent but timed without a sound device). At most MaxVoices play at once: the oldest
 // stops first. Done(Name) is raised when a sound finishes by itself, not when it is stopped. Music is a sound text that starts
-// with "notes:" or is a ready-made "song:" (audio/notes.ts); PlayNotes plays one under the name "music".
+// with "notes:" or is a ready-made "song:" (audio/notes.ts); PlayNotes plays one under the name "music". "@name" is one of the
+// project's sounds or music (audio/library.ts), wherever a sound goes, in a Sounds line too ("boom|@boom").
+import { namedSound, soundRef, unknownSoundText } from '../../audio/library';
 import { closest, closestPreset, presetOf, PRESET_NAMES } from '../../audio/recipe';
 import type { AudioOut, Voice } from '../../audio/output';
 import { isMusic, playNotesText, renderSound } from '../../audio/sound';
@@ -14,6 +16,8 @@ import type { RichControl, RichHost } from './richControl';
 export interface SoundHost extends RichHost {
   audio(): AudioOut;
   saveBytes(path: string, bytes: Uint8Array): Promise<void>;
+  /** The project's sounds and music ("@name"). */
+  projectSounds?(): Readonly<Record<string, string>> | undefined;
 }
 
 /** Rendered sounds by recipe, shared by every SoundFX of the run (a few MB at most: a song of a minute is 10 MB). */
@@ -58,11 +62,21 @@ export class SoundControl implements RichControl {
     this.named = soundsOf(h.props.Sounds);
   }
 
-  /** The recipe of a sound name or a recipe; error 5 when it is neither. */
+  /** `text` with a project sound ("@boom") put in for its name; error 5 for a name the project has not. */
+  private fromProject(text: string): string {
+    const n = soundRef(text);
+    if (n === null) return text;
+    const t = namedSound(this.h.projectSounds?.(), n);
+    if (t === undefined) throw new VBRuntimeError(5, `Invalid procedure call or argument: ${unknownSoundText(this.h.projectSounds?.(), n)}`);
+    return t;
+  }
+
+  /** The recipe of a sound name, a project sound or a recipe; error 5 when it is none of them. */
   private recipeOf(sound: string): string {
     const s = sound.trim();
     const named = this.named.get(s.toLowerCase());
-    if (named) return named;
+    if (named) return this.fromProject(named);
+    if (soundRef(s) !== null) return this.fromProject(s);
     if (s.includes(':') || presetOf(s)) return s;
     const names = [...this.named.keys()];
     const near = closest(s.toLowerCase(), names) ?? closestPreset(s);
@@ -108,7 +122,7 @@ export class SoundControl implements RichControl {
         if (!given(args[0])) throw new VBRuntimeError(449);
         const notes = toStr(args[0]);
         this.stop('music');   // one song at a time
-        return this.start(playNotesText(notes), args[1], undefined, given(args[2]) && toBool(args[2]), 'music');
+        return this.start(soundRef(notes) !== null ? this.fromProject(notes) : playNotesText(notes), args[1], undefined, given(args[2]) && toBool(args[2]), 'music');
       }
       case 'stop':
         this.stop(args[0]);
@@ -121,7 +135,7 @@ export class SoundControl implements RichControl {
         if (!given(args[0]) || !given(args[1])) throw new VBRuntimeError(449);
         const n = toStr(args[0]).trim();
         if (!n || n.includes('|') || n.includes(':')) throw new VBRuntimeError(5, `Invalid procedure call or argument: "${n}" cannot be a sound name (no | or :).`);
-        const recipe = toStr(args[1]).trim();
+        const recipe = this.fromProject(toStr(args[1]).trim());
         samplesOf(recipe);   // checked now, not at the first Play
         this.named.set(n.toLowerCase(), recipe);
         return Empty;

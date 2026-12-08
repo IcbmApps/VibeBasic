@@ -337,6 +337,7 @@ export class RunSession implements Host, FormSession {
 
   /** The look of the project's sprite `name` ("@name" in code; sprite/library.ts), or undefined. */
   spriteLook(name: string): string | undefined { return namedLook(this.project.sprites, name); }
+  projectSounds(): Readonly<Record<string, string>> | undefined { return this.project.sounds; }
 
   resolveAsset(ref: PictureRef): string | null {
     return this.assets[ref.asset] ?? (ref.asset.startsWith('data:') ? ref.asset : null);

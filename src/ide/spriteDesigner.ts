@@ -109,6 +109,8 @@ export interface SpriteDesignerOptions {
   projectOnly?: boolean;
   /** The project's named sprites (sprite/library.ts): the list to open one from, and the names a new one must not take. */
   sprites?: () => Readonly<Record<string, string>>;
+  /** The project's sounds: a sprite cannot take one of their names. */
+  sounds?: () => Readonly<Record<string, string>> | undefined;
   /** A named sprite to edit ("@player" at the cursor, a row of the Project Explorer): its look is the start, unless `look` is given. */
   name?: string;
   /** Saves `look` under `name` in the project (`from`: its name before, when renamed), as one undo step. Without it the
@@ -489,7 +491,7 @@ export async function editSprite(doc: Document, o: SpriteDesignerOptions): Promi
   /** Saves the look under the name in the box; false (and why, in the note) when it cannot. */
   const saveNamed = (): string | null => {
     const name = nameBox.value.trim();
-    const problem = !parseSprite(look).spec ? 'The look has a mistake: fix it first.' : spriteNameProblem(projectSprites(), name, editing);
+    const problem = !parseSprite(look).spec ? 'The look has a mistake: fix it first.' : spriteNameProblem(projectSprites(), name, editing, o.sounds?.());
     if (problem) { nameNote.textContent = problem; nameNote.classList.add('spd98-error'); nameBox.focus(); return null; }
     o.save!(name, look, editing !== undefined && editing.toLowerCase() !== name.toLowerCase() ? editing : undefined);
     editing = name;
@@ -685,9 +687,10 @@ export async function spriteDesignerAction(state: IdeState, backend: Backend, do
 }
 
 /** The designer's project sprite options: the project's list, saving as one undo step, and Use in Ask AI. */
-function projectSpriteOptions(state: IdeState, o: { askAi?: (name: string) => void }): Pick<SpriteDesignerOptions, 'sprites' | 'save' | 'askAi'> {
+function projectSpriteOptions(state: IdeState, o: { askAi?: (name: string) => void }): Pick<SpriteDesignerOptions, 'sprites' | 'sounds' | 'save' | 'askAi'> {
   return {
     sprites: () => state.project.sprites ?? {},
+    sounds: () => state.project.sounds,
     save: (name, look, from) => { if (state.mode === 'design') state.stack.execute(setSpriteCmd(name, look, from)); },
     ...(o.askAi ? { askAi: o.askAi } : {}),
   };

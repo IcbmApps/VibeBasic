@@ -220,12 +220,13 @@ beforeEach(() => { container = document.createElement('div'); document.body.appe
 afterEach(() => { if (session && session.state !== 'ended') session.end(); session = undefined; document.body.innerHTML = ''; });
 const wait = (ms = 0) => new Promise(r => setTimeout(r, ms));
 
-async function run(code: string, ms: number, sounds: string[] = []) {
+async function run(code: string, ms: number, sounds: string[] = [], projectSounds?: Record<string, string>) {
   const p: Project = newProject();
   p.forms = [newForm('Form1', code)];
   p.startupForm = 'Form1';
   const c = newControl(p.forms[0], 'SoundFX', { left: 0, top: 0 }, null);
   c.props.Sounds = sounds;
+  if (projectSounds) p.sounds = projectSounds;
   p.forms[0].controls.push(c);
   p.components = [...p.components, 'VBSOUND.OCX'];
   const out: string[] = [];
@@ -264,6 +265,23 @@ describe('SoundFX in a program', () => {
     await run('', 0, ['coin|coin']);
     const icon = container.querySelector('[data-control-id] svg')?.closest<HTMLElement>('[data-control-id]');
   expect(icon?.style.display ?? 'none').toBe('none');
+  });
+
+  test('"@name" plays a project sound or music: in Play, PlayNotes, Define and a Sounds line; an unknown one is error 5', async () => {
+    const out = await run([
+      'Private Sub Form_Load()',
+      '  Sfx1.Play "@Blip"',
+      '  Sfx1.Play "hit"',
+      '  Sfx1.Define "zap", "@blip"',
+      '  Sfx1.PlayNotes "@theme", 40',
+      '  Debug.Print Sfx1.IsPlaying("music")',
+      '  On Error Resume Next',
+      '  Sfx1.Play "@blop"',
+      '  Debug.Print Err.Number; " "; Err.Description',
+      'End Sub', '',
+    ].join('\n'), 0, ['hit|@blip'], { blip: 'blip', theme: 'notes:T200 Ipiano L8 CEG' });
+    expect(out[0]).toBe('True');
+    expect(out[1]).toMatch(/^ 5 .*no sound named @blop.*Did you mean "@blip"/);
   });
 });
 

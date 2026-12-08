@@ -578,6 +578,33 @@ export function setProjectIconCmd(id: string | null): Command {
  * A named sprite (sprite/library.ts): saves `look` under `name` (null removes it). `from`: the sprite's name before, when it is
  * renamed (its entry goes). An empty list leaves no `sprites` field, as a project without sprites has none.
  */
+/** Saves (or with `text` null removes) the project sound `name` ("@name"); `from` is the old name when it was renamed. */
+export function setSoundCmd(name: string, text: string | null, from?: string, label = text === null ? `Remove sound ${name}` : `Save sound ${name}`): Command {
+  let old: Record<string, string> | undefined;
+  const put = (p: Project, v: Record<string, string> | undefined) => { if (v && Object.keys(v).length) p.sounds = v; else delete p.sounds; };
+  return {
+    label,
+    do(p) {
+      old = p.sounds ? { ...p.sounds } : undefined;
+      const next = { ...(p.sounds ?? {}) };
+      for (const k of Object.keys(next)) if (k.toLowerCase() === name.toLowerCase() || (from !== undefined && k.toLowerCase() === from.toLowerCase())) delete next[k];
+      if (text !== null) next[name] = text;
+      put(p, next);
+    },
+    undo(p) { put(p, old); },
+  };
+}
+
+/** Replaces every project sound at once (the Sound Designer's OK). */
+export function setSoundsCmd(sounds: Readonly<Record<string, string>>, label = 'Edit project sounds'): Command {
+  let old: Record<string, string> | undefined;
+  return {
+    label,
+    do(p) { old = p.sounds ? { ...p.sounds } : undefined; if (Object.keys(sounds).length) p.sounds = { ...sounds }; else delete p.sounds; },
+    undo(p) { if (old) p.sounds = old; else delete p.sounds; },
+  };
+}
+
 export function setSpriteCmd(name: string, look: string | null, from?: string, label = look === null ? `Remove sprite ${name}` : `Save sprite ${name}`): Command {
   let old: Record<string, string> | undefined;
   const put = (p: Project, v: Record<string, string> | undefined) => { if (v && Object.keys(v).length) p.sprites = v; else delete p.sprites; };

@@ -2,6 +2,7 @@ import { loadedComponents } from './components';
 import { CONTROL_TYPES } from './controls';
 import type { Project } from './types';
 import { validSprites } from '../sprite/library';
+import { validSounds } from '../audio/library';
 
 export const PROJECT_FORMAT = 'vibebasic-project';
 export const PROJECT_VERSION = 1;
@@ -112,5 +113,9 @@ export function parseProject(text: string): Project {
   const sprites = validSprites(raw.sprites);
   if (sprites && Object.keys(sprites).length) project.sprites = sprites;
   else delete project.sprites;
+  // named sounds and music (0.24): the well-formed ones are kept
+  const sounds = validSounds(raw.sounds);
+  if (sounds && Object.keys(sounds).length) project.sounds = sounds;
+  else delete project.sounds;
   return project;
 }

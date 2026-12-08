@@ -63,6 +63,8 @@ export interface RunContext {
   resolveAsset(ref: PictureRef): string | null;
   /** The look of the project's sprite `name` ("@name"), or undefined. */
   spriteLook?(name: string): string | undefined;
+  /** The project's sounds and music ("@name"). */
+  projectSounds?(): Readonly<Record<string, string>> | undefined;
   loadPicture(path: string): Promise<VBValue>;
   /** A Timer's Enabled or Interval changed. */
   timerChanged(ctrl: ControlObject): void;
@@ -310,6 +312,7 @@ export class ControlObject implements VBObject, DataConsumer {
         ...this.richHost(),
         audio: () => this.ctx.audio?.() ?? silent(),
         saveBytes: (path, bytes) => (this.ctx.saveBytes ? this.ctx.saveBytes(path, bytes) : Promise.reject(new VBRuntimeError(75))),
+        projectSounds: () => this.ctx.projectSounds?.(),
       });
     }
     else if (def.type === 'MSComm') {
