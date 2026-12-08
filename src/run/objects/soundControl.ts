@@ -5,7 +5,7 @@
 // with "notes:" or is a ready-made "song:" (audio/notes.ts); PlayNotes plays one under the name "music".
 import { closest, closestPreset, presetOf, PRESET_NAMES } from '../../audio/recipe';
 import type { AudioOut, Voice } from '../../audio/output';
-import { playNotesText, renderSound } from '../../audio/sound';
+import { isMusic, playNotesText, renderSound } from '../../audio/sound';
 import { encodeWav } from '../../audio/wav';
 import { VBRuntimeError } from '../../lang/errors';
 import { Empty, Missing, VBRef, toBool, toNumber, toStr, type VBValue } from '../../lang/values';
@@ -22,7 +22,8 @@ const cache = new Map<string, Float32Array>();
 
 /** The samples of a recipe (music to `loop` is exactly its length); a VB error 5 that names the problem when it is wrong. */
 export function samplesOf(recipe: string, loop = false): Float32Array {
-  const key = (loop ? 'loop|' : '') + recipe.trim().toLowerCase().replace(/\s+/g, '');
+  // spaces count in music ("Ib ass" is no instrument), not in a recipe ("laser : pitch=0.5")
+  const key = (loop ? 'loop|' : '') + recipe.trim().toLowerCase().replace(/\s+/g, isMusic(recipe) ? ' ' : '');
   const hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; }   // most recently used last
   const { samples: s, error } = renderSound(recipe, undefined, { loop });

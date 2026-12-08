@@ -81,6 +81,23 @@ test.each(Object.keys(SONGS))('the song %s plays its instruments without a probl
   expect(r.song!.notes.some(n => n.instrument)).toBe(true);
 });
 
+test('a minute of very fast ringing notes renders in good time', () => {
+  const fast = (ins: string) => `T255 ${ins} L64 ${'C'.repeat(4000)}`;
+  const t0 = performance.now();
+  renderNotes(`notes:${fast('Ipad')} & ${fast('Idrums')}`, 44100, { loop: true });
+  expect(performance.now() - t0).toBeLessThan(1500);
+});
+
+test('I takes the longest instrument name the letters start with', () => {
+  expect(parseNotes('notes:IpianoCEG').song!.notes.map(n => n.instrument)).toEqual(['piano', 'piano', 'piano']);
+  expect(parseNotes('notes:IsynthbassC').song!.notes[0].instrument).toBe('synthbass');
+  expect(parseNotes('notes:IdrumsK+H8').song!.notes.map(n => n.drum)).toEqual(['kick', 'hihat']);
+});
+
+test('a length before + says where the length goes', () => {
+  expect(parseNotes('notes:Idrums K8+H8').errors[0]).toContain('K+H8');
+});
+
 test('the AI is taught the instruments and the drum letters, with examples that parse', () => {
   const system = buildMusicRequest('rock for a boss fight')[0].content;
   for (const text of [system, SOUND_NOTES]) {

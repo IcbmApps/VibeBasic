@@ -62,6 +62,8 @@ describe('SoundFX control', () => {
     t.call('Play', 'laser:pitch=0.5');
     expect(t.played.map(p => p.samples.length)).toEqual([SAMPLE_RATE / 2, samplesOf('coin').length, samplesOf('laser:pitch=0.5').length]);
     expect(samplesOf('Laser : pitch=0.5')).toBe(samplesOf('laser:pitch=0.5'));
+    samplesOf('notes:Ibass C');
+    expect(() => samplesOf('notes:Ib ass C')).toThrow(/Unknown instrument/);   // spaces count in music
   });
 
   test('volume, pan and the control\'s Volume and Mute set the level, also of sounds already playing', () => {

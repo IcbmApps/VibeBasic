@@ -23,6 +23,8 @@ const TAU = 2 * Math.PI;
 const TABLE = 2048;
 /** Every sound ends with a fade this long, so the tail never clicks. */
 const END_FADE = 0.005;
+/** A note cut short (it rang under too many later notes) fades out over this long. */
+const CUT_FADE = 0.03;
 
 type Rnd = () => number;
 type Render = (o: Float32Array, f: number, len: number, rate: number, rnd: Rnd) => void;
@@ -281,8 +283,8 @@ export const INSTRUMENTS: Readonly<Record<InstrumentName, Instrument>> = {
 };
 
 /** Scales by `gain`, fades the last few milliseconds and keeps every sample within [-1, 1]. */
-function finish(o: Float32Array, gain: number, rate: number): Float32Array {
-  const fade = Math.min(o.length, Math.round(END_FADE * rate));
+function finish(o: Float32Array, gain: number, rate: number, fadeSeconds = END_FADE): Float32Array {
+  const fade = Math.min(o.length, Math.round(fadeSeconds * rate));
   for (let i = 0; i < o.length; i++) {
     const k = o.length - i;
     const y = o[i] * gain * (k < fade ? k / fade : 1);
@@ -292,11 +294,11 @@ function finish(o: Float32Array, gain: number, rate: number): Float32Array {
 }
 
 /** A note of `len` seconds at `freq` Hz on an instrument, with the instrument's ringing tail after it. `volume` is 0 to 1. */
-export function renderInstrument(name: InstrumentName, freq: number, len: number, volume: number, rate: number, seed: number): Float32Array {
+export function renderInstrument(name: InstrumentName, freq: number, len: number, volume: number, rate: number, seed: number, maxSeconds = Infinity): Float32Array {
   const ins = INSTRUMENTS[name];
-  const o = new Float32Array(Math.max(1, Math.ceil((len + ins.tail) * rate)));
+  const full = len + ins.tail, o = new Float32Array(Math.max(1, Math.ceil(Math.min(full, maxSeconds) * rate)));
   ins.render(o, clamp(freq, 20, rate * 0.45), len, rate, seededRandom(seed));
-  return finish(o, ins.level * volume, rate);
+  return finish(o, ins.level * volume, rate, maxSeconds < full ? CUT_FADE : END_FADE);
 }
 
 /** Squares at the odd, unrelated frequencies of a cymbal's metal, their phases from `rnd`. */
@@ -384,10 +386,13 @@ const DRUM_SOUNDS: Readonly<Record<DrumName, Drum>> = {
   },
 };
 
-/** One drum hit, rung out. `volume` is 0 to 1. */
-export function renderDrum(name: DrumName, volume: number, rate: number, seed: number): Float32Array {
+/** How long a drum hit rings. */
+export const drumSeconds = (name: DrumName): number => DRUM_SOUNDS[name].length;
+
+/** One drum hit, rung out (at most `maxSeconds`). `volume` is 0 to 1. */
+export function renderDrum(name: DrumName, volume: number, rate: number, seed: number, maxSeconds = Infinity): Float32Array {
   const d = DRUM_SOUNDS[name];
-  const o = new Float32Array(Math.ceil(d.length * rate));
+  const o = new Float32Array(Math.max(1, Math.ceil(Math.min(d.length, maxSeconds) * rate)));
   d.render(o, rate, seededRandom(seed));
-  return finish(o, d.level * volume, rate);
+  return finish(o, d.level * volume, rate, maxSeconds < d.length ? CUT_FADE : END_FADE);
 }

@@ -14,7 +14,7 @@
 //   &  starts another voice that plays at the same time (up to 8: "melody & chords & bass & drums")
 // A song with an instrument or drums gets a light room reverb. A looped song is exactly its length: the ringing tails of its
 // last notes are folded onto its start, so the loop neither stops short nor clicks.
-import { DRUM_LETTERS, INSTRUMENT_NAMES, renderDrum, renderInstrument, type DrumName, type InstrumentName } from './instruments';
+import { DRUM_LETTERS, drumSeconds, INSTRUMENT_NAMES, INSTRUMENTS, renderDrum, renderInstrument, type DrumName, type InstrumentName } from './instruments';
 import { closest, presetSpec, WAVES, type SoundSpec, type Wave } from './recipe';
 import { renderSpec, SAMPLE_RATE } from './synth';
 
@@ -22,7 +22,7 @@ import { renderSpec, SAMPLE_RATE } from './synth';
 export const MAX_SONG_SECONDS = 60;
 
 /** A note on `wave`, or on `instrument` when it has one, or a hit of `drum`. */
-export interface Note { start: number; length: number; freq: number; wave: Wave; volume: number; instrument?: InstrumentName; drum?: DrumName }
+export interface Note { start: number; length: number; freq: number; wave: Wave; volume: number; instrument?: InstrumentName; drum?: DrumName; voice?: number }
 export interface Song { notes: Note[]; length: number }
 export interface ParsedNotes { song: Song | null; errors: string[]; warnings: string[] }
 
@@ -108,7 +108,7 @@ export function parseNotes(text: string): ParsedNotes {
     const tag = parts.length > 1 ? `Voice ${k + 1}: ` : '';
     errors.push(...v.errors.map(e => tag + e));
     warnings.push(...v.warnings.map(w => tag + w));
-    notes.push(...v.notes);
+    notes.push(...v.notes.map(n => ({ ...n, voice: k })));
     length = Math.max(length, v.length);
   });
   if (!errors.length && parts.length > 1) {
@@ -182,6 +182,8 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
       group.push(d); i++;
     }
     const d = duration();
+    spaces();
+    if (src[i] === '+') { errors.push(`The length goes after the whole group of hits joined by +, such as K+H8 (not K8+H8), at position ${i + 1}.`); return; }
     if (cut || t + d > MAX_SONG_SECONDS + 1e-9) { add(null, d); return; }
     for (const drum of group) notes.push({ start: t, length: d, freq: 0, wave, volume, drum });
     t += d;
@@ -194,7 +196,9 @@ function parseVoice(src: string, startTempo: number): { notes: Note[]; length: n
     if (ch === 'I') {
       spaces();
       const m = /^[a-z]+/i.exec(src.slice(i));
-      const w = m?.[0].toLowerCase() ?? '';
+      const letters = m?.[0].toLowerCase() ?? '';
+      // the longest name the letters start with, so "IpianoCEG" is piano and then notes
+      const w = [...INSTRUMENT_CHOICES, 'drum'].filter(n => letters.startsWith(n)).sort((a, b) => b.length - a.length)[0] ?? letters;
       i += w.length;
       if (w === 'drums' || w === 'drum') { drums = true; instrument = undefined; }
       else if ((INSTRUMENT_NAMES as readonly string[]).includes(w)) { drums = false; instrument = w as InstrumentName; }
@@ -276,10 +280,34 @@ function addRoom(out: Float32Array, rate: number): void {
   }
 }
 
-/** One note's samples: on its instrument or drum, or as an envelope-shaped tone of its wave shaped by `voice`. */
-function renderNote(n: Note, k: number, rate: number, voice: Partial<SoundSpec>): Float32Array {
-  if (n.drum) return renderDrum(n.drum, n.volume / 100, rate, k + 1);
-  if (n.instrument) return renderInstrument(n.instrument, n.freq, Math.max(0.02, n.length), n.volume / 100, rate, k + 1);
+/** A note rings on under at most this many later notes of its voice; then it fades out over CUT_FADE. */
+const RING_UNDER = 4;
+const CUT_FADE = 0.03;
+
+/**
+ * Seconds each note may ring: until the RING_UNDER-th later onset of its voice (and a short fade), so a minute of very fast
+ * notes on a long-ringing instrument costs a few times the song, not a full tail for each note.
+ */
+function ringLimits(notes: readonly Note[]): number[] {
+  const onsets = new Map<number, number[]>();
+  for (const n of notes) { const v = onsets.get(n.voice ?? -1) ?? []; if (v[v.length - 1] !== n.start) v.push(n.start); onsets.set(n.voice ?? -1, v); }
+  return notes.map(n => {
+    const v = onsets.get(n.voice ?? -1)!, at = v.indexOf(n.start);
+    return at + RING_UNDER < v.length ? v[at + RING_UNDER] - n.start + CUT_FADE : Infinity;
+  });
+}
+
+/** How long a note sounds, rung out: its instrument's or drum's tail, or a wave note's own length. */
+function noteSeconds(n: Note): number {
+  if (n.drum) return drumSeconds(n.drum);
+  if (n.instrument) return Math.max(0.02, n.length) + INSTRUMENTS[n.instrument].tail;
+  return Math.max(0.02, n.length);
+}
+
+/** One note's samples (at most `max` seconds): on its instrument or drum, or as an envelope-shaped tone of its wave shaped by `voice`. */
+function renderNote(n: Note, k: number, rate: number, voice: Partial<SoundSpec>, max = Infinity): Float32Array {
+  if (n.drum) return renderDrum(n.drum, n.volume / 100, rate, k + 1, max);
+  if (n.instrument) return renderInstrument(n.instrument, n.freq, Math.max(0.02, n.length), n.volume / 100, rate, k + 1, max);
   const spec = { ...presetSpec('tone'), ...voice, wave: n.wave, freq: n.freq, length: Math.max(0.02, n.length), slide: 0, steps: [], arp: 0, vibrato: voice.vibrato ?? 0,
     attack: 0.005, decay: Math.min(0.08, n.length / 4), sustain: 0.6, release: Math.min(0.06, n.length / 3), repeat: 1, volume: n.volume / 100, seed: k + 1 };
   return renderSpec(spec, rate);
@@ -292,12 +320,15 @@ function renderNote(n: Note, k: number, rate: number, voice: Partial<SoundSpec>)
  */
 export function renderSong(song: Song, rate = SAMPLE_RATE, voice: Partial<SoundSpec> = {}, o: { loop?: boolean } = {}): Float32Array {
   const room = song.notes.some(n => n.instrument || n.drum);
-  const parts = song.notes.map((n, k) => ({ at: Math.round(n.start * rate), s: renderNote(n, k, rate, voice) }));
+  const limits = ringLimits(song.notes);
   const songN = Math.max(1, Math.round(song.length * rate));
   let ring = Math.ceil((song.length + 0.05) * rate);
-  for (const p of parts) ring = Math.max(ring, p.at + p.s.length);
+  song.notes.forEach((n, k) => { ring = Math.max(ring, Math.round(n.start * rate) + Math.ceil(Math.min(noteSeconds(n), limits[k]) * rate) + 1); });
   let out = new Float32Array(Math.max(1, ring + (room ? Math.ceil(ROOM_TAIL * rate) : 0)));
-  for (const { at, s } of parts) for (let j = 0; j < s.length && at + j < out.length; j++) out[at + j] += s[j];
+  song.notes.forEach((n, k) => {   // mixed one at a time, so only the song is held, not every note
+    const at = Math.round(n.start * rate), s = renderNote(n, k, rate, voice, limits[k]);
+    for (let j = 0; j < s.length && at + j < out.length; j++) out[at + j] += s[j];
+  });
   if (room) {
     addRoom(out, rate);
     if (!o.loop) {   // the room's silence after its tail is cut
