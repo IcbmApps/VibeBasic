@@ -6,7 +6,7 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 
 ## [0.24.0] - 2026-12-08
 
-**Real instruments, project sounds and music, and an easy AI start.** Music plays real instruments and drums, the project's own sounds and music live in the Project Explorer like sprites and the AI uses them, and Get Started with AI sets up a model.
+**Real instruments, project sounds and music, an easy AI start, and an AI tuned in test rounds.** Music plays real instruments and drums, the project's own sounds and music live in the Project Explorer like sprites and the AI uses them, Get Started with AI sets up a model, and the AI Wizard, Ask AI and Improve were run round after round against a local Qwen model: one window from start to end, games played and checked before they are kept, and a flicker check for 3D games.
 
 ### Added
 - **Get Started with AI** (Help menu, and by itself at the first start without an AI model). It asks whether you have a local AI server, none yet, or want a cloud service. With a local server it looks on this computer, then searches your network and Tailscale devices with one button, tests the connection and picks Qwen 4 when the server has it. For a server on your home network it can also find the same server over Tailscale and save both as presets, so the AI works away from home. Without local AI it points to LM Studio and Ollama with a model to start with, and it explains what to change when a server is not found. It ends with what each AI command does and **Try it now**, which opens the AI Wizard with a Pong game described.
@@ -15,10 +15,33 @@ All notable changes to VibeBasic. Format follows Keep a Changelog.
 - **Two new songs**, `song:rock` and `song:adventure`, and the five songs play real instruments and drums.
 - **Project sounds and music, like project sprites.** Tools > Sound Designer now makes the project's own sounds and music. They show in the Project Explorer under Sounds and Music (double-click to edit; right-click to Play, Use in Ask AI or Remove), and code plays them as `Sfx1.Play "@boom"` or `Sfx1.PlayNotes "@theme", 40, True`, from any form. Changing one in the designer changes it everywhere. Sounds and sprites share their names, so `@name` always means one thing. The designer of a SoundFX's Sounds can copy a sound to the project.
 
+- **Sound Designer studio** (Tools > Sound Designer): sound effects and music side by side, music as notes or a ready-made song, Stop, and Describe with AI for a sound or a piece of music, with Effort and live numbers. Ask AI and the AI Wizard can design the sounds an answer adds with the designer's own prompts (one more small request, one undo step). The Sound and Sprite Designers put Describe with AI in a column of its own, so they stay compact.
+- **Music in voices.** Notes take several voices separated by `&` (melody & bass & drums), mixed without clipping.
+- **Check for flickering surfaces** (Ask AI, and No flickering in the AI Wizard for a 3D game): surfaces that lie on each other in a Game3DView, such as a road on the ground, and settings that make a 3D view shimmer go back to the AI before the answer is shown. Improve does not keep an attempt that adds such surfaces.
+- **Game goals in Improve the Program**: game feel, sound and music, levels, enemies, power-ups, title screen and high score, a livelier look, smoother and faster. A plan for a game asks for steps in how it plays, looks and sounds, not for labels added only to be tested.
+- **Test and Fix plays a game**, holding its keys as the AI Wizard's check does, and sends what goes wrong to the AI within the same fix rounds.
+- **More in the AI waiting window**: true token counts and speed over the last seconds, the conversation's time, thinking budget, prompt and context used, which answer and attempt and why, and the server's queue and cache (vLLM and llama.cpp). A form answer's code shows with its lines and quotes instead of JSON escapes.
+- Common words for textures (road, tarmac, asphalt, concrete, brick, rock, plank, steel) are taken as the texture, and `terrain` takes `kind=flat`.
+- VB6's other key constants (`vbKeyNumpad0`-`9`, `vbKeyF13`-`F16`, `vbKeyAdd` and the rest of KeyCodeConstants), `Screen.TwipsPerPixelX`/`Y`, `Screen.FontCount`/`Fonts`, `App.HelpFile` and `App.TaskVisible`.
+- The session log shows each AI sound, piece of music and sprite (voices, length, warnings) and what each request cost; Improve notes each round's time and tokens.
+
 ### Changed
 - Looped music (PlayLoop, PlayNotes with loop) is exactly the music's length, with the ringing of its last notes carried over to its start, so a loop neither stops short nor clicks. Music without `I` sounds as before.
 - The AI composes with the instruments and drums when it writes music.
 - **The AI uses what you made.** Every AI request gets the project's sounds and music (music as a short summary, not its notes) with the rule to use them where they fit before making new ones, and a wrong `@name` is caught and fixed in the repair round. Sprites get the same rule. A SoundFX's Sounds now reach the AI one line each, so names and recipes no longer run together.
+
+- **The AI Wizard runs in one window from start to end**: the plan, the build, the try and its fixes, Improve's rounds and Keep or Undo All. Every AI command opens its window at once instead of a small Connecting box first, and the end of the window leaves the room to the summary.
+- **The AI's games are played and checked.** The AI Wizard's build now goes through the game check and the flicker check (before, no check ran on a wizard build), a 3D game stays on a Game3DView, a platform is never made both Solid and Fixed (the hero fell through the floor), a game that ends by itself in its first seconds is a problem, and a Collision test of one object for two things is caught. For a game the wizard leaves out Enter / Esc keys and Check the input.
+- **Improve keeps only rounds that did their step.** A round that leaves the code as it was, or does something else than its step, is asked again once and its step comes back; a round is judged by the lines it changed. Improve's history shows each kept round's step and lines, and its time limit also ends the request in flight.
+- **Faster answers.** Form, code and review requests ask for only the procedures that change instead of the whole code (a 1046-line game resent about 11,700 tokens for a few lines). Plans and reviews think at most high, music on Maximum thinks at medium, and the checks after an answer run fast with the window in the background (a game check from 117 s to 5 s).
+- **Effort Maximum (Best of N)** asks a llama.cpp server how many answers it writes at once, and a server that writes one at a time is found and remembered instead of queueing the others.
+- 3D games: less mouse-look lag (collisions only against nearby walls, frames sent right after the tick, mouse moves at once).
+
+### Fixed
+- Answers: a property set to the value it already has is left out, Return without GoSub is caught before running, a texture that does not exist is caught with the closest name, a second game view or SoundFX over the first is refused, `Stop "music"` is no problem, and an answer that keeps a "body omitted" marker never replaces real code.
+- `Foo (a + b) / 2, c` parses as in VB6.
+- Two bug hunts across the language, controls, IDE and desktop app: Hex and Oct of negative Longs, TimeSerial and DateAdd past their range, `\` and `Mod` on Variants, StrConv, Collection indexes, RichTextBox selection, MSFlexGrid Row and Col, Printer page breaks, a Stop and Start inside Tick, docked controls, the Font dialog, saving through a symlink, and more.
+- A long end message scrolls in the AI waiting window; a connect failure with no route to the host tells macOS users to check Local Network permission.
 
 ## [0.23.0] - 2026-12-07
 
